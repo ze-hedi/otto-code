@@ -523,3 +523,109 @@
   font-size: 14px;
   color: var(--text-light);
 }
+
+/* ── Clone popup ────────────────────────────────────── */
+
+.agents-header-actions {
+  display: flex;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.clone-open-btn {
+  padding: 9px 20px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 16px;
+  font-weight: 600;
+  font-family: var(--font);
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+}
+
+.clone-open-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.clone-modal {
+  width: 560px;
+}
+
+.clone-hint {
+  font-size: 14px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.clone-error {
+  padding: 10px 14px;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
+  background: rgba(220, 38, 38, 0.06);
+  color: var(--danger);
+  font-size: 14px;
+}
+
+.clone-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.clone-group-title {
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--text-light);
+}
+
+.clone-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.clone-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.clone-row-name {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.clone-btn {
+  flex-shrink: 0;
+  padding: 7px 16px;
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  border-radius: var(--radius);
+  font-size: 14px;
+  font-weight: 600;
+  font-family: var(--font);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.clone-btn:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.clone-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

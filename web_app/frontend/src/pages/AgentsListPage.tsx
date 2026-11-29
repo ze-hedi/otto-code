@@ -14,6 +14,8 @@ interface AgentDoc {
     builtInTools?: string[]
     thinkingLevel?: string
     playground?: string
+    mcpServers?: Record<string, string>
+    subAgents?: Record<string, unknown>
   }
 }
 
@@ -21,6 +23,13 @@ interface ProjectDoc {
   project_id: string
   name: string
   path: string
+}
+
+/** The agents of one playground, offered in the clone popup. */
+interface CloneGroup {
+  path: string
+  title: string
+  agents: AgentDoc[]
 }
 
 interface SessionInfo {
@@ -59,6 +68,11 @@ export function AgentsListPage() {
   const [sessions, setSessions] = useState<SessionInfo[]>([])
   const [sessionsLoading, setSessionsLoading] = useState(false)
   const [busySessions, setBusySessions] = useState<string[]>([])
+  const [cloneOpen, setCloneOpen] = useState(false)
+  const [cloneGroups, setCloneGroups] = useState<CloneGroup[]>([])
+  const [cloneLoading, setCloneLoading] = useState(false)
+  const [cloningId, setCloningId] = useState<string | null>(null)
+  const [cloneError, setCloneError] = useState<string | null>(null)
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -143,6 +157,55 @@ export function AgentsListPage() {
 
   const closePopup = () => setPopup(null)
 
+  // Every agent outside this project, grouped by playground: the projects first (in the
+  // projects page order), then the playgrounds that are no project.
+  const openClonePopup = async () => {
+    setCloneOpen(true)
+    setCloneGroups([])
+    setCloneError(null)
+    setCloneLoading(true)
+    try {
+      const [agentsRes, projectsRes] = await Promise.all([
+        fetch('http://localhost:4000/agents'),
+        fetch('http://localhost:4000/projects'),
+      ])
+      const all: AgentDoc[] = agentsRes.ok ? await agentsRes.json() : []
+      const projects: ProjectDoc[] = projectsRes.ok ? await projectsRes.json() : []
+      const paths = new Set([...projects.map(p => p.path), ...all.map(a => a.config.playground ?? '')])
+      setCloneGroups(
+        [...paths]
+          .filter(path => path !== project?.path)
+          .map(path => ({
+            path,
+            title: projects.find(p => p.path === path)?.name ?? (path || 'No playground'),
+            agents: all.filter(a => (a.config.playground ?? '') === path),
+          }))
+          .filter(g => g.agents.length > 0),
+      )
+    } catch {}
+    setCloneLoading(false)
+  }
+
+  const cloneAgent = async (agentId: string) => {
+    if (!project) return
+    setCloningId(agentId)
+    setCloneError(null)
+    try {
+      const res = await fetch(`http://localhost:4000/agents/${agentId}/clone`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ playground: project.path }),
+      })
+      const body = await res.json()
+      if (!res.ok) throw new Error(body.error ?? `Clone failed (${res.status})`)
+      setAgents(prev => [...prev, body])
+      setCloneOpen(false)
+    } catch (err) {
+      setCloneError(err instanceof Error ? err.message : String(err))
+    }
+    setCloningId(null)
+  }
+
   return (
     <div className="agents-page">
       <div className="agents-header">
@@ -153,12 +216,19 @@ export function AgentsListPage() {
           <h1>Agents</h1>
           <p>Your active and past agent sessions</p>
         </div>
-        <button
-          className="create-btn"
-          onClick={() => navigate(`/projects/${projectId}/create`)}
-        >
-          + New Agent
-        </button>
+        <div className="agents-header-actions">
+          {project && (
+            <button className="clone-open-btn" onClick={openClonePopup}>
+              Clone Agent
+            </button>
+          )}
+          <button
+            className="create-btn"
+            onClick={() => navigate(`/projects/${projectId}/create`)}
+          >
+            + New Agent
+          </button>
+        </div>
       </div>
 
       <div className="agents-grid">
@@ -313,6 +383,65 @@ export function AgentsListPage() {
               ))}
             </div>
             )}
+          </div>
+        </>
+      )}
+
+      {cloneOpen && project && (
+        <>
+          <div className="popup-backdrop" onClick={() => setCloneOpen(false)} />
+          <div className="popup-modal clone-modal">
+            <div className="popup-header">
+              <h3>Clone an agent</h3>
+              <button className="popup-close" onClick={() => setCloneOpen(false)}>&times;</button>
+            </div>
+            <div className="popup-body">
+              <p className="clone-hint">
+                Copies its instructions, model and tools into {project.name}. Its sessions stay
+                with the original.
+              </p>
+
+              {cloneError && <div className="clone-error">{cloneError}</div>}
+
+              {cloneLoading && <div className="popup-loading">Loading agents...</div>}
+
+              {!cloneLoading && cloneGroups.length === 0 && (
+                <div className="popup-empty">No agents in other projects</div>
+              )}
+
+              {cloneGroups.map(g => (
+                <div key={g.path} className="clone-group">
+                  <span className="clone-group-title" title={g.path}>{g.title}</span>
+                  {g.agents.map(a => (
+                    <div key={a.agent_id} className="clone-row">
+                      <div className="clone-row-main">
+                        <span className="clone-row-name">{a.config.name || 'Unnamed Agent'}</span>
+                        <span className="card-model">{a.config.model}</span>
+                        {a.config.description && (
+                          <span className="card-description">{a.config.description}</span>
+                        )}
+                        <div className="card-tools">
+                          {[
+                            ...(a.config.builtInTools ?? []),
+                            ...Object.keys(a.config.mcpServers ?? {}),
+                            ...Object.keys(a.config.subAgents ?? {}),
+                          ].map((t, i) => (
+                            <span key={`${i}-${t}`} className="card-tool">{t}</span>
+                          ))}
+                        </div>
+                      </div>
+                      <button
+                        className="clone-btn"
+                        disabled={cloningId !== null}
+                        onClick={() => cloneAgent(a.agent_id)}
+                      >
+                        {cloningId === a.agent_id ? 'Cloning...' : 'Clone'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
           </div>
         </>
       )}

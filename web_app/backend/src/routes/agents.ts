@@ -180,6 +180,43 @@ router.delete("/:id", async (req, res) => {
   res.json({ deleted: true });
 });
 
+// ── Clone agent ───────────────────────────────────────────────────────────
+
+/** Copies an agent's config (instructions, model, tools, skills, sub-agents) into another
+ *  playground under a new id. Its sessions, notes and observability data are not copied. */
+router.post("/:id/clone", async (req, res) => {
+  const playground = req.body?.playground;
+  if (typeof playground !== "string" || !playground) {
+    res.status(400).json({ error: "playground is required" });
+    return;
+  }
+  const source = await getAgentDoc(req.params.id);
+  if (!source) {
+    res.status(404).json({ error: "Agent not found" });
+    return;
+  }
+  const { subAgents } = source.config;
+  const config: SerializableAgentConfig = {
+    ...source.config,
+    playground,
+    // sub-agents that worked in the source playground move with the agent
+    ...(subAgents && {
+      subAgents: Object.fromEntries(
+        Object.entries(subAgents).map(([key, sa]) => [
+          key,
+          sa.playground === source.config.playground ? { ...sa, playground } : sa,
+        ]),
+      ),
+    }),
+  };
+  const skillError = validateSkillPaths(config);
+  if (skillError) {
+    res.status(400).json({ error: skillError });
+    return;
+  }
+  res.status(201).json(await createAgent(config));
+});
+
 // ── Agent busy status ──────────────────────────────────────────────────────
 
 router.get("/:id/status", (req, res) => {
