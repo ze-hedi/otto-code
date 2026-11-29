@@ -65,6 +65,15 @@ name, the write is rejected and the error lists the lines where the name actuall
 `GET|DELETE /graphs/{g}/classes/{qualified_name}`, `POST /graphs/{g}/finalize`,
 `POST /graphs/{g}/query`. Deleting a graph is only possible here, not through MCP.
 
+For the web app's graph view (`/projects/<id>/knowledge-graph`, through the backend's
+`/knowledge-graphs` proxy):
+
+- `GET /graphs/{g}/overview`: the whole graph in one payload, with no row limit: every class
+  with its methods, attributes and used namespaces, every `USES` edge with its kinds, the namespaces
+  (`declared`: declared in the repository, as opposed to a library's), and `repo` (HEAD and how many
+  commits it is ahead of the synced commit; null if the source root is not a git repository).
+- `GET /graphs/{g}/source?file=&line=&context=`: lines around a location, only inside the repository.
+
 ## The agent
 
 `agent/` holds the agent's prompts and `register.py`, which creates the agent in the otto web

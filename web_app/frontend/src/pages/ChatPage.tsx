@@ -209,6 +209,8 @@ export function ChatPage() {
   const navigate = useNavigate()
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState('')
+  const [images, setImages] = useState<{ data: string; mimeType: string; name: string }[]>([])
+  const fileInputRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [agentConfig, setAgentConfig] = useState<AgentConfig | null>(null)
   const [showDetails, setShowDetails] = useState(false)
@@ -318,7 +320,9 @@ export function ChatPage() {
   async function send() {
     const text = input.trim()
     if (!text || busy) return
+    const sentImages = images.map(({ data, mimeType }) => ({ type: 'image', data, mimeType }))
     setInput('')
+    setImages([])
     setBusy(true)
 
     // ── /compact: plain JSON request, no SSE ────────────────────────────
@@ -349,7 +353,7 @@ export function ChatPage() {
     const controller = new AbortController()
     abortRef.current = controller
 
-    const msgs: ChatMessage[] = [...messages, { role: 'user', content: text, parts: [] }]
+    const msgs: ChatMessage[] = [...messages, { role: 'user', content: sentImages.length ? `${text}\n📎 ${sentImages.length} image(s)` : text, parts: [] }]
     msgs.push({ role: 'assistant', content: '', parts: [] })
     const assistantIdx = msgs.length - 1
     setMessages([...msgs])
@@ -369,7 +373,7 @@ export function ChatPage() {
       const res = await fetch(`http://localhost:4000/agents/${agentId}/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: text }),
+        body: JSON.stringify({ message: text, images: sentImages }),
         signal: controller.signal,
       })
 
@@ -461,6 +465,19 @@ export function ChatPage() {
     setBusy(false)
   }
 
+  // Start a fresh conversation. A running one keeps going in the background and can be
+  // reopened from the agent's sessions. The typed draft and attached images are kept.
+  async function newChat() {
+    try {
+      const res = await fetch(`http://localhost:4000/agents/${agentId}/new-session`, { method: 'POST' })
+      if (!res.ok) return
+      abortRef.current?.abort() // detach from the old stream without stopping it
+      setBusy(false)
+      setMessages([])
+      setCollapsedSubagents(new Set())
+    } catch {}
+  }
+
   return (
     <div className="chat-container">
       <div className="chat-header">
@@ -476,6 +493,16 @@ export function ChatPage() {
             <h2>{agentConfig?.name || 'Chat'}</h2>
             <span className="agent-id">{agentId?.slice(0, 8)}...</span>
           </div>
+          <button
+            className="details-btn"
+            onClick={newChat}
+            title="New chat"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <line x1="12" y1="5" x2="12" y2="19" />
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+          </button>
           <button
             className="details-btn"
             onClick={() => setShowStats(true)}
@@ -840,6 +867,35 @@ export function ChatPage() {
 
       <div className="input-wrapper">
         <div className="input-bar">
+          {images.length > 0 && (
+            <div className="attached-images">
+              {images.map((img, i) => (
+                <span key={i} className="attached-image" onClick={() => setImages(prev => prev.filter((_, j) => j !== i))} title="Remove">
+                  {img.name} &times;
+                </span>
+              ))}
+            </div>
+          )}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/gif,image/webp"
+            multiple
+            hidden
+            onChange={async e => {
+              const files = Array.from(e.target.files ?? [])
+              const loaded = await Promise.all(files.map(f => new Promise<{ data: string; mimeType: string; name: string }>(resolve => {
+                const reader = new FileReader()
+                reader.onload = () => resolve({ data: (reader.result as string).split(',')[1], mimeType: f.type, name: f.name })
+                reader.readAsDataURL(f)
+              })))
+              setImages(prev => [...prev, ...loaded])
+              e.target.value = ''
+            }}
+          />
+          <button className="send-btn attach-btn" onClick={() => fileInputRef.current?.click()} disabled={busy} title="Attach image">
+            📎
+          </button>
           <textarea
             value={input}
             onChange={e => setInput(e.target.value)}

@@ -88,6 +88,24 @@ export function ProjectHomePage() {
           <h2>Sleeping Mode</h2>
           <p>Distill session histories into long-term memory.</p>
         </button>
+
+        <button
+          className="project-home-card"
+          onClick={() => navigate(`/projects/${projectId}/knowledge-graph`)}
+        >
+          <div className="project-home-card-icon">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="5" cy="6" r="2.5" />
+              <circle cx="19" cy="6" r="2.5" />
+              <circle cx="12" cy="18" r="2.5" />
+              <path d="M7.5 6h9" />
+              <path d="M6.3 8.2l4.4 7.6" />
+              <path d="M17.7 8.2l-4.4 7.6" />
+            </svg>
+          </div>
+          <h2>Knowledge Graph</h2>
+          <p>Explore the code graph the knowledge graph creator agent built.</p>
+        </button>
       </div>
     </div>
   )

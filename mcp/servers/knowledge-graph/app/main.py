@@ -6,7 +6,7 @@ Run: uv run uvicorn app.main:app --port 8100
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse
 from fastmcp.utilities.lifespan import combine_lifespans
 
@@ -64,6 +64,21 @@ async def get_graph(graph: str):
 @app.delete("/graphs/{graph}")
 async def delete_graph(graph: str):
     return await store.delete_graph(graph)
+
+
+@app.get("/graphs/{graph}/overview")
+async def graph_overview(graph: str):
+    return await store.graph_overview(graph)
+
+
+@app.get("/graphs/{graph}/source")
+async def read_source(
+    graph: str,
+    file: str,
+    line: int = Query(1, ge=1),
+    context: int = Query(12, ge=0, le=200),
+):
+    return await store.read_source(graph, file, line, context)
 
 
 @app.get("/graphs/{graph}/classes")

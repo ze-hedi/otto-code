@@ -1,4 +1,5 @@
 import { RawPiAgent } from "../agents/raw-pi-agent.js";
+import { randomUUID } from "crypto";
 import { Type } from "@sinclair/typebox";
 import { readFileSync } from "fs";
 import { dirname, resolve } from "path";
@@ -37,7 +38,7 @@ export interface TaxonomyAgentConfig {
   assignerModel?: string;
 }
 
-function formatErrors(errors: SummarizedError[]): string {
+export function formatErrors(errors: SummarizedError[]): string {
   return errors
     .map(
       (e) =>
@@ -124,6 +125,11 @@ export async function runTaxonomyAgent(
     },
   });
 
-  await agent.execute(buildUserPrompt(errors, loadTaxonomy(taxonomyPath)));
+  // A fresh key per run, so earlier runs' messages don't leak into this one.
+  const key = randomUUID();
+  await agent.execute(buildUserPrompt(errors, loadTaxonomy(taxonomyPath)), undefined, undefined, key);
+  const messages = await agent.getMessages(key);
+  const last = [...messages].reverse().find((m: any) => m.role === "assistant") as any;
+  if (last?.stopReason === "error") throw new Error(last.errorMessage ?? "Taxonomy agent failed");
   return loadTaxonomy(taxonomyPath);
 }

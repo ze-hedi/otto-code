@@ -382,3 +382,35 @@ async def test_blank_optional_inputs_mean_not_given(graph, line):
         description="Area of the shape.",
     )
     assert m.decl_file is None and m.decl_line is None
+
+
+async def test_overview_holds_classes_members_uses_and_namespaces(graph, line):
+    await store.upsert_class(graph, shape(line))
+    await store.upsert_class(graph, circle(line))
+    await store.upsert_class(graph, canvas(line, [{"target": "Circle", "kinds": ["member"]}]))
+    out = await store.graph_overview(graph)
+    assert out["graph"]["name"] == graph and out["repo"] is None  # the test repo is not git
+    classes = {c["qualified_name"]: c for c in out["classes"]}
+    assert list(classes) == ["Canvas", "geo::Circle", "geo::Shape"]
+    assert [m["name"] for m in classes["geo::Shape"]["methods"]] == ["~Shape", "Area", "Name"]
+    assert [a["name"] for a in classes["geo::Circle"]["attributes"]] == ["radius_"]
+    assert "graph" not in classes["geo::Circle"]["methods"][0]
+    assert classes["Canvas"]["namespaces"] == ["ext::drawing", "geo"]
+    assert out["uses"] == [
+        {"source": "Canvas", "target": "geo::Circle", "kinds": ["member"]},
+        {"source": "geo::Circle", "target": "geo::Shape", "kinds": ["inherits"]},
+    ]
+    # `geo` is declared in the repository; `ext::drawing` only appears as an alias target.
+    assert out["namespaces"] == [
+        {"name": "ext::drawing", "users": 1, "declared": False},
+        {"name": "geo", "users": 1, "declared": True},
+    ]
+
+
+async def test_read_source_returns_a_window_inside_the_repository(graph, line):
+    n = line(CIRCLE_H, "class Circle")
+    out = await store.read_source(graph, CIRCLE_H, n, context=1)
+    assert out["start"] == n - 1 and len(out["lines"]) == 3
+    assert "class Circle" in out["lines"][1]
+    with pytest.raises(store.KGError, match="outside the repository"):
+        await store.read_source(graph, "../../etc/passwd", 1)

@@ -58,7 +58,7 @@ export function AgentsListPage() {
   const [popupMode, setPopupMode] = useState<'choose' | 'sessions'>('choose')
   const [sessions, setSessions] = useState<SessionInfo[]>([])
   const [sessionsLoading, setSessionsLoading] = useState(false)
-  const [popupBusy, setPopupBusy] = useState(false)
+  const [busySessions, setBusySessions] = useState<string[]>([])
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -103,7 +103,7 @@ export function AgentsListPage() {
     setPopupMode('sessions')
     setSessions([])
     setSessionsLoading(true)
-    setPopupBusy(false)
+    setBusySessions([])
 
     try {
       const [sessionsRes, statusRes] = await Promise.all([
@@ -113,7 +113,7 @@ export function AgentsListPage() {
       if (sessionsRes.ok) setSessions(await sessionsRes.json())
       if (statusRes.ok) {
         const status = await statusRes.json()
-        setPopupBusy(status.busy)
+        setBusySessions(status.busySessions ?? [])
       }
     } catch {}
     setSessionsLoading(false)
@@ -260,10 +260,10 @@ export function AgentsListPage() {
             )}
             {popupMode === 'sessions' && (
             <div className="popup-body">
-              {popupBusy && (
+              {busySessions.length > 0 && (
                 <div
                   className="popup-busy"
-                  onClick={() => navigate(`/projects/${projectId}/chat/${popup.agentId}`)}
+                  onClick={() => loadSessionAndNavigate(popup.agentId, `${popup.agentId}-${busySessions[0]}.jsonl`)}
                 >
                   <span className="busy-spinner" />
                   <span>Agent is working...</span>
@@ -274,7 +274,6 @@ export function AgentsListPage() {
               <button
                 className="new-chat-btn"
                 onClick={() => newChatAndNavigate(popup.agentId)}
-                disabled={popupBusy}
               >
                 + New Chat
               </button>
@@ -294,6 +293,7 @@ export function AgentsListPage() {
                   onClick={() => loadSessionAndNavigate(popup.agentId, s.filename)}
                 >
                   <div className="session-row-main">
+                    {busySessions.includes(s.sessionKey) && <span className="busy-spinner" title="Running" />}
                     <span className="session-key">{s.sessionKey}</span>
                     <span className="session-size">{formatBytes(s.sizeBytes)}</span>
                   </div>

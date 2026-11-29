@@ -1,0 +1,146 @@
+.sig-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sig-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sig-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.sig-actions button,
+.sig-form-actions button {
+  padding: 6px 14px;
+  font-family: var(--font);
+  font-size: 15px;
+  border-radius: 6px;
+  border: 1px solid var(--accent);
+  background: var(--surface);
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.sig-actions button.primary,
+.sig-form-actions button.primary {
+  background: var(--accent);
+  color: #fff;
+}
+
+.sig-actions button.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.sig-actions button:disabled,
+.sig-form-actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.sig-prompt {
+  margin: 0;
+  font-size: 15px;
+  color: var(--text);
+  white-space: pre-wrap;
+}
+
+.sig-form input,
+.sig-form select,
+.sig-form textarea {
+  padding: 6px 8px;
+  font-size: 15px;
+  font-family: var(--font);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.sig-form textarea {
+  min-height: 120px;
+  resize: vertical;
+}
+
+.sig-form-row {
+  display: flex;
+  gap: 16px;
+}
+
+.sig-form-row > div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sig-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* ── Results table ──────────────────────────────────── */
+
+.sig-table-wrap {
+  overflow-x: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.sig-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+
+.sig-table th,
+.sig-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.sig-table th {
+  font-size: 14px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.sig-table td.sig-error {
+  min-width: 260px;
+}
+
+.sig-score {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.sig-reason {
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+.sig-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sig-chip {
+  padding: 1px 8px;
+  font-size: 13px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  color: var(--accent);
+  background: var(--surface);
+}

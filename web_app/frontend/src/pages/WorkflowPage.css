@@ -27,7 +27,7 @@
 }
 
 .wf-header-title {
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 700;
   color: var(--text);
 }
@@ -44,7 +44,7 @@
   border-radius: 8px;
   background: var(--surface);
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 500;
   cursor: pointer;
   transition: all 0.15s;
@@ -101,7 +101,7 @@
   color: var(--text-light);
   cursor: pointer;
   padding: 8px;
-  font-size: 12px;
+  font-size: 14px;
   flex-shrink: 0;
 }
 
@@ -141,7 +141,7 @@
   border-radius: 8px;
   background: transparent;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
@@ -175,7 +175,7 @@
 }
 
 .wf-done-badge {
-  font-size: 12px;
+  font-size: 14px;
   color: #22c55e;
   margin-left: auto;
   padding: 4px 10px;
@@ -219,7 +219,7 @@
   color: var(--text-light);
   cursor: pointer;
   padding: 8px;
-  font-size: 12px;
+  font-size: 14px;
   align-self: flex-end;
 }
 
@@ -233,7 +233,7 @@
 
 .wf-sidebar-title {
   padding: 16px 18px 8px;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -267,7 +267,7 @@
 }
 
 .wf-sidebar-icon {
-  font-size: 20px;
+  font-size: 22px;
   width: 32px;
   height: 32px;
   display: flex;
@@ -285,7 +285,7 @@
 }
 
 .wf-sidebar-name {
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--text);
   white-space: nowrap;
@@ -295,7 +295,7 @@
 
 .wf-sidebar-model {
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-light);
   white-space: nowrap;
   overflow: hidden;
@@ -381,7 +381,7 @@
   left: 50%;
   transform: translate(-50%, -50%);
   color: var(--text-light);
-  font-size: 15px;
+  font-size: 17px;
   pointer-events: none;
 }
 
@@ -421,12 +421,12 @@
 }
 
 .wf-node-icon {
-  font-size: 22px;
+  font-size: 24px;
   flex-shrink: 0;
 }
 
 .wf-node-label {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--text);
   white-space: nowrap;
@@ -444,7 +444,7 @@
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text-light);
-  font-size: 11px;
+  font-size: 13px;
   cursor: pointer;
   display: none;
   align-items: center;
@@ -497,7 +497,7 @@
 }
 
 .wf-iface-icon {
-  font-size: 22px;
+  font-size: 24px;
 }
 
 .wf-iface-node:hover .wf-node-delete {
@@ -572,7 +572,7 @@
   border-bottom: 1px solid rgba(229, 62, 62, 0.3);
   color: #fc8181;
   font-weight: 600;
-  font-size: 14px;
+  font-size: 16px;
 }
 
 .wf-error-close {
@@ -580,7 +580,7 @@
   border: none;
   color: #fc8181;
   cursor: pointer;
-  font-size: 16px;
+  font-size: 18px;
   padding: 2px 6px;
   border-radius: 4px;
 }
@@ -592,7 +592,7 @@
 .wf-error-body {
   padding: 16px;
   color: #e2e8f0;
-  font-size: 13px;
+  font-size: 15px;
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;

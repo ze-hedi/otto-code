@@ -20,7 +20,8 @@ export function summariesPathFor(notesPath: string): string {
 /** Summarizes each record once; cached summaries are reused. */
 export async function summarizeErrors(
   records: ErrorRecord[],
-  cachePath: string
+  cachePath: string,
+  model?: string
 ): Promise<SummarizedError[]> {
   const cached = new Map<string, string>(
     existsSync(cachePath) ? readJsonl(cachePath).map((c) => [c.noteId, c.summary]) : []
@@ -32,7 +33,7 @@ export async function summarizeErrors(
   const worker = async () => {
     while (next < todo.length) {
       const r = todo[next++];
-      const summary = await runSummarizer({ messages: r.before, remark: r.remark });
+      const summary = await runSummarizer({ messages: r.before, remark: r.remark }, { model });
       cached.set(r.noteId, summary);
       appendFileSync(cachePath, JSON.stringify({ noteId: r.noteId, summary }) + "\n");
       console.log(`summarized ${r.noteId}`);

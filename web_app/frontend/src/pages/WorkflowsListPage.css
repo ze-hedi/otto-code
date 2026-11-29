@@ -14,7 +14,7 @@
 }
 
 .wfl-header-text h1 {
-  font-size: 24px;
+  font-size: 26px;
   font-weight: 700;
   color: var(--text);
   letter-spacing: -0.5px;
@@ -22,7 +22,7 @@
 
 .wfl-header-text p {
   color: var(--text-muted);
-  font-size: 14px;
+  font-size: 16px;
   margin-top: 4px;
 }
 
@@ -30,7 +30,7 @@
   background: none;
   border: none;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 500;
   margin-bottom: 8px;
   cursor: pointer;
@@ -45,7 +45,7 @@
 .wfl-secondary-btn,
 .wfl-danger-btn {
   font-family: var(--font);
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
   padding: 8px 14px;
   border-radius: var(--radius-lg);
@@ -67,7 +67,7 @@
   color: #e74c3c;
   border-radius: var(--radius-lg);
   padding: 10px 14px;
-  font-size: 13px;
+  font-size: 15px;
   margin-bottom: 16px;
 }
 
@@ -80,7 +80,7 @@
 .wfl-empty {
   grid-column: 1 / -1;
   color: var(--text-muted);
-  font-size: 14px;
+  font-size: 16px;
   text-align: center;
   padding: 40px 0;
 }
@@ -111,20 +111,20 @@
 }
 
 .wfl-card-name {
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 600;
   color: var(--text);
 }
 
 .wfl-card-desc {
-  font-size: 13px;
+  font-size: 15px;
   color: var(--text-muted);
 }
 
 .wfl-card-footer {
   display: flex;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--text-muted);
 }
 
@@ -133,7 +133,7 @@
   border: 1px solid transparent;
   color: var(--text-muted);
   font-family: var(--font);
-  font-size: 12px;
+  font-size: 14px;
   padding: 3px 8px;
   border-radius: 6px;
   cursor: pointer;
@@ -163,9 +163,9 @@
   gap: 8px;
 }
 
-.wfl-modal h2 { font-size: 17px; color: var(--text); margin-bottom: 4px; }
-.wfl-modal p { font-size: 14px; color: var(--text-muted); line-height: 1.5; }
-.wfl-modal label { font-size: 12px; color: var(--text-muted); }
+.wfl-modal h2 { font-size: 19px; color: var(--text); margin-bottom: 4px; }
+.wfl-modal p { font-size: 16px; color: var(--text-muted); line-height: 1.5; }
+.wfl-modal label { font-size: 14px; color: var(--text-muted); }
 
 .wfl-modal input,
 .wfl-modal textarea {
@@ -177,7 +177,7 @@
   color: var(--text);
   padding: 8px 10px;
   font-family: var(--font);
-  font-size: 14px;
+  font-size: 16px;
   resize: vertical;
 }
 

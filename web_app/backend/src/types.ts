@@ -71,6 +71,22 @@ export interface WorkflowDocument {
   updated_at: Date;
 }
 
+/** How the knowledge graph page shows one graph (one document per graph, collection kg_layouts). */
+export interface KgLayoutDocument {
+  graph: string;
+  /** Group (source folder, namespaces lane...) origins, in canvas coordinates. */
+  groups: { id: string; x: number; y: number }[];
+  /** Node positions, relative to the group they were placed in. */
+  nodes: { id: string; group: string; x: number; y: number }[];
+  collapsed: string[];
+  expanded: string[];
+  hidden: string[];
+  settings?: Record<string, unknown>;
+  /** ISO time of the previous visit, to mark the classes added or changed since. */
+  last_seen?: string;
+  updated_at: Date;
+}
+
 export interface ProjectDocument {
   project_id: string;
   name: string;

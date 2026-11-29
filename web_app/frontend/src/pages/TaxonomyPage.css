@@ -7,7 +7,7 @@
 }
 
 .tax-page h2 {
-  font-size: 20px;
+  font-size: 22px;
   font-weight: 700;
   color: var(--text);
   margin: 8px 0 0;
@@ -15,12 +15,12 @@
 
 .tax-muted {
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: 15px;
 }
 
 .tax-error {
   color: #c0392b;
-  font-size: 13px;
+  font-size: 15px;
 }
 
 /* ── Pipeline ───────────────────────────────────────── */
@@ -41,7 +41,7 @@
 }
 
 .tax-arrow {
-  font-size: 22px;
+  font-size: 24px;
   color: var(--text-muted);
 }
 
@@ -60,18 +60,18 @@
 
 .tax-card h3 {
   margin: 0;
-  font-size: 15px;
+  font-size: 17px;
   color: var(--text);
 }
 
 .tax-role {
   margin: 0 0 6px;
-  font-size: 13px;
+  font-size: 15px;
   color: var(--text-muted);
 }
 
 .tax-card label {
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--text-muted);
   margin-top: 6px;
@@ -86,7 +86,7 @@
 .tax-model select,
 .tax-model input {
   padding: 6px 8px;
-  font-size: 13px;
+  font-size: 15px;
   font-family: var(--font);
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -97,7 +97,7 @@
 .tax-tools {
   margin: 0;
   padding-left: 18px;
-  font-size: 13px;
+  font-size: 15px;
   color: var(--text);
 }
 
@@ -109,7 +109,7 @@
   margin-top: 8px;
   color: var(--accent);
   font-family: var(--font);
-  font-size: 13px;
+  font-size: 15px;
   cursor: pointer;
 }
 
@@ -118,7 +118,7 @@
   max-height: 300px;
   overflow: auto;
   white-space: pre-wrap;
-  font-size: 12px;
+  font-size: 14px;
   background: var(--accent-light);
   border-radius: 6px;
   padding: 10px;
@@ -136,14 +136,14 @@
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  font-size: 14px;
+  font-size: 16px;
   color: var(--text);
 }
 
 .tax-run button {
   padding: 8px 16px;
   font-family: var(--font);
-  font-size: 13px;
+  font-size: 15px;
   border-radius: 6px;
   border: 1px solid var(--accent);
   background: var(--accent);
@@ -179,10 +179,87 @@
 .tax-badge {
   margin-left: 8px;
   padding: 1px 6px;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--accent);
   border: 1px solid var(--accent);
   border-radius: 4px;
   vertical-align: middle;
+}
+
+.tax-run-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.tax-run .tax-secondary {
+  background: var(--surface);
+  color: var(--accent);
+}
+
+/* ── Results ────────────────────────────────────────── */
+
+.tax-category {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tax-category h3 {
+  margin: 0;
+  font-size: 18px;
+  color: var(--text);
+}
+
+.tax-count {
+  margin-left: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.tax-definition {
+  margin: 0;
+  font-size: 15px;
+  color: var(--text-muted);
+}
+
+.tax-example {
+  border-left: 3px solid var(--accent);
+  background: var(--accent-light);
+  border-radius: 0 6px 6px 0;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 15px;
+  color: var(--text);
+}
+
+.tax-example-remark {
+  font-weight: 600;
+}
+
+.tax-example-meta {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.tax-example pre {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  font-family: var(--font);
+  font-size: 14px;
+  max-height: 240px;
+  overflow: auto;
+}
+
+.tax-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
 }

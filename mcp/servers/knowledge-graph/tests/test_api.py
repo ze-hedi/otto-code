@@ -63,6 +63,20 @@ async def test_rest_routes(graph):
         assert bad.status_code == 400 and "read-only" in bad.json()["error"]
 
 
+async def test_overview_and_source_routes(graph):
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://kg") as c:
+        overview = (await c.get(f"/graphs/{graph}/overview")).json()
+        assert overview["classes"] == [] and overview["uses"] == []
+        assert (await c.get("/graphs/t_missing_graph/overview")).status_code == 404
+        params = {"file": "src/include/Unwritten.h", "line": 3, "context": 0}
+        assert (await c.get(f"/graphs/{graph}/source", params=params)).json()["lines"] == [
+            "class Unwritten {"
+        ]
+        bad = await c.get(f"/graphs/{graph}/source", params={"file": "../x.h", "line": 1})
+        assert bad.status_code == 400
+
+
 async def test_extractor_server_only_writes_and_reads_classes():
     from app.mcp_server import extractor_mcp
 

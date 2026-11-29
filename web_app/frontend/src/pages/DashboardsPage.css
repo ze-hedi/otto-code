@@ -16,7 +16,7 @@
 }
 
 .dashboards-header-text h1 {
-  font-size: 24px;
+  font-size: 26px;
   font-weight: 700;
   color: var(--text);
   letter-spacing: -0.5px;
@@ -24,7 +24,7 @@
 
 .dashboards-header-text p {
   color: var(--text-muted);
-  font-size: 14px;
+  font-size: 16px;
   margin-top: 4px;
 }
 
@@ -33,7 +33,7 @@
   background: none;
   border: none;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 500;
   margin-bottom: 8px;
   cursor: pointer;
@@ -82,7 +82,7 @@
 }
 
 .dashboard-card-name {
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 700;
   color: var(--text);
   overflow: hidden;
@@ -91,13 +91,13 @@
 }
 
 .dashboard-card-time {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-light);
   flex-shrink: 0;
 }
 
 .dashboard-card-description {
-  font-size: 13px;
+  font-size: 15px;
   color: var(--text-muted);
   line-height: 1.5;
   display: -webkit-box;
@@ -115,7 +115,7 @@
 }
 
 .task-badge {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   padding: 2px 8px;
   border-radius: 20px;
@@ -137,12 +137,12 @@
 }
 
 .dashboard-meta {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--text-light);
 }
 
 .plan-badge {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   padding: 2px 8px;
   border-radius: 20px;
@@ -160,5 +160,5 @@
   text-align: center;
   padding: 60px 20px;
   color: var(--text-light);
-  font-size: 15px;
+  font-size: 17px;
 }

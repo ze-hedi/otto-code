@@ -794,7 +794,7 @@ export class PiAgent {
    * Throws if the stream ends with an error.
    * @param key - Session key to talk to (defaults to "main")
    */
-  async chat(message: string, onEvent?: EventCallback, key?: string): Promise<void> {
+  async chat(message: string, onEvent?: EventCallback, key?: string, images?: ImageContent[]): Promise<void> {
     const session = await this.getSession(key);
     let streamError: Error | undefined;
     const unsubError = session.subscribe((event) => {
@@ -808,7 +808,7 @@ export class PiAgent {
     });
     const unsubscribe = this._subscribe(session, onEvent);
     try {
-      await session.prompt(message);
+      await session.prompt(message, { images });
       if (streamError) throw streamError;
     } finally {
       unsubscribe();

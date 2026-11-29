@@ -16,7 +16,7 @@
 }
 
 .agents-header-text h1 {
-  font-size: 24px;
+  font-size: 26px;
   font-weight: 700;
   color: var(--text);
   letter-spacing: -0.5px;
@@ -24,7 +24,7 @@
 
 .agents-header-text p {
   color: var(--text-muted);
-  font-size: 14px;
+  font-size: 16px;
   margin-top: 4px;
 }
 
@@ -37,7 +37,7 @@
   color: #fff;
   border: none;
   border-radius: var(--radius);
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
   font-family: var(--font);
   text-decoration: none;
@@ -91,7 +91,7 @@
 }
 
 .card-name {
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 700;
   color: var(--text);
   flex: 1;
@@ -150,12 +150,12 @@
 
 .card-model {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 14px;
   color: var(--text-muted);
 }
 
 .card-description {
-  font-size: 13px;
+  font-size: 15px;
   color: var(--text-muted);
   line-height: 1.5;
   display: -webkit-box;
@@ -181,7 +181,7 @@
 
 .card-tool {
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 13px;
   padding: 2px 8px;
   background: var(--bg);
   border: 1px solid var(--border);
@@ -190,7 +190,7 @@
 }
 
 .card-time {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-light);
   flex-shrink: 0;
 }
@@ -202,7 +202,7 @@
   text-align: center;
   padding: 60px 20px;
   color: var(--text-light);
-  font-size: 15px;
+  font-size: 17px;
 }
 
 .agents-empty a {
@@ -220,7 +220,7 @@
   text-align: center;
   padding: 60px 20px;
   color: var(--text-light);
-  font-size: 15px;
+  font-size: 17px;
 }
 
 .agents-back-link {
@@ -228,7 +228,7 @@
   background: none;
   border: none;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 500;
   margin-bottom: 8px;
   cursor: pointer;
@@ -288,7 +288,7 @@
 }
 
 .popup-header h3 {
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 700;
   color: var(--text);
   margin: 0;
@@ -297,7 +297,7 @@
 .popup-close {
   background: none;
   border: none;
-  font-size: 22px;
+  font-size: 24px;
   color: var(--text-muted);
   cursor: pointer;
   padding: 2px 6px;
@@ -327,7 +327,7 @@
   border: none;
   border-radius: var(--radius);
   color: #fff;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
   font-family: var(--font);
   cursor: pointer;
@@ -344,7 +344,7 @@
   text-align: center;
   padding: 24px 0;
   color: var(--text-light);
-  font-size: 13px;
+  font-size: 15px;
 }
 
 /* ── Session row ────────────────────────────────────── */
@@ -374,18 +374,18 @@
 
 .session-key {
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--text);
 }
 
 .session-size {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-light);
 }
 
 .session-time {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-light);
   flex-shrink: 0;
 }
@@ -401,7 +401,7 @@
   background: none;
   border: none;
   color: var(--text-light);
-  font-size: 18px;
+  font-size: 20px;
   cursor: pointer;
   padding: 0 4px;
   line-height: 1;
@@ -432,7 +432,7 @@
   cursor: pointer;
   transition: background 0.15s;
   margin-bottom: 4px;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--text);
 }
@@ -443,7 +443,7 @@
 
 .busy-goto {
   margin-left: auto;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
   color: var(--accent);
 }
@@ -473,7 +473,7 @@
   background: none;
   border: none;
   color: var(--text-light);
-  font-size: 18px;
+  font-size: 20px;
   cursor: pointer;
   margin-right: 8px;
   padding: 0 4px;
@@ -514,12 +514,12 @@
 }
 
 .popup-choice-title {
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--text);
 }
 
 .popup-choice-desc {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--text-light);
 }

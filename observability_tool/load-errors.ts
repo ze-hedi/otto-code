@@ -38,7 +38,7 @@ function renderContent(content: any): string {
     .join("\n");
 }
 
-function toChatMessage(entry: any): ChatMessage | null {
+export function toChatMessage(entry: any): ChatMessage | null {
   const m = entry.message;
   if (entry.type !== "message" || !m) return null;
   if (m.role === "toolResult") {

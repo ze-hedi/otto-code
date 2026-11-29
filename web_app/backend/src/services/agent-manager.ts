@@ -9,8 +9,7 @@ import type { AgentDocument, SerializableAgentConfig } from "../types.js";
 
 const activeAgents = new Map<string, RawPiAgent>();
 const sessionKeys = new Map<string, string>();
-const busyAgents = new Map<string, string>();        // agentId → sessionKey while streaming
-const agentEmitters = new Map<string, EventEmitter>(); // per-agent event bus
+const busySessions = new Map<string, Map<string, EventEmitter>>(); // agentId → (streaming sessionKey → event bus)
 
 // ── Clarification tool plumbing ───────────────────────────────────────────────
 
@@ -211,31 +210,35 @@ export async function deleteAgent(agentId: string): Promise<boolean> {
 // ── Busy state & event bus ──────────────────────────────────────────────────
 
 export function markBusy(agentId: string, sessionKey: string): EventEmitter {
-  busyAgents.set(agentId, sessionKey);
   const emitter = new EventEmitter();
-  agentEmitters.set(agentId, emitter);
+  if (!busySessions.has(agentId)) busySessions.set(agentId, new Map());
+  busySessions.get(agentId)!.set(sessionKey, emitter);
   return emitter;
 }
 
-export function markIdle(agentId: string): void {
-  busyAgents.delete(agentId);
-  const emitter = agentEmitters.get(agentId);
-  if (emitter) {
+/** Marks one session idle, or every session of the agent when no key is given. */
+export function markIdle(agentId: string, sessionKey?: string): void {
+  const sessions = busySessions.get(agentId);
+  if (!sessions) return;
+  for (const [key, emitter] of sessions) {
+    if (sessionKey !== undefined && key !== sessionKey) continue;
     emitter.emit("done");
     emitter.removeAllListeners();
-    agentEmitters.delete(agentId);
+    sessions.delete(key);
   }
+  if (sessions.size === 0) busySessions.delete(agentId);
 }
 
-export function getAgentBusyState(agentId: string): { busy: boolean; sessionKey: string | null } {
-  const sk = busyAgents.get(agentId);
-  return { busy: !!sk, sessionKey: sk ?? null };
+/** Whether `sessionKey` is streaming, plus every streaming session of the agent. */
+export function getAgentBusyState(agentId: string, sessionKey: string): { busy: boolean; sessionKey: string; busySessions: string[] } {
+  const sessions = busySessions.get(agentId);
+  return { busy: !!sessions?.has(sessionKey), sessionKey, busySessions: [...(sessions?.keys() ?? [])] };
 }
 
 export function getBusyAgentIds(): string[] {
-  return [...busyAgents.keys()];
+  return [...busySessions.keys()];
 }
 
-export function getAgentEmitter(agentId: string): EventEmitter | undefined {
-  return agentEmitters.get(agentId);
+export function getAgentEmitter(agentId: string, sessionKey: string): EventEmitter | undefined {
+  return busySessions.get(agentId)?.get(sessionKey);
 }

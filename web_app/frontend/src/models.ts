@@ -11,4 +11,5 @@ export const MODELS = [
   'openrouter/moonshotai/kimi-k3',
   'openrouter/openai/gpt-6-luna',
   'openrouter/anthropic/claude-opus-5.5',
+  'openrouter/z-ai/glm-5.3-flash',
 ]

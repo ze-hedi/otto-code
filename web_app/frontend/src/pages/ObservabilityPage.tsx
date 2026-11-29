@@ -7,6 +7,7 @@ const API = 'http://localhost:4000'
 interface SessionInfo {
   filename: string
   sessionKey: string
+  title: string | null
   sessionId: string | null
   createdAt: string | null
   sizeBytes: number
@@ -360,6 +361,7 @@ export function ObservabilityPage() {
   const [error, setError] = useState<string | null>(null)
   const [view, setView] = useState<'trace' | 'stats'>('trace')
   const [notes, setNotes] = useState<Note[]>([])
+  const [titling, setTitling] = useState(false)
 
   useEffect(() => {
     fetch(`${API}/agents/${agentId}/sessions`)
@@ -388,6 +390,20 @@ export function ObservabilityPage() {
     setLoading(false)
   }
 
+  const createTitle = async () => {
+    if (!selected) return
+    setTitling(true)
+    try {
+      const res = await fetch(`${API}/agents/${agentId}/sessions/${encodeURIComponent(selected)}/title`, { method: 'POST' })
+      const body = await res.json()
+      if (res.ok) setSessions(prev => prev.map(s => s.sessionKey === selected ? { ...s, title: body.title } : s))
+      else setError(body.error ?? 'Failed to create title')
+    } catch {
+      setError('Failed to create title')
+    }
+    setTitling(false)
+  }
+
   const notesBase = `${API}/agents/${agentId}/sessions/${encodeURIComponent(selected ?? '')}/notes`
   const notesCtx = {
     notes,
@@ -414,6 +430,7 @@ export function ObservabilityPage() {
       <aside className="obs-sidebar">
         <button className="obs-back" onClick={() => navigate(`/projects/${projectId}/agents`)}>&larr; Agents</button>
         <button className="obs-back" onClick={() => navigate(`/projects/${projectId}/agents/${agentId}/taxonomy`)}>Error taxonomy &rarr;</button>
+        <button className="obs-back" onClick={() => navigate(`/projects/${projectId}/agents/${agentId}/signals`)}>Signals &rarr;</button>
         <h2>Sessions</h2>
         {sessions.length === 0 && <div className="obs-empty">No saved sessions</div>}
         {sessions.map(s => (
@@ -421,8 +438,9 @@ export function ObservabilityPage() {
             key={s.filename}
             className={`obs-session ${selected === s.sessionKey ? 'active' : ''}`}
             onClick={() => selectSession(s.sessionKey)}
+            title={s.filename}
           >
-            <span className="obs-session-key">{s.sessionKey}</span>
+            <span className="obs-session-key">{s.title ?? s.sessionKey}</span>
             <span className="obs-session-date">
               {s.createdAt ? new Date(s.createdAt).toLocaleString() : ''} · {(s.sizeBytes / 1024).toFixed(1)} KB
             </span>
@@ -439,6 +457,10 @@ export function ObservabilityPage() {
               <button className={view === 'trace' ? 'active' : ''} onClick={() => setView('trace')}>Trace</button>
               <button className={view === 'stats' ? 'active' : ''} onClick={() => setView('stats')}>Stats</button>
               <button onClick={() => navigate(`/projects/${projectId}/agents/${agentId}/taxonomy`)}>Taxonomy &rarr;</button>
+              <button onClick={createTitle} disabled={titling}>
+                {titling ? 'Creating title…' : sessions.find(s => s.sessionKey === selected)?.title ? 'Regenerate title' : 'Create title'}
+              </button>
+              <button onClick={() => navigate(`/projects/${projectId}/agents/${agentId}/title-agent`)}>Edit title agent</button>
             </div>
             {view === 'trace' ? (
               <Timeline entries={entries} agentId={agentId} />

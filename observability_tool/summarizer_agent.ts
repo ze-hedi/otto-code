@@ -1,4 +1,5 @@
 import { RawPiAgent } from "../agents/raw-pi-agent.js";
+import { randomUUID } from "crypto";
 import { readFileSync } from "fs";
 import { dirname, resolve } from "path";
 import { fileURLToPath } from "url";
@@ -48,10 +49,13 @@ export async function runSummarizer(
     tools: [],
   });
 
-  await agent.execute(buildUserPrompt(input));
+  // A fresh key per call: summaries run in parallel and must not share a session file.
+  const key = randomUUID();
+  await agent.execute(buildUserPrompt(input), undefined, undefined, key);
 
-  const messages = await agent.getMessages();
+  const messages = await agent.getMessages(key);
   const last = [...messages].reverse().find((m: any) => m.role === "assistant") as any;
+  if (last?.stopReason === "error") throw new Error(last.errorMessage ?? "Summarizer failed");
   const content = last?.content ?? [];
   return content
     .filter((b: any) => b.type === "text")

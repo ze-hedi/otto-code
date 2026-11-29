@@ -23,7 +23,7 @@ interface TaxonomyConfig {
   agents: PipelineAgent[]
 }
 
-// Chosen models are a per-browser convenience until the run endpoint exists.
+// Chosen models are remembered per browser and sent with each run.
 function storedModel(agentId: string, key: string): string | null {
   try { return localStorage.getItem(`taxonomy-model:${agentId}:${key}`) } catch { return null }
 }
@@ -32,7 +32,7 @@ function storeModel(agentId: string, key: string, model: string) {
   try { localStorage.setItem(`taxonomy-model:${agentId}:${key}`, model) } catch { /* ignore */ }
 }
 
-function ModelPicker({ value, onChange }: { value: string; onChange: (m: string) => void }) {
+export function ModelPicker({ value, onChange }: { value: string; onChange: (m: string) => void }) {
   const known = MODELS.includes(value)
   const [custom, setCustom] = useState(!known)
   return (
@@ -93,6 +93,8 @@ export function TaxonomyPage() {
   const [config, setConfig] = useState<TaxonomyConfig | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [models, setModels] = useState<Record<string, string>>({})
+  const [starting, setStarting] = useState(false)
+  const resultsUrl = `/projects/${projectId}/agents/${agentId}/taxonomy/results`
 
   useEffect(() => {
     if (!agentId) return
@@ -113,10 +115,31 @@ export function TaxonomyPage() {
     if (agentId) storeModel(agentId, key, model)
   }
 
+  const run = async () => {
+    setStarting(true)
+    setError(null)
+    try {
+      const res = await fetch(`${API}/agents/${agentId}/taxonomy/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ models }),
+      })
+      // 409: a run is already going; its results page shows the progress.
+      if (!res.ok && res.status !== 409) throw new Error((await res.json()).error ?? res.statusText)
+      navigate(resultsUrl)
+    } catch (e: any) {
+      setError(String(e.message ?? e))
+      setStarting(false)
+    }
+  }
+
   return (
     <div className="tax-page">
       <button className="obs-back" onClick={() => navigate(`/projects/${projectId}/agents/${agentId}/observability`)}>&larr; Observability</button>
-      <h2>Error taxonomy</h2>
+      <div className="tax-header">
+        <h2>Error taxonomy</h2>
+        <button className="tax-link" onClick={() => navigate(`/projects/${projectId}/agents/${agentId}/signals`)}>Signals &rarr;</button>
+      </div>
       <p className="tax-muted">
         Summarizes the context of each error note, then groups the errors into failure categories.
       </p>
@@ -143,8 +166,12 @@ export function TaxonomyPage() {
             <span>
               {config.errorNotes} error note{config.errorNotes === 1 ? '' : 's'} across {config.sessionsWithErrors} session{config.sessionsWithErrors === 1 ? '' : 's'}
             </span>
-            {/* Run behaviour comes later: POST /taxonomy/run with the chosen models. */}
-            <button className="primary" disabled title="Coming soon">Build taxonomy</button>
+            <div className="tax-run-actions">
+              <button className="tax-secondary" onClick={() => navigate(resultsUrl)}>View results</button>
+              <button className="primary" onClick={run} disabled={starting || config.errorNotes === 0}>
+                {starting ? 'Starting…' : 'Build taxonomy'}
+              </button>
+            </div>
           </div>
         </>
       )}

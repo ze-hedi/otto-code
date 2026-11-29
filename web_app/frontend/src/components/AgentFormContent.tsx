@@ -61,6 +61,10 @@ interface AgentFormContentProps {
   initialData?: AgentFormData
   /** When set, the form PUTs to update this agent instead of POSTing a new one. */
   editAgentId?: string
+  /** PUT target overriding the /agents endpoints (e.g. a hardcoded observability agent). */
+  submitUrl?: string
+  /** Show only name (read-only), model, system prompt and thinking level. */
+  minimal?: boolean
 }
 
 /** Chip picker for skill folders found in <playground>/.skills. Value is newline-separated absolute paths. */
@@ -108,7 +112,7 @@ function SkillPicker({ playground, value, onChange, readOnly }: {
   )
 }
 
-export function AgentFormContent({ lockedPlayground, onSuccess, onCancel, readOnly, initialData, editAgentId }: AgentFormContentProps) {
+export function AgentFormContent({ lockedPlayground, onSuccess, onCancel, readOnly, initialData, editAgentId, submitUrl, minimal }: AgentFormContentProps) {
   const [name, setName] = useState(initialData?.name ?? '')
   const [description, setDescription] = useState(initialData?.description ?? '')
   const initModel = initialData?.model && MODELS.includes(initialData.model) ? initialData.model : initialData?.model ? '__custom__' : MODELS[0]
@@ -256,11 +260,11 @@ export function AgentFormContent({ lockedPlayground, onSuccess, onCancel, readOn
     }
 
     try {
-      const url = editAgentId
+      const url = submitUrl ?? (editAgentId
         ? `http://localhost:4000/agents/${editAgentId}`
-        : 'http://localhost:4000/agents'
+        : 'http://localhost:4000/agents')
       const res = await fetch(url, {
-        method: editAgentId ? 'PUT' : 'POST',
+        method: submitUrl || editAgentId ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(config),
       })
@@ -291,13 +295,13 @@ export function AgentFormContent({ lockedPlayground, onSuccess, onCancel, readOn
           placeholder="e.g. code-reviewer, researcher..."
           value={name}
           onChange={e => setName(e.target.value)}
-          readOnly={ro}
-          style={disabledStyle}
+          readOnly={ro || minimal}
+          style={minimal ? { opacity: 0.6, cursor: 'not-allowed' } : disabledStyle}
         />
       </div>
 
       {/* Description */}
-      <div className="field">
+      {!minimal && <div className="field">
         <label htmlFor="af-description">Description</label>
         <textarea
           id="af-description"
@@ -308,7 +312,7 @@ export function AgentFormContent({ lockedPlayground, onSuccess, onCancel, readOn
           readOnly={ro}
           style={disabledStyle}
         />
-      </div>
+      </div>}
 
       {/* Model */}
       <div className="field">
@@ -347,6 +351,7 @@ export function AgentFormContent({ lockedPlayground, onSuccess, onCancel, readOn
         />
       </div>
 
+      {!minimal && <>
       {/* Playground Directory */}
       <div className="field">
         <label htmlFor="af-playground">Playground Directory</label>
@@ -373,6 +378,7 @@ export function AgentFormContent({ lockedPlayground, onSuccess, onCancel, readOn
         <label htmlFor="af-skills">Skills</label>
         <SkillPicker playground={playground} value={skills} onChange={setSkills} readOnly={ro} />
       </div>
+      </>}
 
       {/* Thinking Level */}
       <div className="field">
@@ -392,6 +398,7 @@ export function AgentFormContent({ lockedPlayground, onSuccess, onCancel, readOn
         </div>
       </div>
 
+      {!minimal && <>
       {/* Built-in Tools */}
       <div className="field">
         <label>Tools</label>
@@ -644,6 +651,7 @@ export function AgentFormContent({ lockedPlayground, onSuccess, onCancel, readOn
           </div>
         </div>
       )}
+      </>}
 
       {error && <div className="message error">{error}</div>}
 
@@ -655,7 +663,7 @@ export function AgentFormContent({ lockedPlayground, onSuccess, onCancel, readOn
             </button>
           )}
           <button type="submit" className="submit-btn" disabled={submitting}>
-            {submitting ? (editAgentId ? 'Saving...' : 'Creating...') : (editAgentId ? 'Save Changes' : 'Create Agent')}
+            {submitting ? (submitUrl || editAgentId ? 'Saving...' : 'Creating...') : (submitUrl || editAgentId ? 'Save Changes' : 'Create Agent')}
           </button>
         </div>
       )}

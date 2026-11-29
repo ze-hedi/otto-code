@@ -1,6 +1,8 @@
-"""Read-only access to the repository a graph describes: path checks, line checks, class scan."""
+"""Read-only access to the repository a graph describes: path checks, line checks, class scan,
+declared namespaces and the git position."""
 
 import re
+import subprocess
 from pathlib import Path
 
 from app.models import ClassIn
@@ -12,6 +14,10 @@ SKIP_DIRS = {".git", "build", "_build", ".deps", "node_modules", "third_party", 
 CLASS_DEF_RE = re.compile(
     r"^\s*(?:template\s*<.*>\s*)?(?:class|struct)\s+(?:\[\[.*?\]\]\s*)?(?:[A-Z][A-Z0-9_]*\s+)?"
     r"([A-Za-z_]\w*)\s*(?:final\b\s*)?(?::(?!:).*)?(?:\{.*)?$"
+)
+# `namespace a::b {` or `namespace a` (brace on the next line); not an alias (`namespace m = x;`).
+NAMESPACE_DEF_RE = re.compile(
+    r"^\s*(?:inline\s+)?namespace\s+([A-Za-z_]\w*)(?:::\w+)*\s*(?:\{.*)?$"
 )
 
 
@@ -83,6 +89,46 @@ class SourceTree:
                     if m := CLASS_DEF_RE.match(text):
                         found.append({"name": m.group(1), "file": rel, "line": i + 1})
         return found
+
+    def declared_namespaces(self, dirs: list[str]) -> set[str]:
+        """First segment of every namespace the code declares (`xpansion` for
+        `namespace xpansion::logger`), to tell the project's namespaces from libraries'."""
+        found = set()
+        for d in dirs:
+            base = (self.root / d).resolve()
+            if not base.is_relative_to(self.root) or not base.is_dir():
+                continue
+            for f in sorted(base.rglob("*")):
+                rel_parts = f.relative_to(self.root).parts
+                if f.suffix not in SOURCE_SUFFIXES or SKIP_DIRS.intersection(rel_parts):
+                    continue
+                for text in self.lines(f.relative_to(self.root).as_posix()):
+                    if m := NAMESPACE_DEF_RE.match(text):
+                        found.add(m.group(1))
+        return found
+
+    def git_position(self, commit: str | None) -> dict | None:
+        """The repository's HEAD and how many commits it is ahead of `commit` (the commit a
+        graph was synced to). None when the source root is not a git repository."""
+
+        def git(*args: str) -> str | None:
+            try:
+                out = subprocess.run(
+                    ["git", "-C", str(self.root), *args],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                return None
+            return out.stdout.strip() if out.returncode == 0 else None
+
+        head = git("rev-parse", "--short", "HEAD")
+        if head is None:
+            return None
+        behind = git("rev-list", "--count", f"{commit}..HEAD") if commit else None
+        return {"head": head, "behind": int(behind) if behind is not None else None}
 
 
 def verify_class(tree: SourceTree, cls: ClassIn) -> list[str]:

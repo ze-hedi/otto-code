@@ -21,7 +21,7 @@
 }
 
 .obs-sidebar h2 {
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 700;
   color: var(--text);
   margin: 8px 0;
@@ -33,7 +33,7 @@
   border: none;
   color: var(--text-muted);
   font-family: var(--font);
-  font-size: 13px;
+  font-size: 15px;
   cursor: pointer;
   padding: 0;
 }
@@ -66,14 +66,14 @@
 }
 
 .obs-session-key {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--text);
   word-break: break-all;
 }
 
 .obs-session-date {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-muted);
 }
 
@@ -86,7 +86,7 @@
 
 .obs-empty {
   color: var(--text-muted);
-  font-size: 14px;
+  font-size: 16px;
   padding: 16px 0;
 }
 
@@ -104,12 +104,12 @@
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-muted);
 }
 
 .obs-stats span {
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 700;
   color: var(--text);
 }
@@ -139,7 +139,7 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .obs-role {
@@ -153,7 +153,7 @@
 .obs-time {
   color: var(--text-muted);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .obs-time {
@@ -161,7 +161,7 @@
 }
 
 .obs-tag {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   padding: 2px 6px;
   border-radius: 4px;
@@ -177,7 +177,7 @@
 .obs-msg pre,
 .obs-meta-body {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 14px;
   white-space: pre-wrap;
   word-break: break-word;
   margin: 0;
@@ -186,7 +186,7 @@
 
 .obs-text {
   font-family: var(--font) !important;
-  font-size: 13px !important;
+  font-size: 15px !important;
 }
 
 .obs-block {
@@ -213,7 +213,7 @@
 
 .obs-tool-name {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--text);
 }
@@ -223,7 +223,7 @@
 }
 
 .obs-label {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
   color: var(--text-light);
@@ -247,7 +247,7 @@
 }
 
 .obs-pending {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--text-muted);
   font-style: italic;
 }
@@ -255,7 +255,7 @@
 .obs-sub-btn {
   margin-top: 8px;
   padding: 5px 10px;
-  font-size: 12px;
+  font-size: 14px;
   font-family: var(--font);
   background: var(--surface);
   border: 1px solid var(--border);
@@ -280,12 +280,12 @@
   align-items: center;
   gap: 8px;
   padding: 4px 12px;
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-muted);
 }
 
 .obs-meta-body {
-  font-size: 11px !important;
+  font-size: 13px !important;
   color: var(--text-muted) !important;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -302,7 +302,7 @@
 
 .obs-toolbar button {
   padding: 6px 14px;
-  font-size: 13px;
+  font-size: 15px;
   font-family: var(--font);
   background: var(--surface);
   border: 1px solid var(--border);
@@ -324,12 +324,12 @@
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  font-size: 13px;
+  font-size: 15px;
 }
 
 .obs-tool-table th {
   text-align: left;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   text-transform: uppercase;
   color: var(--text-muted);
@@ -365,7 +365,7 @@
 
 .obs-note-btn {
   padding: 2px 8px;
-  font-size: 11px;
+  font-size: 13px;
   font-family: var(--font);
   background: none;
   border: 1px solid var(--border);
@@ -395,7 +395,7 @@
   background: rgba(217, 119, 6, 0.08);
   border-left: 3px solid #d97706;
   border-radius: 6px;
-  font-size: 13px;
+  font-size: 15px;
 }
 
 .obs-note-text {
@@ -407,7 +407,7 @@
 .obs-note-delete {
   background: none;
   border: none;
-  font-size: 16px;
+  font-size: 18px;
   line-height: 1;
   color: var(--text-muted);
   cursor: pointer;
@@ -422,7 +422,7 @@
   min-height: 70px;
   padding: 8px;
   font-family: var(--font);
-  font-size: 13px;
+  font-size: 15px;
   border: 1px solid var(--border);
   border-radius: 6px;
   resize: vertical;
@@ -443,7 +443,7 @@
 
 .obs-note-actions button {
   padding: 5px 12px;
-  font-size: 12px;
+  font-size: 14px;
   font-family: var(--font);
   background: var(--surface);
   border: 1px solid var(--border);

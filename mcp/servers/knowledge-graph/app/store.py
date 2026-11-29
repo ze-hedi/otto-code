@@ -7,6 +7,7 @@ Model (all nodes carry `graph`):
 A Class with `stub: true` is a USES target that has not been written yet.
 """
 
+import asyncio
 import re
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,7 +18,7 @@ from neo4j.exceptions import Neo4jError
 from app import db
 from app.db import tx_rows
 from app.models import GRAPH_NAME_RE, ClassIn, normalize_qualified
-from app.source import SourceTree, verify_class
+from app.source import SourceError, SourceTree, verify_class
 
 COMMIT_RE = re.compile(r"^[0-9a-f]{7,40}$")
 WRITE_RE = re.compile(
@@ -653,3 +654,111 @@ async def query_graph(graph: str, cypher: str, params: dict | None = None) -> di
     if len(rows) > QUERY_ROW_LIMIT:
         out["truncated"] = True
     return out
+
+
+# ── Overview & source (the web UI) ───────────────────────────────────────────
+
+
+async def graph_overview(graph: str) -> dict:
+    """The whole graph in one payload: every class with its members and namespaces, every
+    Class->Class USES edge, the namespaces (declared in the repository or not) and where the
+    repository's HEAD stands against the synced commit. No row limit, unlike query_graph."""
+    g = await _require_graph(graph)
+
+    async def work(tx: AsyncManagedTransaction) -> dict:
+        q = {"graph": graph}
+        classes = await tx_rows(
+            tx,
+            "MATCH (c:Class {graph: $graph}) RETURN properties(c) AS c ORDER BY c.qualified_name",
+            **q,
+        )
+        members = {}
+        for rel, key in (("HAS_METHOD", "methods"), ("HAS_ATTRIBUTE", "attributes")):
+            members[key] = await tx_rows(
+                tx,
+                f"MATCH (c:Class {{graph: $graph}})-[:{rel}]->(m) "
+                "RETURN c.qualified_name AS cls, properties(m) AS m ORDER BY m.file, m.line",
+                **q,
+            )
+        uses = await tx_rows(
+            tx,
+            "MATCH (s:Class {graph: $graph})-[r:USES]->(t:Class) RETURN s.qualified_name AS "
+            "source, t.qualified_name AS target, r.kinds AS kinds ORDER BY source, target",
+            **q,
+        )
+        ns_uses = await tx_rows(
+            tx,
+            "MATCH (c:Class {graph: $graph})-[:USES]->(n:Namespace) "
+            "RETURN c.qualified_name AS cls, n.name AS ns ORDER BY cls, ns",
+            **q,
+        )
+        namespaces = await tx_rows(
+            tx, "MATCH (n:Namespace {graph: $graph}) RETURN n.name AS name ORDER BY name", **q
+        )
+        return {
+            "classes": classes,
+            "members": members,
+            "uses": uses,
+            "ns_uses": ns_uses,
+            "namespaces": namespaces,
+        }
+
+    async with db.driver.session() as s:
+        rows = await s.execute_read(work)
+
+    by_class = {
+        r["c"]["qualified_name"]: {
+            **_props(r["c"]),
+            "methods": [],
+            "attributes": [],
+            "namespaces": [],
+        }
+        for r in rows["classes"]
+    }
+    for key, member_rows in rows["members"].items():
+        for r in member_rows:
+            by_class[r["cls"]][key].append(_props(r["m"]))
+    users: dict[str, int] = {}
+    for r in rows["ns_uses"]:
+        by_class[r["cls"]]["namespaces"].append(r["ns"])
+        users[r["ns"]] = users.get(r["ns"], 0) + 1
+
+    tree = SourceTree(g["source_root"])
+    # Same scope as finalize_graph's cross-check: the top folders the classes live in.
+    dirs = sorted({c["file"].split("/")[0] for c in by_class.values() if c.get("file")})
+    declared = await asyncio.to_thread(tree.declared_namespaces, dirs)
+    repo = await asyncio.to_thread(tree.git_position, g.get("commit"))
+    return {
+        "graph": g,
+        "repo": repo,
+        "classes": list(by_class.values()),
+        "uses": rows["uses"],
+        "namespaces": [
+            {
+                "name": r["name"],
+                "users": users.get(r["name"], 0),
+                "declared": r["name"].split("::")[0] in declared,
+            }
+            for r in rows["namespaces"]
+        ],
+    }
+
+
+async def read_source(graph: str, file: str, line: int, context: int = 12) -> dict:
+    """Lines `line - context` .. `line + context` of a repository file (for code previews)."""
+    g = await _require_graph(graph)
+    tree = SourceTree(g["source_root"])
+    try:
+        rel = tree.rel(file)
+    except SourceError as e:
+        raise KGError(str(e)) from e
+    lines = tree.lines(rel)
+    context = max(0, min(context, 200))
+    start = max(1, min(line, len(lines)) - context)
+    return {
+        "file": rel,
+        "line": line,
+        "start": start,
+        "lines": lines[start - 1 : line + context],
+        "total": len(lines),
+    }

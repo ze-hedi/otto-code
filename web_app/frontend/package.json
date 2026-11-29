@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "elkjs": "0.12.1",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-markdown": "^10.1.0",

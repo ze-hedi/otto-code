@@ -32,7 +32,7 @@
 .back-link {
   color: var(--text-muted);
   text-decoration: none;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 500;
   transition: color 0.15s;
 }
@@ -48,14 +48,14 @@
 }
 
 .chat-title h2 {
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 700;
   color: var(--text);
 }
 
 .agent-id {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 14px;
   color: var(--text-light);
 }
 
@@ -73,7 +73,7 @@
 .empty-state {
   margin: auto;
   color: var(--text-light);
-  font-size: 15px;
+  font-size: 17px;
 }
 
 /* ── Message rows ──────────────────────────────────── */
@@ -101,7 +101,7 @@
 
 .role-label {
   display: block;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -112,7 +112,7 @@
 /* ── User message ──────────────────────────────────── */
 
 .user-message {
-  font-size: 15px;
+  font-size: 17px;
   line-height: 1.6;
   color: var(--text);
   word-wrap: break-word;
@@ -132,7 +132,7 @@
 }
 
 .assistant-message {
-  font-size: 15px;
+  font-size: 17px;
   line-height: 1.6;
   color: var(--text);
   word-wrap: break-word;
@@ -148,7 +148,7 @@
 
 .assistant-message code {
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: 15px;
   background: rgba(0, 0, 0, 0.05);
   padding: 2px 6px;
   border-radius: 4px;
@@ -161,7 +161,7 @@
   border-radius: 8px;
   overflow-x: auto;
   margin: 10px 0;
-  font-size: 13px;
+  font-size: 15px;
   line-height: 1.5;
 }
 
@@ -189,9 +189,9 @@
   font-weight: 700;
 }
 
-.assistant-message h1 { font-size: 18px; }
-.assistant-message h2 { font-size: 16px; }
-.assistant-message h3 { font-size: 15px; }
+.assistant-message h1 { font-size: 20px; }
+.assistant-message h2 { font-size: 18px; }
+.assistant-message h3 { font-size: 17px; }
 
 .assistant-message blockquote {
   border-left: 3px solid var(--accent);
@@ -206,7 +206,7 @@
   border-left: 3px solid var(--text-light);
   padding: 8px 14px;
   border-radius: 0 8px 8px 0;
-  font-size: 13px;
+  font-size: 15px;
   color: var(--text-muted);
   background: var(--bg);
 }
@@ -214,7 +214,7 @@
 .part-thinking summary {
   cursor: pointer;
   font-weight: 600;
-  font-size: 12px;
+  font-size: 14px;
   text-transform: uppercase;
   letter-spacing: 0.5px;
   color: var(--text-light);
@@ -237,7 +237,7 @@
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 10px 14px;
-  font-size: 13px;
+  font-size: 15px;
 }
 
 .tool-header {
@@ -249,7 +249,7 @@
 .tool-name {
   font-family: var(--mono);
   font-weight: 600;
-  font-size: 13px;
+  font-size: 15px;
   color: var(--accent);
 }
 
@@ -267,7 +267,7 @@
 }
 
 .tool-status {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -287,7 +287,7 @@
 
 .tool-section summary {
   cursor: pointer;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -302,7 +302,7 @@
   border-radius: 8px;
   margin: 4px 0 0;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.4;
   overflow-x: auto;
   max-height: 250px;
@@ -339,12 +339,12 @@
 }
 
 .subagent-chevron {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--text-light);
 }
 
 .subagent-icon {
-  font-size: 14px;
+  font-size: 16px;
 }
 
 .subagent-stream {
@@ -357,15 +357,15 @@
 }
 
 .subagent-stream .part-tool {
-  font-size: 12px;
-}
-
-.subagent-stream .assistant-message {
   font-size: 14px;
 }
 
+.subagent-stream .assistant-message {
+  font-size: 16px;
+}
+
 .subagent-stream .part-thinking {
-  font-size: 12px;
+  font-size: 14px;
 }
 
 /* ── Typing indicator ───────────────────────────────── */
@@ -435,7 +435,7 @@
   background: transparent;
   color: var(--text);
   font-family: var(--font);
-  font-size: 15px;
+  font-size: 17px;
   line-height: 1.5;
   resize: none;
   outline: none;
@@ -493,7 +493,7 @@
   max-width: 85%;
   margin: 6px auto 0;
   text-align: center;
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-light);
 }
 
@@ -517,6 +517,11 @@
   color: var(--accent);
   background: var(--accent-light);
   border-color: var(--border);
+}
+
+/* Only the first header button pushes the group right */
+.details-btn + .details-btn {
+  margin-left: 0;
 }
 
 /* ── Details panel ───────────────────────────────────── */
@@ -559,7 +564,7 @@
 }
 
 .details-panel-header h3 {
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 700;
   color: var(--text);
   margin: 0;
@@ -568,7 +573,7 @@
 .details-close {
   background: none;
   border: none;
-  font-size: 22px;
+  font-size: 24px;
   color: var(--text-muted);
   cursor: pointer;
   padding: 2px 6px;
@@ -598,7 +603,7 @@
 }
 
 .detail-label {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -606,14 +611,14 @@
 }
 
 .detail-value {
-  font-size: 14px;
+  font-size: 16px;
   color: var(--text);
   line-height: 1.5;
 }
 
 .detail-value.mono {
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: 15px;
 }
 
 /* ── Stats panel ─────────────────────────────────────── */
@@ -624,7 +629,7 @@
 
 .stats-loading {
   color: var(--text-light);
-  font-size: 14px;
+  font-size: 16px;
   padding: 12px 0;
 }
 
@@ -635,7 +640,7 @@
 }
 
 .stats-section-title {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -663,7 +668,7 @@
 }
 
 .stats-val {
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 700;
   color: var(--text);
   font-family: var(--mono);
@@ -674,14 +679,14 @@
 }
 
 .stats-key {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-light);
   text-transform: uppercase;
   letter-spacing: 0.4px;
 }
 
 .stats-cost {
-  font-size: 28px;
+  font-size: 30px;
   font-weight: 700;
   font-family: var(--mono);
   color: var(--text);
@@ -709,7 +714,7 @@
 }
 
 .stats-context-label {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--text-muted);
   font-family: var(--mono);
 }
@@ -722,7 +727,7 @@
 
 .detail-chip {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 14px;
   padding: 4px 10px;
   background: var(--bg);
   border: 1px solid var(--border);
@@ -758,12 +763,12 @@
 }
 
 .approval-icon {
-  font-size: 16px;
+  font-size: 18px;
   color: #f59e0b;
 }
 
 .approval-badge {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -796,7 +801,7 @@
 .approval-btn {
   padding: 6px 16px;
   border-radius: 6px;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
   cursor: pointer;
   border: 1px solid transparent;
@@ -846,7 +851,7 @@
 }
 
 .clarification-icon {
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 700;
   color: #6366f1;
   width: 20px;
@@ -868,7 +873,7 @@
 
 .clarification-q {
   display: block;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--text);
   margin-bottom: 4px;
@@ -881,7 +886,7 @@
   border: 1px solid var(--border);
   border-radius: 6px;
   color: var(--text);
-  font-size: 13px;
+  font-size: 15px;
   font-family: var(--font);
   resize: vertical;
   outline: none;
@@ -893,7 +898,7 @@
 }
 
 .clarification-a {
-  font-size: 13px;
+  font-size: 15px;
   color: var(--text-muted);
   margin: 0;
   padding: 4px 0;
@@ -928,7 +933,7 @@
 
 .detail-subagent-card summary::before {
   content: '▸';
-  font-size: 10px;
+  font-size: 12px;
   transition: transform 0.15s;
 }
 
@@ -937,7 +942,7 @@
 }
 
 .detail-subagent-name {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--text);
 }
@@ -959,7 +964,7 @@
   background: #1a1a2e;
   color: #e2e8f0;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.5;
   padding: 14px 16px;
   border-radius: 8px;
@@ -969,3 +974,8 @@
   word-break: break-word;
   margin: 0;
 }
+
+.attached-images { padding: 8px 12px 0; display: flex; gap: 6px; flex-wrap: wrap; }
+.attached-image { font-size: 14px; padding: 2px 8px; border-radius: 10px; background: rgba(127,127,127,0.2); cursor: pointer; }
+.attach-btn { right: 48px; background: transparent; }
+.input-bar textarea { padding-right: 90px; }

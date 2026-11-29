@@ -89,7 +89,7 @@ export function InterfaceFormContent({ interfaceType, initialData, defaults, onS
         />
       </div>
 
-      <h4 style={{ margin: '16px 0 8px', fontSize: '13px', color: 'var(--text-muted, #aaa)' }}>
+      <h4 style={{ margin: '16px 0 8px', fontSize: '15px', color: 'var(--text-muted, #aaa)' }}>
         Tool Parameter Descriptions
       </h4>
 
@@ -105,7 +105,7 @@ export function InterfaceFormContent({ interfaceType, initialData, defaults, onS
         </div>
       ))}
 
-      <p style={{ fontSize: '12px', color: 'var(--text-muted, #888)', margin: '8px 0' }}>
+      <p style={{ fontSize: '14px', color: 'var(--text-muted, #888)', margin: '8px 0' }}>
         Leave fields empty to use defaults. The agent name list is always appended automatically.
       </p>
 
