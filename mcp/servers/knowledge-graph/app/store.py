@@ -656,6 +656,139 @@ async def query_graph(graph: str, cypher: str, params: dict | None = None) -> di
     return out
 
 
+# ── Exploration (read-only, for explorer agents) ─────────────────────────────
+
+STATUS_LIST_LIMIT = 100
+SEARCH_LIMIT = 100
+SEARCH_NODES = ("class", "method", "attribute", "namespace")
+# What a hit shows of each node; empty values are left out.
+SEARCH_FIELDS = {
+    "class": ("qualified_name", "kind", "template_params", "file", "line", "description"),
+    "method": (
+        "name",
+        "signature",
+        "return_type",
+        "visibility",
+        "file",
+        "line",
+        "decl_file",
+        "decl_line",
+        "description",
+    ),
+    "attribute": ("name", "type", "visibility", "file", "line", "description"),
+    "namespace": ("name", "used_by"),
+}
+STOP_WORDS = {"a", "an", "and", "the", "of", "to", "in", "on", "for", "or", "is", "by", "with"}
+
+
+async def graph_status(graph: str) -> dict:
+    """Where the graph stands against the code: the commit it was synced to, the repository's
+    HEAD, the source files changed since that commit and the classes with a location in them
+    (their stored lines may have moved)."""
+    g = await _require_graph(graph)
+    tree = SourceTree(g["source_root"])
+    repo = await asyncio.to_thread(tree.git_position, g.get("commit"))
+    changed = await asyncio.to_thread(tree.changed_files, g.get("commit"))
+    stale = []
+    if changed:
+        rows = await list_classes(graph, changed, include_stubs=False)
+        stale = [r["qualified_name"] for r in rows]
+    out = {
+        "graph": graph,
+        "source_root": g["source_root"],
+        "synced_commit": g.get("commit"),
+        "updated_at": g.get("updated_at"),
+        "stats": await graph_stats(graph),
+        "repo": repo,
+        "changed_files": None if changed is None else changed[:STATUS_LIST_LIMIT],
+        "stale_classes": stale[:STATUS_LIST_LIMIT],
+    }
+    for key, items in (("changed_files", changed or []), ("stale_classes", stale)):
+        if len(items) > STATUS_LIST_LIMIT:
+            out[f"{key}_total"] = len(items)
+    if repo is None:
+        out["note"] = "the source root is not a git repository: changes cannot be detected"
+    elif changed is None:
+        out["note"] = (
+            "no build or update has finished, so no synced commit: any line may have moved"
+        )
+    return out
+
+
+def _search_terms(query: str) -> list[str]:
+    words = (w.strip(":") for w in re.findall(r"[\w:~]+", query.lower()))
+    return list(dict.fromkeys(w for w in words if w and w not in STOP_WORDS))
+
+
+async def search_graph(graph: str, query: str, node: str | None = None, limit: int = 20) -> dict:
+    """Classes, methods, attributes and namespaces whose qualified name (`Owner::name`),
+    description, or signature/type contain the words of `query`. Hits with every word come
+    first, then name matches before description matches; the others are marked partial."""
+    await _require_graph(graph)
+    terms = _search_terms(query)
+    if not terms:
+        raise KGError("query has no word to search for")
+    node = (node or "").strip() or None
+    if node is not None and node not in SEARCH_NODES:
+        raise KGError(f"node must be one of {', '.join(SEARCH_NODES)}")
+    limit = max(1, min(limit, SEARCH_LIMIT))
+
+    # `full` is the qualified name, `text` the rest that is searched; both lowercased here so the
+    # database keeps only nodes with at least one of the words.
+    match_any = "WHERE any(t IN $terms WHERE full CONTAINS t OR text CONTAINS t)"
+    queries = {
+        "class": "MATCH (c:Class {graph: $graph}) WHERE coalesce(c.stub, false) = false "
+        "WITH c, toLower(c.qualified_name) AS full, toLower(coalesce(c.description, '')) AS text "
+        f"{match_any} RETURN null AS owner, properties(c) AS p, full, text",
+        "method": "MATCH (c:Class {graph: $graph})-[:HAS_METHOD]->(m) "
+        "WITH c, m, toLower(c.qualified_name + '::' + m.name) AS full, "
+        "toLower(coalesce(m.description, '') + ' ' + coalesce(m.return_type, '') + ' ' + "
+        "coalesce(m.signature, '')) AS text "
+        f"{match_any} RETURN c.qualified_name AS owner, properties(m) AS p, full, text",
+        "attribute": "MATCH (c:Class {graph: $graph})-[:HAS_ATTRIBUTE]->(a) "
+        "WITH c, a, toLower(c.qualified_name + '::' + a.name) AS full, "
+        "toLower(coalesce(a.description, '') + ' ' + coalesce(a.type, '')) AS text "
+        f"{match_any} RETURN c.qualified_name AS owner, properties(a) AS p, full, text",
+        "namespace": "MATCH (n:Namespace {graph: $graph}) WITH n, toLower(n.name) AS full, '' AS text "
+        f"{match_any} OPTIONAL MATCH (c:Class)-[:USES]->(n) "
+        "WITH n, full, text, collect(c.qualified_name) AS used_by "
+        "RETURN null AS owner, {name: n.name, used_by: used_by} AS p, full, text",
+    }
+
+    async def work(tx: AsyncManagedTransaction) -> dict[str, list[dict]]:
+        return {
+            k: await tx_rows(tx, q, graph=graph, terms=terms)
+            for k, q in queries.items()
+            if node in (None, k)
+        }
+
+    async with db.driver.session() as s:
+        rows = await s.execute_read(work)
+
+    ranked = []
+    for k, node_rows in rows.items():
+        for r in node_rows:
+            name = (r["p"].get("name") or "").lower()
+            score = missed = 0
+            for t in terms:
+                if t in (name, r["full"]):
+                    score += 10
+                elif t in r["full"]:
+                    score += 5
+                elif t in r["text"]:
+                    score += 1
+                else:
+                    missed += 1
+            hit = {"node": k, **({"class": r["owner"]} if r["owner"] else {})}
+            hit |= {f: r["p"][f] for f in SEARCH_FIELDS[k] if r["p"].get(f) not in (None, "")}
+            if missed:
+                hit["partial"] = True
+            order = (missed, -score, SEARCH_NODES.index(k), r["full"], hit.get("line", 0))
+            ranked.append((order, hit))
+    ranked.sort(key=lambda x: x[0])
+    return {"query": query, "total": len(ranked), "hits": [hit for _, hit in ranked[:limit]]}
+
+
 # ── Overview & source (the web UI) ───────────────────────────────────────────
 
 

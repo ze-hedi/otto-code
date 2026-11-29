@@ -83,18 +83,23 @@ def main() -> None:
     if args.dry_run:
         print(json.dumps(config, indent=2))
         return
+    upsert(args.backend, config)
 
+
+def upsert(backend: str, config: dict) -> None:
+    """Update the agent with this name on this playground (its id is kept), or create it."""
     existing = [
         a
-        for a in call("GET", f"{args.backend}/agents")
-        if a["config"].get("name") == NAME and a["config"].get("playground") == args.repo
+        for a in call("GET", f"{backend}/agents")
+        if a["config"].get("name") == config["name"]
+        and a["config"].get("playground") == config["playground"]
     ]
     if existing:
         agent_id = existing[0]["agent_id"]
-        call("PUT", f"{args.backend}/agents/{agent_id}", config)
+        call("PUT", f"{backend}/agents/{agent_id}", config)
         print(f"updated {agent_id}")
     else:
-        agent_id = call("POST", f"{args.backend}/agents", config)["agent_id"]
+        agent_id = call("POST", f"{backend}/agents", config)["agent_id"]
         print(f"created {agent_id}")
 
 

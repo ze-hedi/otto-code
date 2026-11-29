@@ -1,5 +1,6 @@
 """One process: REST API for people at /, MCP for agents (stateless HTTP):
-/mcp/ has every tool, /mcp-extractor/ only the tools an extractor sub-agent needs.
+/mcp/ has every tool, /mcp-extractor/ only the tools an extractor sub-agent needs,
+/mcp-reader/ only the read tools (explorer agents).
 
 Run: uv run uvicorn app.main:app --port 8100
 """
@@ -11,12 +12,13 @@ from fastapi.responses import JSONResponse
 from fastmcp.utilities.lifespan import combine_lifespans
 
 from app import db, store
-from app.mcp_server import extractor_mcp, mcp
+from app.mcp_server import extractor_mcp, mcp, reader_mcp
 from app.models import ClassIn, FinalizeIn, GraphIn, QueryIn
 
 # Stateless: no MCP session to expire between an agent's tool calls (every tool takes `graph`).
 mcp_app = mcp.http_app(path="/", stateless_http=True)
 extractor_app = extractor_mcp.http_app(path="/", stateless_http=True)
+reader_app = reader_mcp.http_app(path="/", stateless_http=True)
 
 
 @asynccontextmanager
@@ -28,7 +30,9 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Knowledge Graph",
-    lifespan=combine_lifespans(lifespan, mcp_app.lifespan, extractor_app.lifespan),
+    lifespan=combine_lifespans(
+        lifespan, mcp_app.lifespan, extractor_app.lifespan, reader_app.lifespan
+    ),
 )
 
 
@@ -64,6 +68,18 @@ async def get_graph(graph: str):
 @app.delete("/graphs/{graph}")
 async def delete_graph(graph: str):
     return await store.delete_graph(graph)
+
+
+@app.get("/graphs/{graph}/status")
+async def graph_status(graph: str):
+    return await store.graph_status(graph)
+
+
+@app.get("/graphs/{graph}/search")
+async def search_graph(
+    graph: str, q: str, node: str | None = None, limit: int = Query(20, ge=1, le=100)
+):
+    return await store.search_graph(graph, q, node, limit)
 
 
 @app.get("/graphs/{graph}/overview")
@@ -112,4 +128,5 @@ async def query_graph(graph: str, q: QueryIn):
 
 
 app.mount("/mcp-extractor", extractor_app)
+app.mount("/mcp-reader", reader_app)
 app.mount("/mcp", mcp_app)

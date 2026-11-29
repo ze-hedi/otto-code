@@ -1,16 +1,18 @@
 """MCP tools for agents. Thin wrappers over app.store; KGError becomes a tool error.
 
-Two servers share the tools:
+Three servers share the tools:
 - `mcp` (all tools) for the orchestrator and people's agents
 - `extractor_mcp` (write and read classes only) for extractor sub-agents, so they cannot open,
   finalize or delete anything whatever their prompt says.
+- `reader_mcp` (read only) for explorer agents: they cannot change a graph, and the guidelines of
+  the write tools stay out of their prompt.
 
 Optional string parameters carry `min_length`: pi-ai coerces an explicit `null` to the first
 `anyOf` branch that validates, so without it `null` would arrive as "".
 """
 
 from collections.abc import Awaitable, Callable
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
@@ -21,8 +23,9 @@ from app.models import ClassIn
 
 mcp = FastMCP("knowledge-graph")
 extractor_mcp = FastMCP("knowledge-graph-extractor")
+reader_mcp = FastMCP("knowledge-graph-reader")
 
-GraphName = Annotated[str, Field(description="The graph name you passed to open_graph.")]
+GraphName = Annotated[str, Field(description="The graph's name, e.g. benders_decomposition.")]
 
 
 def tool(*servers: FastMCP) -> Callable:
@@ -66,6 +69,20 @@ async def open_graph(
     return await _guard(store.open_graph(name, source_root))
 
 
+@tool(mcp, reader_mcp)
+async def graph_status(graph: GraphName) -> dict:
+    """Where the graph stands against the code: the commit it was synced to, the repository's
+    HEAD, the source files changed since that commit (committed, uncommitted, deleted or new) and
+    the classes with a location in those files (`stale_classes`). Their stored lines may have
+    moved; everything else matches the synced commit.
+
+    ---pi-agent---
+    snippet: graph_status(graph): synced commit vs HEAD, source files changed since, classes whose stored lines may have moved
+    ---
+    """
+    return await _guard(store.graph_status(graph))
+
+
 @tool(mcp, extractor_mcp)
 async def upsert_class(graph: GraphName, cls: ClassIn) -> dict:
     """Write one C++ class or struct with its methods, attributes, uses and namespaces.
@@ -103,7 +120,7 @@ async def delete_class(
     return await _guard(store.delete_class(graph, qualified_name))
 
 
-@tool(mcp, extractor_mcp)
+@tool(mcp, extractor_mcp, reader_mcp)
 async def list_classes(
     graph: GraphName,
     files: Annotated[
@@ -127,7 +144,7 @@ async def list_classes(
     return await _guard(store.list_classes(graph, files, namespace, include_stubs))
 
 
-@tool(mcp, extractor_mcp)
+@tool(mcp, extractor_mcp, reader_mcp)
 async def get_class(
     graph: GraphName,
     qualified_name: Annotated[str, Field(description="e.g. BendersBase")],
@@ -140,6 +157,36 @@ async def get_class(
     ---
     """
     return await _guard(store.get_class(graph, qualified_name))
+
+
+@tool(mcp, reader_mcp)
+async def search_graph(
+    graph: GraphName,
+    query: Annotated[
+        str,
+        Field(
+            min_length=1,
+            description="A name (`BuildCut`, `BendersBase::Run`, `x_cut`) or a few keywords "
+            "(`optimality gap`).",
+        ),
+    ],
+    node: Annotated[
+        Literal["class", "method", "attribute", "namespace"] | None,
+        Field(description="Only this kind of node."),
+    ] = None,
+    limit: Annotated[int, Field(ge=1, le=100)] = 20,
+) -> dict:
+    """Find classes, methods, attributes and namespaces by name or by the words of their
+    description. A word matches the qualified name (`Owner::name`), the description, or the
+    signature/type. Hits with every word come first (the others are marked `partial`), name
+    matches before description matches. Methods give the definition's file:line and, when it
+    differs, the declaration's decl_file:decl_line.
+
+    ---pi-agent---
+    snippet: search_graph(graph, query, node?): find classes, methods, attributes or namespaces by name or by words of their description; returns file:line
+    ---
+    """
+    return await _guard(store.search_graph(graph, query, node, limit))
 
 
 @tool(mcp)
@@ -174,7 +221,7 @@ async def finalize_graph(
     return await _guard(store.finalize_graph(graph, commit, paths))
 
 
-@tool(mcp, extractor_mcp)
+@tool(mcp, extractor_mcp, reader_mcp)
 async def query_graph(
     graph: GraphName,
     cypher: Annotated[str, Field(description="Read-only Cypher. Filter nodes on {graph: $graph}.")],

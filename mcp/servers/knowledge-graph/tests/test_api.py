@@ -11,10 +11,12 @@ from app.mcp_server import mcp
 
 TOOLS = {
     "open_graph",
+    "graph_status",
     "upsert_class",
     "delete_class",
     "list_classes",
     "get_class",
+    "search_graph",
     "finalize_graph",
     "query_graph",
 }
@@ -83,6 +85,26 @@ async def test_extractor_server_only_writes_and_reads_classes():
     async with Client(extractor_mcp) as c:
         names = {t.name for t in await c.list_tools()}
     assert names == {"upsert_class", "get_class", "list_classes", "query_graph"}
+
+
+async def test_reader_server_only_reads():
+    from app.mcp_server import reader_mcp
+
+    async with Client(reader_mcp) as c:
+        names = {t.name for t in await c.list_tools()}
+    assert names == {"graph_status", "search_graph", "get_class", "list_classes", "query_graph"}
+
+
+async def test_status_and_search_routes(graph):
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://kg") as c:
+        status = (await c.get(f"/graphs/{graph}/status")).json()
+        assert status["graph"] == graph and status["stats"]["classes"] == 0
+        found = (await c.get(f"/graphs/{graph}/search", params={"q": "circle"})).json()
+        assert found == {"query": "circle", "total": 0, "hits": []}
+        bad = await c.get(f"/graphs/{graph}/search", params={"q": "circle", "node": "x"})
+        assert bad.status_code == 400
+        assert (await c.get("/graphs/t_missing_graph/status")).status_code == 404
 
 
 async def test_optional_strings_have_min_length():

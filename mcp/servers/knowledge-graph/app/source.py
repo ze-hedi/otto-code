@@ -1,5 +1,5 @@
 """Read-only access to the repository a graph describes: path checks, line checks, class scan,
-declared namespaces and the git position."""
+declared namespaces, the git position and the files changed since a commit."""
 
 import re
 import subprocess
@@ -107,28 +107,46 @@ class SourceTree:
                         found.add(m.group(1))
         return found
 
+    def _git(self, *args: str) -> str | None:
+        """Output of a git command run in the repository; None if git fails."""
+        try:
+            out = subprocess.run(
+                ["git", "-C", str(self.root), *args],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return out.stdout.strip() if out.returncode == 0 else None
+
     def git_position(self, commit: str | None) -> dict | None:
         """The repository's HEAD and how many commits it is ahead of `commit` (the commit a
         graph was synced to). None when the source root is not a git repository."""
-
-        def git(*args: str) -> str | None:
-            try:
-                out = subprocess.run(
-                    ["git", "-C", str(self.root), *args],
-                    check=False,
-                    capture_output=True,
-                    text=True,
-                    timeout=5,
-                )
-            except (OSError, subprocess.TimeoutExpired):
-                return None
-            return out.stdout.strip() if out.returncode == 0 else None
-
-        head = git("rev-parse", "--short", "HEAD")
+        head = self._git("rev-parse", "--short", "HEAD")
         if head is None:
             return None
-        behind = git("rev-list", "--count", f"{commit}..HEAD") if commit else None
+        behind = self._git("rev-list", "--count", f"{commit}..HEAD") if commit else None
         return {"head": head, "behind": int(behind) if behind is not None else None}
+
+    def changed_files(self, commit: str | None) -> list[str] | None:
+        """Source files of the working tree that differ from `commit`: changed by a later
+        commit, changed but not committed, deleted, or new. None when there is no commit or the
+        source root is not a git repository."""
+        if not commit:
+            return None
+        changed = self._git("diff", "--name-only", "--relative", commit, "--")
+        if changed is None:
+            return None
+        new = self._git("ls-files", "--others", "--exclude-standard") or ""
+        return sorted(
+            {
+                f
+                for f in (changed + "\n" + new).splitlines()
+                if Path(f).suffix in SOURCE_SUFFIXES and not SKIP_DIRS.intersection(Path(f).parts)
+            }
+        )
 
 
 def verify_class(tree: SourceTree, cls: ClassIn) -> list[str]:

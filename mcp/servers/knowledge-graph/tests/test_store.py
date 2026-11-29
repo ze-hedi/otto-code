@@ -1,4 +1,6 @@
 import asyncio
+import shutil
+import subprocess
 import uuid
 
 import pytest
@@ -414,3 +416,104 @@ async def test_read_source_returns_a_window_inside_the_repository(graph, line):
     assert "class Circle" in out["lines"][1]
     with pytest.raises(store.KGError, match="outside the repository"):
         await store.read_source(graph, "../../etc/passwd", 1)
+
+
+async def test_search_graph_ranks_names_before_descriptions(graph, line):
+    await store.upsert_class(graph, shape(line))
+    await store.upsert_class(graph, circle(line))
+    await store.upsert_class(graph, canvas(line, [{"target": "Circle", "kinds": ["member"]}]))
+
+    area = await store.search_graph(graph, "Area")
+    assert area["total"] == 2
+    assert area["hits"][0] == {
+        "node": "method",
+        "class": "geo::Circle",
+        "name": "Area",
+        "signature": "() const",
+        "return_type": "double",
+        "visibility": "public",
+        "file": CIRCLE_CPP,
+        "line": line(CIRCLE_CPP, "Circle::Area"),
+        "decl_file": CIRCLE_H,
+        "decl_line": line(CIRCLE_H, "double Area"),
+        "description": "pi r^2.",
+    }
+    assert area["hits"][1]["class"] == "geo::Shape"
+
+    # Exact names, then names that contain the word, then descriptions and signatures.
+    hits = (await store.search_graph(graph, "circle"))["hits"]
+    assert [
+        (h["node"], h.get("class"), h.get("name") or h.get("qualified_name")) for h in hits
+    ] == [
+        ("class", None, "geo::Circle"),
+        ("method", "geo::Circle", "Circle"),
+        ("method", "geo::Circle", "Area"),
+        ("attribute", "geo::Circle", "radius_"),
+        ("class", None, "Canvas"),
+        ("method", "Canvas", "Add"),
+    ]
+    assert [h["name"] for h in (await store.search_graph(graph, "display name"))["hits"]] == [
+        "Name",
+        "name_",
+    ]
+    qualified = await store.search_graph(graph, "Shape::Area")
+    assert [h["class"] for h in qualified["hits"]] == ["geo::Shape"]
+
+    # Hits missing a word come last, marked partial.
+    both = (await store.search_graph(graph, "radius circle"))["hits"]
+    assert [h.get("name") for h in both[:2]] == ["Circle", "radius_"]
+    assert not any(h.get("partial") for h in both[:2])
+    assert next(h for h in both if h.get("qualified_name") == "geo::Circle")["partial"] is True
+
+    only = await store.search_graph(graph, "circle", node="attribute")
+    assert [h["name"] for h in only["hits"]] == ["radius_"]
+    assert (await store.search_graph(graph, "drawing"))["hits"] == [
+        {"node": "namespace", "name": "ext::drawing", "used_by": ["Canvas"]}
+    ]
+    assert (await store.search_graph(graph, "circle", limit=1))["total"] == 6
+    with pytest.raises(store.KGError, match="no word"):
+        await store.search_graph(graph, "the of")
+    with pytest.raises(store.KGError, match="node must be one of"):
+        await store.search_graph(graph, "circle", node="function")
+
+
+async def test_graph_status_lists_files_changed_since_the_synced_commit(repo, line, tmp_path):
+    root = tmp_path / "git_repo"
+    shutil.copytree(repo, root)
+
+    def git(*args: str) -> str:
+        cmd = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t", *args]
+        return subprocess.run(cmd, check=True, capture_output=True, text=True).stdout.strip()
+
+    git("init", "-q")
+    git("add", ".")
+    git("commit", "-qm", "init")
+    commit = git("rev-parse", "--short", "HEAD")
+    name = f"t_{uuid.uuid4().hex[:10]}"
+    await store.open_graph(name, str(root))
+    try:
+        fresh = await store.graph_status(name)
+        assert fresh["changed_files"] is None and "no synced commit" in fresh["note"]
+
+        await store.upsert_class(name, shape(line))
+        await store.upsert_class(name, circle(line))
+        await store.finalize_graph(name, commit)
+        synced = await store.graph_status(name)
+        assert synced["synced_commit"] == commit and synced["repo"] == {"head": commit, "behind": 0}
+        assert synced["changed_files"] == [] and synced["stale_classes"] == []
+        assert synced["stats"]["classes"] == 2
+
+        (root / CIRCLE_CPP).write_text((root / CIRCLE_CPP).read_text() + "// edited\n")
+        (root / "src/include/New.h").write_text("#pragma once\n")
+        (root / "notes.txt").write_text("not a source file\n")
+        out = await store.graph_status(name)
+        assert out["changed_files"] == ["src/include/New.h", CIRCLE_CPP]
+        assert out["stale_classes"] == ["geo::Circle"]
+    finally:
+        await store.delete_graph(name)
+
+
+async def test_graph_status_without_git(graph):
+    out = await store.graph_status(graph)
+    assert out["repo"] is None and out["changed_files"] is None
+    assert "not a git repository" in out["note"]
