@@ -347,6 +347,16 @@
   color: #475569;
 }
 
+.kg-badge-interface {
+  background: rgba(42, 120, 214, 0.1);
+  color: var(--kg-inherits);
+}
+
+.kg-badge-service {
+  background: rgba(12, 163, 12, 0.08);
+  color: #15803d;
+}
+
 .kg-badge-stub {
   background: #f3f4f6;
   color: var(--text-light);
@@ -579,6 +589,12 @@
   stroke-width: 2;
 }
 
+.kg-edge-implements {
+  stroke: var(--kg-inherits);
+  stroke-width: 2;
+  stroke-dasharray: 7 4;
+}
+
 .kg-edge-member {
   stroke: var(--kg-member);
   stroke-width: 1.6;
@@ -725,6 +741,10 @@
 
 .kg-kind-inherits {
   border-left-color: var(--kg-inherits);
+}
+
+.kg-kind-implements {
+  border-left: 3px dashed var(--kg-inherits);
 }
 
 .kg-kind-member {

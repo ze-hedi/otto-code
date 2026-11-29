@@ -1,6 +1,6 @@
-# Knowledge graph (C++)
+# Knowledge graph (C++, TypeScript)
 
-A C++ code knowledge graph in Memgraph, built by the **knowledge graph creator** agent and
+A code knowledge graph in Memgraph, built by the **knowledge graph creator** agent and
 read by the **code explorer** agent. One process serves:
 
 - **MCP** at `http://localhost:8100/mcp/` for agents (stateless HTTP, so no session expires)
@@ -95,11 +95,18 @@ otto web app, or update it if it already exists.
 ### Knowledge graph creator
 
 ```bash
-uv run python agent/register.py      # defaults: Benders_decomposition, graph benders_decomposition
+uv run python agent/register.py      # defaults: Benders_decomposition, graph benders_decomposition, cpp
+uv run python agent/register.py --lang typescript --repo /home/bouchehdahed/code/otto_code \
+  --graph otto_agents --src "agents web_app/backend/src web_app/frontend/src observability_tool"
 ```
 
-- The orchestrator (`knowledge-graph-creator.md`) reads `wiki/entry.md` and
-  `wiki/architecture.md`, lists the classes, and sends batches of files to the
+The prompts are language-neutral. `--lang` attaches a skill (`agent/skills/<lang>/SKILL.md`) to
+both agents: what a node is in that language (C++: class, struct; TypeScript: class,
+interface, service = a function outside any class), the inventory commands, batching and the
+payload rules.
+
+- The orchestrator (`knowledge-graph-creator.md`) reads `wiki/entry.md` and the
+  overview page it points to, lists the nodes, and sends batches of files to the
   `class_extractor` sub-agent (`class-extractor.md`), up to 4 in parallel.
 - It finishes with `finalize_graph`. In update mode it re-extracts only the classes touched by
   `git diff <synced commit>..HEAD`.

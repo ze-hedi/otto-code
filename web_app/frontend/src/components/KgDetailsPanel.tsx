@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { orderedMethods } from '../kg/model';
 import type { DrawnEdge, Edge, Model } from '../kg/model';
-import { API, KINDS } from '../kg/types';
+import { API, KINDS, badgeLetter } from '../kg/types';
 import type { KgSource, UseKind } from '../kg/types';
 import { VIS } from './KgClassCard';
 
@@ -185,7 +185,7 @@ export function KgDetailsPanel(p: Props) {
       body = (
         <>
           <div className="kg-panel-title">
-            <span className={`kg-badge kg-badge-${c.stub ? 'stub' : c.kind}`}>{c.stub ? '?' : c.kind === 'struct' ? 'S' : 'C'}</span>
+            <span className={`kg-badge kg-badge-${c.stub ? 'stub' : c.kind}`}>{badgeLetter(c)}</span>
             <span className="kg-panel-name">{c.name}</span>
           </div>
           {c.qualified_name !== c.name && <div className="kg-mono kg-muted">{c.qualified_name}</div>}

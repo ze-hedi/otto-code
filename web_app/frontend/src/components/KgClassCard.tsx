@@ -2,6 +2,7 @@ import { memo } from 'react';
 import { cardSubtitle, compartmentRows } from '../kg/geometry';
 import type { Box } from '../kg/geometry';
 import type { GNode } from '../kg/model';
+import { badgeLetter } from '../kg/types';
 
 /** UML visibility glyphs. */
 export const VIS = { public: '+', protected: '#', private: '−' } as const;
@@ -49,7 +50,7 @@ export const KgClassCard = memo(function KgClassCard(p: CardProps) {
       </button>
       <div className="kg-card-top">
         <div className="kg-card-head">
-          <span className={`kg-badge kg-badge-${c.stub ? 'stub' : c.kind}`}>{c.stub ? '?' : c.kind === 'struct' ? 'S' : 'C'}</span>
+          <span className={`kg-badge kg-badge-${c.stub ? 'stub' : c.kind}`}>{badgeLetter(c)}</span>
           <span className="kg-card-name">{p.node.label}</span>
           {c.template_params && <span className="kg-chip" title={`template ${c.template_params}`}>&lt;T&gt;</span>}
           {p.fresh && <span className={`kg-fresh kg-fresh-${p.fresh}`}>{p.fresh}</span>}

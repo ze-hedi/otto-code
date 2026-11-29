@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { RefObject } from 'react';
 import type { Model, SearchHit } from '../kg/model';
-import { KINDS } from '../kg/types';
+import { KINDS, badgeLetter } from '../kg/types';
 import type { CrossMode, KgSettings, UseKind } from '../kg/types';
 
 export const DRAG_TYPE = 'application/x-kg-node';
@@ -24,6 +24,7 @@ interface Props {
 
 const KIND_HELP: Record<UseKind, string> = {
   inherits: 'base class',
+  implements: 'interface it implements',
   member: 'attribute type',
   signature: 'parameter or return type',
   body: 'used inside a method',
@@ -36,7 +37,7 @@ function KindSample({ kind }: { kind: UseKind }) {
   return (
     <svg className="kg-sample" width="40" height="12" viewBox="0 0 40 12">
       <line x1="2" y1="6" x2="30" y2="6" className={`kg-edge kg-edge-${kind}`} />
-      {kind === 'inherits' && <path d="M29,1 L38,6 L29,11 Z" className="kg-marker-inherits" />}
+      {(kind === 'inherits' || kind === 'implements') && <path d="M29,1 L38,6 L29,11 Z" className="kg-marker-inherits" />}
       {kind === 'member' && (
         <>
           <path d="M1,6 L5,3 L9,6 L5,9 Z" className="kg-marker-member" />
@@ -160,7 +161,7 @@ export function KgSidebar(p: Props) {
                     title={off ? 'Hidden: drag it onto the map to show it there' : n.cls?.qualified_name}
                   >
                     <span className={`kg-badge kg-badge-${n.cls?.stub ? 'stub' : n.cls?.kind}`}>
-                      {n.cls?.stub ? '?' : n.cls?.kind === 'struct' ? 'S' : 'C'}
+                      {badgeLetter(n.cls)}
                     </span>
                     <span className="kg-tree-name">{n.label}</span>
                     <button

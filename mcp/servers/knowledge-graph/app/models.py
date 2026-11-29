@@ -4,7 +4,9 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 Visibility = Literal["public", "protected", "private"]
-UseKind = Literal["inherits", "member", "signature", "body"]
+UseKind = Literal["inherits", "implements", "member", "signature", "body"]
+# `service`: a function outside any class (its one method is the function itself).
+ClassKind = Literal["class", "struct", "interface", "service"]
 
 GRAPH_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 QUALIFIED_RE = re.compile(r"^[A-Za-z_]\w*(::[A-Za-z_]\w*)*$")
@@ -69,7 +71,8 @@ class UseIn(BaseModel):
     )
     kinds: list[UseKind] = Field(
         min_length=1,
-        description="How it is used: `inherits` (base class), `member` (attribute type), "
+        description="How it is used: `inherits` (base class), `implements` (an interface it "
+        "implements), `member` (attribute type), "
         "`signature` (parameter or return type), `body` (inside a method body).",
     )
 
@@ -81,9 +84,12 @@ class ClassIn(BaseModel):
         description="Fully qualified name without template arguments, e.g. "
         "`xpansion::logger::User`, `BendersBase`; nested: `Outer::Inner`."
     )
-    kind: Literal["class", "struct"]
+    kind: ClassKind = Field(
+        description="`class`, `struct`, `interface`, or `service` (a function outside any class)."
+    )
     file: str = Field(description="Repo-relative file of the class definition.")
-    line: int = Field(ge=1, description="Line with `class <Name>` / `struct <Name>`.")
+    line: int = Field(ge=1, description="Line with the definition (`class <Name>`, "
+        "`interface <Name>`, `function <name>`, ...).")
     description: str = Field(min_length=3, description="1-2 sentences: the class's role.")
     template_params: str = Field("", description="e.g. `<typename Derived>`; empty if none.")
     methods: list[MethodIn] = []

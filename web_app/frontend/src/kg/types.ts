@@ -3,9 +3,9 @@
 
 export const API = 'http://localhost:4000/knowledge-graphs';
 
-export type UseKind = 'inherits' | 'member' | 'signature' | 'body';
+export type UseKind = 'inherits' | 'implements' | 'member' | 'signature' | 'body';
 /** Strongest coupling first: an edge with several kinds is drawn as its first enabled one. */
-export const KINDS: UseKind[] = ['inherits', 'member', 'signature', 'body'];
+export const KINDS: UseKind[] = ['inherits', 'implements', 'member', 'signature', 'body'];
 
 export type Visibility = 'public' | 'protected' | 'private';
 
@@ -34,7 +34,8 @@ export interface KgClass {
   qualified_name: string;
   name: string;
   namespace?: string;
-  kind?: 'class' | 'struct';
+  /** `service`: a function outside any class. */
+  kind?: 'class' | 'struct' | 'interface' | 'service';
   file?: string;
   line?: number;
   description?: string;
@@ -90,6 +91,12 @@ export interface KgSource {
   total: number;
 }
 
+/** The one-letter badge drawn before a node's name. */
+export function badgeLetter(c?: Pick<KgClass, 'kind' | 'stub'>): string {
+  if (c?.stub) return '?';
+  return { struct: 'S', interface: 'I', service: 'ƒ' }[c?.kind ?? ''] ?? 'C';
+}
+
 export type CrossMode = 'bundled' | 'individual' | 'hidden';
 
 export interface KgSettings {
@@ -101,7 +108,7 @@ export interface KgSettings {
 }
 
 export const DEFAULT_SETTINGS: KgSettings = {
-  kinds: { inherits: true, member: true, signature: true, body: true },
+  kinds: { inherits: true, implements: true, member: true, signature: true, body: true },
   cross: 'bundled',
   nsLinks: false,
 };

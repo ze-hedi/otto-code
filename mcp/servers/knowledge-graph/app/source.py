@@ -8,12 +8,19 @@ from pathlib import Path
 from app.models import ClassIn
 
 SOURCE_SUFFIXES = {".h", ".hh", ".hpp", ".hxx", ".cpp", ".cc", ".cxx", ".ipp", ".tpp", ".inl"}
-SKIP_DIRS = {".git", "build", "_build", ".deps", "node_modules", "third_party", "external"}
+TS_SUFFIXES = {".ts", ".tsx"}
+SOURCE_SUFFIXES |= TS_SUFFIXES
+SKIP_DIRS = {".git", "build", "_build", ".deps", "node_modules", "third_party", "external", "dist"}
 
 # A class/struct definition head: not a forward declaration, `friend class`, or `enum class`.
 CLASS_DEF_RE = re.compile(
     r"^\s*(?:template\s*<.*>\s*)?(?:class|struct)\s+(?:\[\[.*?\]\]\s*)?(?:[A-Z][A-Z0-9_]*\s+)?"
     r"([A-Za-z_]\w*)\s*(?:final\b\s*)?(?::(?!:).*)?(?:\{.*)?$"
+)
+# A TypeScript class or interface definition: `export default abstract class Foo<T> extends ...`.
+TS_DEF_RE = re.compile(
+    r"^\s*(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:abstract\s+)?(?:class|interface)\s+"
+    r"([A-Za-z_$][\w$]*)"
 )
 # `namespace a::b {` or `namespace a` (brace on the next line); not an alias (`namespace m = x;`).
 NAMESPACE_DEF_RE = re.compile(
@@ -36,8 +43,10 @@ def name_pattern(name: str) -> re.Pattern:
     return re.compile(r"(?<![\w~])" + re.escape(name) + r"(?!\w)")
 
 
-def class_pattern(short_name: str) -> re.Pattern:
-    return re.compile(r"\b(?:class|struct)\b[^;]*?(?<!\w)" + re.escape(short_name) + r"(?!\w)")
+def class_pattern(short_name: str, ts: bool = False) -> re.Pattern:
+    # TypeScript nodes also cover interfaces, type aliases and services (functions).
+    heads = "class|interface|type|enum|function|const|let" if ts else "class|struct"
+    return re.compile(rf"\b(?:{heads})\b[^;]*?(?<!\w)" + re.escape(short_name) + r"(?!\w)")
 
 
 class SourceTree:
@@ -85,8 +94,9 @@ class SourceTree:
                 if f.suffix not in SOURCE_SUFFIXES or SKIP_DIRS.intersection(rel_parts):
                     continue
                 rel = f.relative_to(self.root).as_posix()
+                def_re = TS_DEF_RE if f.suffix in TS_SUFFIXES else CLASS_DEF_RE
                 for i, text in enumerate(self.lines(rel)):
-                    if m := CLASS_DEF_RE.match(text):
+                    if m := def_re.match(text):
                         found.append({"name": m.group(1), "file": rel, "line": i + 1})
         return found
 
@@ -100,7 +110,7 @@ class SourceTree:
                 continue
             for f in sorted(base.rglob("*")):
                 rel_parts = f.relative_to(self.root).parts
-                if f.suffix not in SOURCE_SUFFIXES or SKIP_DIRS.intersection(rel_parts):
+                if f.suffix not in SOURCE_SUFFIXES - TS_SUFFIXES or SKIP_DIRS.intersection(rel_parts):
                     continue
                 for text in self.lines(f.relative_to(self.root).as_posix()):
                     if m := NAMESPACE_DEF_RE.match(text):
@@ -164,7 +174,8 @@ def verify_class(tree: SourceTree, cls: ClassIn) -> list[str]:
         return rel
 
     short = cls.qualified_name.rsplit("::", 1)[-1]
-    cls.file = loc(cls.file, cls.line, class_pattern(short), f"class {cls.qualified_name}")
+    ts = Path(cls.file).suffix in TS_SUFFIXES
+    cls.file = loc(cls.file, cls.line, class_pattern(short, ts), f"class {cls.qualified_name}")
     for m in cls.methods:
         pattern = name_pattern(m.name)
         m.file = loc(m.file, m.line, pattern, f"method {m.name}{m.signature}")

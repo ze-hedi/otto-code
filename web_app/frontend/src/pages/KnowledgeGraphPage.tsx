@@ -718,6 +718,9 @@ export function KnowledgeGraphPage() {
             <marker id="kg-m-inherits" viewBox="0 0 14 14" refX="13" refY="7" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" orient="auto">
               <path d="M1,1.5 L13,7 L1,12.5 Z" className="kg-marker-inherits" />
             </marker>
+            <marker id="kg-m-implements" viewBox="0 0 14 14" refX="13" refY="7" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" orient="auto">
+              <path d="M1,1.5 L13,7 L1,12.5 Z" className="kg-marker-inherits" />
+            </marker>
             <marker id="kg-m-member" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
               <path d="M0,0 L10,5 L0,10 Z" className="kg-marker-member" />
             </marker>
