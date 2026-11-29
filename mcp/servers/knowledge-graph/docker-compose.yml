@@ -1,0 +1,20 @@
+services:
+  memgraph:
+    image: memgraph/memgraph:3.14.0
+    container_name: kg-memgraph
+    # WAL, snapshot-on-exit and recovery-on-startup are on by default in this image;
+    # the volume is what makes the graphs survive a restart.
+    command: ["--telemetry-enabled=false", "--log-level=WARNING"]
+    ports: ["7687:7687", "7444:7444"]
+    volumes: [kg_memgraph_data:/var/lib/memgraph]
+    restart: unless-stopped
+  lab:
+    image: memgraph/lab:3.14.2
+    container_name: kg-memgraph-lab
+    ports: ["3000:3000"]
+    environment:
+      QUICK_CONNECT_MG_HOST: memgraph
+    depends_on: [memgraph]
+    restart: unless-stopped
+volumes:
+  kg_memgraph_data:

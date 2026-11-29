@@ -6,6 +6,7 @@ export interface SerializableSubAgentConfig {
   builtInTools?: string[];
   playground?: string;
   skills?: string[];
+  mcpServers?: Record<string, string>;
   promptSnippet?: string;
   promptGuidelines?: string[];
 }

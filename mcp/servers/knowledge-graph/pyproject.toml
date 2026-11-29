@@ -1,0 +1,23 @@
+[project]
+name = "knowledge-graph"
+version = "0.1.0"
+description = "C++ code knowledge graph on Memgraph, served as MCP tools (for agents) and a REST API"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "neo4j>=5.20,<7",
+    "fastmcp>=4.2,<5",
+    "pydantic>=2.7",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "httpx>=0.27", "ruff>=0.6"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"

@@ -1,0 +1,116 @@
+"""Read-only access to the repository a graph describes: path checks, line checks, class scan."""
+
+import re
+from pathlib import Path
+
+from app.models import ClassIn
+
+SOURCE_SUFFIXES = {".h", ".hh", ".hpp", ".hxx", ".cpp", ".cc", ".cxx", ".ipp", ".tpp", ".inl"}
+SKIP_DIRS = {".git", "build", "_build", ".deps", "node_modules", "third_party", "external"}
+
+# A class/struct definition head: not a forward declaration, `friend class`, or `enum class`.
+CLASS_DEF_RE = re.compile(
+    r"^\s*(?:template\s*<.*>\s*)?(?:class|struct)\s+(?:\[\[.*?\]\]\s*)?(?:[A-Z][A-Z0-9_]*\s+)?"
+    r"([A-Za-z_]\w*)\s*(?:final\b\s*)?(?::(?!:).*)?(?:\{.*)?$"
+)
+
+
+class SourceError(ValueError):
+    pass
+
+
+def name_pattern(name: str) -> re.Pattern:
+    name = name.strip()
+    if name.startswith("operator"):
+        # Spacing varies (`operator ==`), so match the operator with optional whitespace.
+        parts = [re.escape(ch) for ch in name.replace(" ", "")[len("operator") :]]
+        return re.compile(r"\boperator\s*" + r"\s*".join(parts))
+    if name.startswith("~"):
+        return re.compile(r"~\s*" + re.escape(name[1:].strip()) + r"(?!\w)")
+    return re.compile(r"(?<![\w~])" + re.escape(name) + r"(?!\w)")
+
+
+def class_pattern(short_name: str) -> re.Pattern:
+    return re.compile(r"\b(?:class|struct)\b[^;]*?(?<!\w)" + re.escape(short_name) + r"(?!\w)")
+
+
+class SourceTree:
+    def __init__(self, root: str):
+        self.root = Path(root).resolve()
+        self._lines: dict[str, list[str]] = {}
+
+    def rel(self, path: str) -> str:
+        """Repo-relative POSIX path of an existing file inside the repository."""
+        p = Path(path.strip())
+        full = (p if p.is_absolute() else self.root / p).resolve()
+        if not full.is_relative_to(self.root):
+            raise SourceError(f"{path}: outside the repository")
+        if not full.is_file():
+            raise SourceError(f"{path}: no such file in the repository")
+        return full.relative_to(self.root).as_posix()
+
+    def lines(self, rel: str) -> list[str]:
+        if rel not in self._lines:
+            self._lines[rel] = (self.root / rel).read_text(errors="replace").splitlines()
+        return self._lines[rel]
+
+    def check(self, rel: str, line: int, pattern: re.Pattern, what: str) -> str | None:
+        lines = self.lines(rel)
+        if 1 <= line <= len(lines) and pattern.search(lines[line - 1]):
+            return None
+        hits = [i + 1 for i, text in enumerate(lines) if pattern.search(text)]
+        if hits:
+            where = f"it is on line(s) {', '.join(map(str, hits[:8]))}"
+        else:
+            where = f"it does not appear anywhere in {rel}"
+        if line > len(lines):
+            return f"{what}: {rel} has only {len(lines)} lines; {where}"
+        return f"{what}: line {line} of {rel} does not contain it; {where}"
+
+    def scan_classes(self, dirs: list[str]) -> list[dict]:
+        """Class/struct definitions found by a regex scan (a cross-check, not a parser)."""
+        found = []
+        for d in dirs:
+            base = (self.root / d).resolve()
+            if not base.is_relative_to(self.root) or not base.is_dir():
+                continue
+            for f in sorted(base.rglob("*")):
+                rel_parts = f.relative_to(self.root).parts
+                if f.suffix not in SOURCE_SUFFIXES or SKIP_DIRS.intersection(rel_parts):
+                    continue
+                rel = f.relative_to(self.root).as_posix()
+                for i, text in enumerate(self.lines(rel)):
+                    if m := CLASS_DEF_RE.match(text):
+                        found.append({"name": m.group(1), "file": rel, "line": i + 1})
+        return found
+
+
+def verify_class(tree: SourceTree, cls: ClassIn) -> list[str]:
+    """Normalize every path of `cls` in place; return what is wrong (empty when all is fine)."""
+    errors: list[str] = []
+
+    def loc(path: str, line: int, pattern: re.Pattern, what: str) -> str:
+        try:
+            rel = tree.rel(path)
+        except SourceError as e:
+            errors.append(f"{what}: {e}")
+            return path
+        if err := tree.check(rel, line, pattern, what):
+            errors.append(err)
+        return rel
+
+    short = cls.qualified_name.rsplit("::", 1)[-1]
+    cls.file = loc(cls.file, cls.line, class_pattern(short), f"class {cls.qualified_name}")
+    for m in cls.methods:
+        pattern = name_pattern(m.name)
+        m.file = loc(m.file, m.line, pattern, f"method {m.name}{m.signature}")
+        if (m.decl_file is None) != (m.decl_line is None):
+            errors.append(
+                f"method {m.name}{m.signature}: give both decl_file and decl_line, or neither"
+            )
+        elif m.decl_file is not None:
+            what = f"method {m.name}{m.signature} (declaration)"
+            m.decl_file = loc(m.decl_file, m.decl_line, pattern, what)
+    for a in cls.attributes:
+        a.file = loc(a.file, a.line, name_pattern(a.name), f"attribute {a.name}")
+    return errors
