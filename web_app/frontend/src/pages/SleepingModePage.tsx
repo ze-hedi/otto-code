@@ -1,10 +1,13 @@
-import { useState, useEffect } from 'react'
+import { Fragment, useState, useEffect } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import './SleepingModePage.css'
 
 interface AgentSession {
   type: 'agent'
   filename: string
+  agentId: string | null
+  agentName: string | null
+  title: string | null
   sessionId: string | null
   createdAt: string | null
   sizeBytes: number
@@ -152,14 +155,18 @@ export function SleepingModePage() {
           <p className="sleeping-empty">No agent sessions found.</p>
         ) : (
           <div className="sleeping-list">
-            {agentSessions.map(s => {
+            {agentSessions.map((s, i) => {
               const key = s.filename
               const isDistilling = distilling[key]
               const result = results[key]
+              const newGroup = i === 0 || agentSessions[i - 1].agentName !== s.agentName
               return (
-                <div key={key} className="sleeping-card">
+                <Fragment key={key}>
+                {newGroup && <h3 className="sleeping-agent-group">{s.agentName ?? 'Unknown agent'}</h3>}
+                <div className="sleeping-card">
                   <div className="sleeping-card-info">
-                    <span className="sleeping-card-name">{s.filename}</span>
+                    <span className="sleeping-card-name">{s.title || s.filename}</span>
+                    {s.title && <span className="sleeping-card-meta">{s.filename}</span>}
                     <span className="sleeping-card-meta">
                       {s.createdAt ? timeAgo(s.createdAt) : 'unknown'} &middot; {formatBytes(s.sizeBytes)}
                     </span>
@@ -188,6 +195,7 @@ export function SleepingModePage() {
                     </button>
                   </div>
                 </div>
+                </Fragment>
               )
             })}
           </div>

@@ -43,14 +43,14 @@ The memory layer turns conversation history into long-term, searchable facts. An
 - **Reads/writes:** Qdrant vector collections. Each point has a vector plus payload `text`, `sessionId`, `agentId`, `attributed_to`, and optional `linked_memory_ids`.
 - **Embeddings:** via an OpenAI-compatible API, default base URL `https://openrouter.ai/api/v1`. The web app uses model `openai/text-embedding-3-small` with vector size `1536`, distance `Cosine`.
 - **Extractor model:** default `anthropic/claude-haiku-4-5`; overridable via `extractorModel`. The web app passes `deepseek/deepseek-v4-pro`.
-- **Env vars (web app integration):** `QDRANT_URL`, `QDRANT_API_KEY`, `OPENROUTER_API_KEY`.
+- **Env vars (web app integration):** `QDRANT_URL` (the local container from `memory/docker-compose.yml`, `http://localhost:6333`), `OPENROUTER_API_KEY`. `QDRANT_API_KEY` is optional.
 
 ## Gotchas
 
 - `MemoryExtractor.run()` passes the same messages as both `newMessages` and `lastKMessages`, and does not set `summary`, `observationDate`, or `customInstructions`. Those fields are supported by `runExtraction()` but currently unwired here.
 - Extraction goes through an LLM, so results are non-deterministic and depend on the configured model.
 - Deduplication is prompt-guided: the agent is told to skip memories already present in "existing memories", but there is no hard database-level dedup.
-- `examples/qdrant-test.ts` imports `QdrantManager` from `../vector_database/qdrant.js`, but no `vector_database/` folder exists in the repo — that example looks stale. `examples/memory-extractor-test.ts` imports from `../memory/qdrant.js`, which is correct.
+- `examples/qdrant-test.ts` is a smoke test of the store: insert, filtered search, cleanup.
 
 ## Related
 

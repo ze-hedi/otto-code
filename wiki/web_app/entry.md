@@ -10,7 +10,7 @@ The web app is the browser-based front end for the Otto agentic platform. It has
 
 ## How to run
 
-- **Backend:** `cd web_app/backend && npm install && npm run dev` — starts Express on port 4000. Requires MongoDB at `mongodb://localhost:27017` and a `.env` at the repo root with the API keys for the models you use (`DEEPSEEK_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY`, `OPENROUTER_API_KEY`). The "sleeping mode" features additionally need Qdrant (`QDRANT_URL`, `QDRANT_API_KEY`) and an OpenRouter embedding key (`OPENROUTER_API_KEY`).
+- **Backend:** `cd web_app/backend && npm install && npm run dev` — starts Express on port 4000. Requires MongoDB at `mongodb://localhost:27017` and a `.env` at the repo root with the API keys for the models you use (`DEEPSEEK_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY`, `OPENROUTER_API_KEY`). The "sleeping mode" features additionally need the local Qdrant container (`docker compose -f memory/docker-compose.yml up -d`, `QDRANT_URL=http://localhost:6333`) and an OpenRouter embedding key (`OPENROUTER_API_KEY`).
 - **Frontend:** `cd web_app/frontend && npm install && npm run dev` — starts the Vite dev server. It talks to the backend at `http://localhost:4000` (this URL is hardcoded throughout the frontend).
 
 ## Parts

@@ -829,7 +829,7 @@ MongoDB must be reachable at `mongodb://localhost:27017` (hardcoded in
 | --- | --- |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY`, `DEEPSEEK_API_KEY`, `OPENROUTER_API_KEY` | The key passed to an agent, chosen by the provider prefix of its model |
 | `PORT` | Backend port (default `4000`) |
-| `QDRANT_URL`, `QDRANT_API_KEY` | Sleeping mode: the Qdrant instance |
+| `QDRANT_URL` | Sleeping mode: the local Qdrant (`http://localhost:6333`); `QDRANT_API_KEY` only for a secured instance |
 | `OPENROUTER_API_KEY` | Sleeping mode embeddings (`openai/text-embedding-3-small`); JevAgent |
 | `KG_URL` | Knowledge-graph service (default `http://localhost:8100`) |
 | `MONGO_URI`, `DASHBOARD_DB` | Where the dashboards are read (defaults `mongodb://localhost:27017`, `project_dashboard`) |
@@ -837,7 +837,7 @@ MongoDB must be reachable at `mongodb://localhost:27017` (hardcoded in
 
 | Optional service | Needed for | How to start it |
 | --- | --- | --- |
-| Qdrant | Sleeping mode | Any Qdrant reachable at `QDRANT_URL` |
+| Qdrant | Sleeping mode | `docker compose -f memory/docker-compose.yml up -d` (container `otto-qdrant`, data in the `otto_qdrant_data` volume) |
 | Knowledge-graph service | Knowledge graph page | `cd mcp/servers/knowledge-graph && docker compose up -d && uv run uvicorn app.main:app --host 127.0.0.1 --port 8100` |
 | MCP gateway | Agents with `http://localhost:8080/mcp/` in their MCP servers | `cd mcp && docker compose up --build` |
 | Project-dashboard MCP server | Dashboards page (agents write dashboards through it) | Part of the MCP gateway's compose file |

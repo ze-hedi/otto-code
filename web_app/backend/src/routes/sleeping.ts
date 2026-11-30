@@ -2,7 +2,8 @@ import { Router } from "express";
 import fs from "fs";
 import path from "path";
 import readline from "readline";
-import { getDb } from "../db/mongo.js";
+import { getDb, getSessionTitles } from "../db/mongo.js";
+import { getAllAgentDocs } from "../services/agent-manager.js";
 import { QdrantManager } from "../../../../memory/qdrant.js";
 import { MemoryExtractor } from "../../../../memory/MemoryExtractor.js";
 import type { ChatMessage } from "../../../../memory/extractor_agent.js";
@@ -139,14 +140,25 @@ router.get("/:projectId/sessions", async (req, res) => {
     const jsonlFiles = allEntries
       .filter((e) => e.isFile() && e.name.endsWith(".jsonl"));
 
+    // Session files are named <agent_id>-<sessionKey>.jsonl; resolve agent name and title
+    const agents = (await getAllAgentDocs()).sort((a, b) => b.agent_id.length - a.agent_id.length);
+    const titlesByAgent = new Map(
+      await Promise.all(agents.map(async (a) => [a.agent_id, await getSessionTitles(a.agent_id)] as const))
+    );
+
     const agentSessions = await Promise.all(
       jsonlFiles.map(async (e) => {
         const filePath = path.join(sessionDir, e.name);
         const stat = fs.statSync(filePath);
         const { sessionId, createdAt } = await parseFirstLine(filePath);
+        const agent = agents.find((a) => e.name.startsWith(`${a.agent_id}-`));
+        const sessionKey = agent ? e.name.slice(agent.agent_id.length + 1, -".jsonl".length) : null;
         return {
           type: "agent" as const,
           filename: e.name,
+          agentId: agent?.agent_id ?? null,
+          agentName: agent ? agent.config.name || agent.agent_id : null,
+          title: (agent && sessionKey && titlesByAgent.get(agent.agent_id)?.get(sessionKey)) || null,
           sessionId,
           createdAt,
           sizeBytes: stat.size,
@@ -193,7 +205,9 @@ router.get("/:projectId/sessions", async (req, res) => {
       }
     }
 
-    agentSessions.sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
+    agentSessions.sort((a, b) =>
+      (a.agentName ?? "\uffff").localeCompare(b.agentName ?? "\uffff") ||
+      (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
     workflowSessions.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
     res.json({ agentSessions, workflowSessions });

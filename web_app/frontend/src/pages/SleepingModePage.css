@@ -294,3 +294,13 @@
   padding-left: 36px;
   background: var(--surface);
 }
+
+.sleeping-agent-group {
+  margin: 12px 0 2px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-muted, var(--text));
+}
+.sleeping-agent-group:first-child {
+  margin-top: 0;
+}

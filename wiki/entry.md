@@ -4,7 +4,7 @@ sources:
   - agents/
   - memory/
   - web_app/
-last_commit: b5deab45812c1c01392113655d1af2153dbc17e4
+last_commit: d0427058e654503299cff59625958c0d221f3cbb
 ignored:
   - "*.db"
   - "*.swp"

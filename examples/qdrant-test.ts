@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { QdrantManager } from "../vector_database/qdrant.js";
+import { QdrantManager } from "../memory/qdrant.js";
 import { v4 as uuid } from "uuid";
 
 const COLLECTION = "memory_examples";
@@ -8,7 +8,7 @@ const VECTOR_SIZE = 1536; // text-embedding-3-small
 async function main() {
   const db = new QdrantManager({
     url: process.env.QDRANT_URL!,
-    apiKey: process.env.QDRANT_API_KEY!,
+    apiKey: process.env.QDRANT_API_KEY,
     embeddingModel: "openai/text-embedding-3-small",
     embeddingApiKey: process.env.OPENROUTER_API_KEY!,
   });

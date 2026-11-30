@@ -9,7 +9,7 @@ const VECTOR_SIZE = 1536;
 async function main() {
   const qdrant = new QdrantManager({
     url: process.env.QDRANT_URL!,
-    apiKey: process.env.QDRANT_API_KEY!,
+    apiKey: process.env.QDRANT_API_KEY,
     embeddingModel: "openai/text-embedding-3-small",
     embeddingApiKey: process.env.OPENROUTER_API_KEY!,
   });
