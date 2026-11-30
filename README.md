@@ -13,8 +13,51 @@ coding agent SDK (`@mariozechner/pi-coding-agent` and `@mariozechner/pi-ai`) and
 This README explains each building block, how the web app uses it, and how the pieces fit
 together. For file-by-file notes, see the [wiki](wiki/entry.md).
 
+## Getting started
+
+### Dependencies
+
+| Tool | Version | Used for |
+| --- | --- | --- |
+| Node.js + npm | 20.19 or newer (developed on 24) | The backend, the frontend and `agents/` |
+| MongoDB | 7.0 | The web app's database (`otto_web`), on `localhost:27017` |
+| An LLM API key | | At least one of `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY`, `DEEPSEEK_API_KEY`, `OPENROUTER_API_KEY` |
+
+The npm packages come from three `package.json` files:
+
+- **repo root** (`agents/`): `@mariozechner/pi-coding-agent`, `@mariozechner/pi-ai`,
+  `@modelcontextprotocol/sdk`, `undici`, `dotenv`, `zod`, `tsx`;
+- **`web_app/backend`**: `express` 5, `mongodb`, `cors`, `diff-match-patch`, `dotenv`, `tsx`;
+- **`web_app/frontend`**: `react` 19, `react-router-dom` 7, `react-markdown`, `elkjs`, `vite` 8.
+
+Optional services (knowledge graph, MCP gateway, dashboards) are listed in
+[2.2 Running it](#22-running-it).
+
+### Install
+
+```bash
+npm install                                  # repo root: the backend imports agents/ from here
+(cd web_app/backend  && npm install)
+(cd web_app/frontend && npm install)
+cp .env.example .env                         # then add your API keys
+```
+
+### Run the web app
+
+Start the three servers, each in its own terminal, from the repo root:
+
+```bash
+mongod --dbpath web_app/storage              # 1. MongoDB on localhost:27017
+cd web_app/backend  && npm run dev           # 2. API on http://localhost:4000
+cd web_app/frontend && npm run dev           # 3. UI on http://localhost:5173
+```
+
+Open http://localhost:5173. Start MongoDB first: the backend connects to it on startup. Stop
+MongoDB with Ctrl+C (not `kill -9`) so its files stay consistent.
+
 ## Contents
 
+- [Getting started](#getting-started)
 - [Repository map](#repository-map)
 - [Quick start](#quick-start)
 - [The big picture](#the-big-picture)
@@ -105,15 +148,8 @@ The [`examples/`](examples) folder has a script for each building block; run any
 
 ### Run the web app
 
-You need MongoDB on `localhost:27017`, then:
-
-```bash
-npm install                                          # at the repo root: the backend imports agents/
-cd web_app/backend  && npm install && npm run dev    # API on http://localhost:4000
-cd web_app/frontend && npm install && npm run dev    # UI on the Vite dev server (http://localhost:5173)
-```
-
-Environment variables and optional services are listed in [2.2 Running it](#22-running-it).
+See [Getting started](#getting-started). Environment variables and optional services are listed
+in [2.2 Running it](#22-running-it).
 
 ## The big picture
 
