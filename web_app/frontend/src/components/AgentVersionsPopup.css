@@ -1,0 +1,187 @@
+/* Reuses .popup-* and .clone-* from AgentsListPage.css */
+
+.versions-modal {
+  width: 680px;
+  max-height: 80vh;
+}
+
+.version-row-wrap {
+  display: flex;
+  flex-direction: column;
+}
+
+.version-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.version-row:hover,
+.version-row.open {
+  border-color: var(--accent);
+}
+
+.version-row.head {
+  background: var(--accent-light);
+}
+
+.version-row-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.version-number {
+  font-family: var(--mono);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.version-badge {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+}
+
+.version-branch {
+  font-size: 13px;
+  color: var(--text-light);
+}
+
+.version-time {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--text-light);
+}
+
+.version-message {
+  font-size: 14px;
+  color: var(--text);
+}
+
+.version-paths {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.version-path {
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 1px 7px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-muted);
+}
+
+.version-path.op-unset {
+  text-decoration: line-through;
+}
+
+.version-details {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-top: -1px;
+  border: 1px solid var(--accent);
+  border-top: none;
+  border-radius: 0 0 var(--radius) var(--radius);
+}
+
+.version-op {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.version-op-path {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.version-value-change {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--mono);
+  font-size: 13px;
+  word-break: break-all;
+}
+
+.version-arrow {
+  color: var(--text-light);
+}
+
+.version-text-diff,
+.version-config {
+  margin: 0;
+  padding: 8px 10px;
+  max-height: 300px;
+  overflow: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.version-text-diff span {
+  display: block;
+}
+
+.diff-add {
+  color: var(--success);
+  background: rgba(22, 163, 74, 0.08);
+}
+
+.diff-del {
+  color: var(--danger);
+  background: rgba(220, 38, 38, 0.06);
+}
+
+.version-value-change .diff-add,
+.version-value-change .diff-del {
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+
+.version-value-change .diff-del {
+  text-decoration: line-through;
+}
+
+.diff-same {
+  color: var(--text-muted);
+}
+
+.diff-gap {
+  color: var(--text-light);
+}
+
+.version-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.version-actions .clone-open-btn {
+  padding: 7px 16px;
+  font-size: 14px;
+}

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import './AgentsListPage.css'
+import { AgentVersionsPopup } from '../components/AgentVersionsPopup'
 
 interface AgentDoc {
   agent_id: string
@@ -73,6 +74,7 @@ export function AgentsListPage() {
   const [cloneLoading, setCloneLoading] = useState(false)
   const [cloningId, setCloningId] = useState<string | null>(null)
   const [cloneError, setCloneError] = useState<string | null>(null)
+  const [versionsOf, setVersionsOf] = useState<AgentDoc | null>(null)
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -270,6 +272,17 @@ export function AgentsListPage() {
                 </svg>
               </button>
               <button
+                className="edit-btn"
+                title="Version history"
+                onClick={e => { e.stopPropagation(); setVersionsOf(agent) }}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                  <polyline points="3 3 3 8 8 8" />
+                  <polyline points="12 7 12 12 15 15" />
+                </svg>
+              </button>
+              <button
                 className="delete-btn"
                 title="Delete agent"
                 onClick={e => handleDelete(e, agent.agent_id)}
@@ -385,6 +398,15 @@ export function AgentsListPage() {
             )}
           </div>
         </>
+      )}
+
+      {versionsOf && (
+        <AgentVersionsPopup
+          agentId={versionsOf.agent_id}
+          agentName={versionsOf.config.name || 'Unnamed Agent'}
+          onClose={() => setVersionsOf(null)}
+          onRestored={doc => setAgents(prev => prev.map(a => (a.agent_id === versionsOf.agent_id ? doc as AgentDoc : a)))}
+        />
       )}
 
       {cloneOpen && project && (

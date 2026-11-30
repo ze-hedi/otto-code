@@ -1058,9 +1058,12 @@ Configuration and lifecycle:
 | `POST /agents` | `SerializableAgentConfig` | Creates an agent. `model` is required; skill paths must be absolute and exist |
 | `GET /agents` | `?playground=` | Lists agents, optionally of one project |
 | `GET /agents/:id` | | The agent document |
-| `PUT /agents/:id` | `SerializableAgentConfig` | Updates it (the playground is kept) and drops the live instance |
+| `PUT /agents/:id` | `SerializableAgentConfig`, `?message=` | Updates it (the playground is kept), records the change as a new version and drops the live instance |
 | `DELETE /agents/:id` | | Deletes it |
 | `POST /agents/:id/clone` | `{ playground }` | Copies the config into another project. Sub-agents that worked in the source folder move along; sessions and notes are not copied |
+| `GET /agents/:id/versions` | | `{ head_version_id, versions }`: the version tree, each node with its `parent_id` and the ops it changed |
+| `GET /agents/:id/versions/:versionId` | | `{ version, config }`, the config rebuilt for that version |
+| `POST /agents/:id/versions/:versionId/restore` | | Makes that version current; the next edit branches from it |
 | `POST /agents/mcp-check` | `{ url }` | Connects to an MCP server and lists its tools (10 s timeout) |
 | `GET /agents/skills` | `?playground=` | Skill folders under `<playground>/.skills/` |
 | `GET /agents/running` | | Agents with a streaming session |

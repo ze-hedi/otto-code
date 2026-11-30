@@ -3,7 +3,8 @@ import fs from "fs";
 import path from "path";
 import readline from "readline";
 import crypto from "crypto";
-import { createAgent, updateAgent, deleteAgent, getActiveAgent, getOrActivateAgent, getAgentDoc, getAllAgentDocs, getSessionKey, setSessionKey, markBusy, markIdle, getAgentBusyState, getBusyAgentIds, getAgentEmitter, setClarificationCallback, resolveClarification } from "../services/agent-manager.js";
+import { createAgent, updateAgent, deleteAgent, getActiveAgent, getOrActivateAgent, getAgentDoc, getAllAgentDocs, getSessionKey, setSessionKey, markBusy, markIdle, getAgentBusyState, getBusyAgentIds, getAgentEmitter, setClarificationCallback, resolveClarification, restoreVersion, getHeadVersionId, getVersionConfig } from "../services/agent-manager.js";
+import { listVersions } from "../services/versions.js";
 import { handleEventWithClient } from "../../../../agents/pi-agent-utils.js";
 import { createMcpBridge } from "../../../../agents/mcp-bridge.js";
 import { SUMMARIZER_DEFAULT_MODEL, SUMMARIZER_SYSTEM_PROMPT } from "../../../../observability_tool/summarizer_agent.js";
@@ -161,9 +162,42 @@ router.put("/:id", async (req, res) => {
     res.status(400).json({ error: skillError });
     return;
   }
-  const doc = await updateAgent(req.params.id, config);
+  // An optional ?message= labels the version this edit creates
+  const message = typeof req.query.message === "string" ? req.query.message : undefined;
+  const doc = await updateAgent(req.params.id, config, message);
   if (!doc) {
     res.status(404).json({ error: "Agent not found" });
+    return;
+  }
+  res.json(doc);
+});
+
+// ── Versions ──────────────────────────────────────────────────────────────
+
+/** The agent's version tree: every node with its parent link and ops, plus the current head. */
+router.get("/:id/versions", async (req, res) => {
+  const headVersionId = await getHeadVersionId(req.params.id);
+  if (!headVersionId) {
+    res.status(404).json({ error: "Agent not found" });
+    return;
+  }
+  res.json({ head_version_id: headVersionId, versions: await listVersions(req.params.id) });
+});
+
+/** One version with its full, rebuilt config. */
+router.get("/:id/versions/:versionId", async (req, res) => {
+  const result = await getVersionConfig(req.params.id, req.params.versionId);
+  if (!result) {
+    res.status(404).json({ error: "Version not found" });
+    return;
+  }
+  res.json(result);
+});
+
+router.post("/:id/versions/:versionId/restore", async (req, res) => {
+  const doc = await restoreVersion(req.params.id, req.params.versionId);
+  if (!doc) {
+    res.status(404).json({ error: "Agent or version not found" });
     return;
   }
   res.json(doc);
@@ -214,7 +248,8 @@ router.post("/:id/clone", async (req, res) => {
     res.status(400).json({ error: skillError });
     return;
   }
-  res.status(201).json(await createAgent(config));
+  // The clone's first version links to the source's current version
+  res.status(201).json(await createAgent(config, await getHeadVersionId(source.agent_id)));
 });
 
 // ── Agent busy status ──────────────────────────────────────────────────────

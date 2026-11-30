@@ -38,8 +38,37 @@ export interface AgentDocument {
   agent_id: string;
   config: SerializableAgentConfig;
   status: "active" | "stopped";
+  /** The version `config` was built from. Missing on agents created before versioning. */
+  head_version_id?: string;
   created_at: Date;
   updated_at: Date;
+}
+
+/** One change to a config. `path` is a key list, so keys containing dots stay unambiguous. */
+export type ConfigOp =
+  | { op: "set"; path: string[]; value: unknown }
+  | { op: "unset"; path: string[] }
+  /** A diff-match-patch text patch, used for long strings such as the system prompt. */
+  | { op: "text"; path: string[]; patch: string };
+
+/** A node of an agent's version tree (collection agent_versions). Snapshots hold the full config;
+ *  deltas hold only the ops from their parent. */
+export interface AgentVersion {
+  version_id: string;
+  agent_id: string;
+  /** Null for the first version, or another agent's version when the agent was cloned. */
+  parent_id: string | null;
+  /** 1, 2, 3… in creation order within the agent. */
+  number: number;
+  kind: "snapshot" | "delta";
+  /** Snapshots only. */
+  config?: SerializableAgentConfig;
+  /** The changes from the parent; missing only on root snapshots. */
+  ops?: ConfigOp[];
+  /** Number of deltas since the nearest snapshot. */
+  depth: number;
+  message?: string;
+  created_at: Date;
 }
 
 export interface InterfaceConfig {

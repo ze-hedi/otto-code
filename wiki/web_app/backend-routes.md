@@ -23,7 +23,8 @@ The routers are thin: they parse the request, call into `agent-manager` / `db/mo
 ### `web_app/backend/src/routes/agents.ts` (mounted at `/agents`)
 - `POST /` — create an agent (requires `model`). Returns the new `agent_id`.
 - `GET /` and `GET /:id` — list agents (optionally filtered by `?playground=`) or fetch one.
-- `PUT /:id` / `DELETE /:id` — update (requires `model`) or delete an agent.
+- `PUT /:id` / `DELETE /:id` — update (requires `model`) or delete an agent. An update records a new version (optional `?message=` label); a delete removes the agent's versions.
+- `GET /:id/versions`, `GET /:id/versions/:versionId`, `POST /:id/versions/:versionId/restore` — the agent's version tree, one version's rebuilt config, and restoring a version (see `services/versions.ts` below).
 - `GET /:id/status` — the agent's busy state.
 - `GET /:id/system-prompt` — the agent's full assembled system prompt.
 - `GET /:id/sessions` / `DELETE /:id/sessions/:sessionKey` — list or delete session JSONL files on disk.
@@ -35,6 +36,12 @@ The routers are thin: they parse the request, call into `agent-manager` / `db/mo
 - `GET /:id/events` — SSE reconnection endpoint; sends `agent_idle` when idle, otherwise replays events from the agent's emitter.
 - `GET /:id/messages` — the conversation history, transformed by `transformMessages` into `thinking` / `text` / `tool` / `compaction` parts.
 - `GET /:id/stats` — session token/cost/message statistics.
+
+### `web_app/backend/src/services/versions.ts` (collection `agent_versions`)
+- Each agent edit is a node with a `parent_id`. The first version, and every 20th delta after it, is a `snapshot` holding the full config; the others are `delta`s holding only the ops from their parent: `set` / `unset` at a key path, or a `text` diff-match-patch patch for strings of 500+ characters (the system prompt).
+- `rebuildConfig` walks up to the nearest snapshot and replays the deltas. `AgentDocument.config` stays the full current config and `head_version_id` points at its version, so running an agent never replays history.
+- A restore moves the head; the next edit then branches from there, which makes the history a tree. A clone's first version is a snapshot whose `parent_id` points at the source agent's head (lineage only).
+- Agents created before versioning get a root snapshot of their current config the first time they are edited or their versions are listed.
 
 ### `web_app/backend/src/routes/projects.ts` (mounted at `/projects`)
 - `GET /` — list projects.
