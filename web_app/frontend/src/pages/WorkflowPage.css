@@ -649,3 +649,108 @@
   border-color: var(--accent, #7c3aed);
   color: var(--accent, #7c3aed);
 }
+
+/* ── Workflow blocks ───────────────────────────────── */
+
+.wf-sidebar-empty {
+  padding: 4px 12px 8px;
+  font-size: 13px;
+  color: var(--text-light);
+}
+
+/* A block holds a whole workflow: drawn as a stack of cards */
+.wf-node.wf-block {
+  border-style: dashed;
+  box-shadow: 5px 5px 0 -2px var(--surface), 5px 5px 0 0 var(--border), var(--shadow);
+}
+
+.wf-node.wf-block.open {
+  border-color: var(--accent);
+  border-style: solid;
+}
+
+.wf-block-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.wf-block-sub {
+  font-size: 12px;
+  color: var(--text-light);
+}
+
+/* Canvas on top, the open block's workflow below */
+.wf-canvas-stack {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.wf-canvas-stack > .wf-canvas {
+  min-height: 0;
+}
+
+.wf-block-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 2px solid var(--accent);
+}
+
+.wf-block-view-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.wf-block-view-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.wf-block-view-hint {
+  font-size: 12px;
+  color: var(--text-light);
+}
+
+.wf-block-view-close {
+  margin-left: auto;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.wf-block-view-close:hover {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+
+.wf-block-view-canvas,
+.wf-block-view-canvas:active {
+  cursor: default;
+}
+
+.wf-static-node,
+.wf-static-node:hover {
+  cursor: default;
+  border-color: var(--border);
+}
+
+.wf-arrow-static,
+.wf-arrow-static:hover {
+  stroke: var(--accent);
+  stroke-width: 2;
+  cursor: default;
+}

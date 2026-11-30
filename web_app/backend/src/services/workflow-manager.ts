@@ -123,7 +123,7 @@ export function validateInterfaceRules(schema: WorkflowSchema): string[] {
     const nIn = inputs.length;
     const nOut = outputs.length;
 
-    switch (iface.id) {
+    switch (iface.kind ?? iface.id) {
       case "delegate":
         if (nIn !== 1)
           errors.push(`Delegate: expected 1 input but got ${nIn} (from: ${inputs.join(", ") || "none"}). Delegate is One → Many.`);
@@ -181,9 +181,10 @@ export async function buildInterfaceStorage(schema: WorkflowSchema, agentsStorag
       return [id, desc];
     });
 
-    const toolTemplate = interfaceTools.get(ifaceNode.id);
+    const kind = ifaceNode.kind ?? ifaceNode.id;
+    const toolTemplate = interfaceTools.get(kind);
     if (!toolTemplate) {
-      throw new Error(`Unknown interface type: ${ifaceNode.id}`);
+      throw new Error(`Unknown interface type: ${kind}`);
     }
 
     const tool = { ...toolTemplate, execute: toolTemplate.execute };
@@ -197,7 +198,7 @@ export async function buildInterfaceStorage(schema: WorkflowSchema, agentsStorag
     const paramDescriptions: ParamDescriptions | undefined = overrides?.paramDescriptions;
 
     let agentInterface: AgentInterface;
-    switch (ifaceNode.id) {
+    switch (kind) {
       case "delegate":
         agentInterface = new DelegationInterface(tool, inputNames, outputNames, paramDescriptions);
         break;
@@ -211,7 +212,7 @@ export async function buildInterfaceStorage(schema: WorkflowSchema, agentsStorag
         agentInterface = new RouteInterface(tool, inputNames, outputNames, paramDescriptions);
         break;
       default:
-        throw new Error(`Unknown interface type: ${ifaceNode.id}`);
+        throw new Error(`Unknown interface type: ${kind}`);
     }
 
     interfaceMap.set(ifaceNode.id, agentInterface);

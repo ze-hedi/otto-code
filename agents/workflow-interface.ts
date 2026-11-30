@@ -48,9 +48,24 @@ export class AgentInterface {
         return this.toolForSuccessors_.name ; 
     }
     public getInterfaceType() : Agent2AgentLink {
-        return this.A2A_ ; 
+        return this.A2A_ ;
     }
-} ; 
+    /** This interface as seen by one input agent: its own copy of the tool, which records
+     *  that agent's calls. Agents must not share the tool object, or calls get mixed up. */
+    public forAgent(agentId: string) : AgentInterface {
+        const view = Object.create(this) as AgentInterface ;
+        const tool = this.toolForSuccessors_ ;
+        const toolForAgent : ToolInput = {
+            ...tool,
+            execute: async (toolCallId, params, signal, onUpdate) => {
+                this.addResult(agentId, params) ;
+                return tool.execute(toolCallId, params, signal, onUpdate) ;
+            },
+        } ;
+        view.getTool = () => toolForAgent ;
+        return view ;
+    }
+} ;
 
 
 //one agent delegate to multiple agent. 

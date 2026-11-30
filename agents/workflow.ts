@@ -64,14 +64,8 @@ export class Workflow {
                             const promptSuffix = link.getInputPromptSuffix() ;
                             if (promptSuffix)
                                 agentConfig.systemPrompt += "\n" + promptSuffix ;
-                            // wrap execute to store the tool params on the interface node
-                            const agentId = node.id ;
-                            const originalExecute = link.getTool().execute ;
-                            link.getTool().execute = async (toolCallId, params, signal) => {
-                                link.addResult(agentId, params) ;
-                                return originalExecute(toolCallId, params, signal) ;
-                            } ;
-                            links.push(link) ;
+                            // the agent's own copy of the tool stores its calls on the interface node
+                            links.push(link.forAgent(node.id)) ;
                         }
                     }
                 if (predecessors)

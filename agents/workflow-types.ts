@@ -20,6 +20,10 @@ export class AgentsStorage {
     public getAll(): Map<string, RawPiAgentConfig> {
         return this.availableAgents_ ;
     }
+
+    public set(id: string, config: RawPiAgentConfig): void {
+        this.availableAgents_.set(id, config) ;
+    }
 }
 
 
@@ -52,7 +56,10 @@ export interface WorkflowEdge {
 
 export interface WorkflowComponent {
   id: string;
+  /** "agent", "interface" or "workflow" (a block holding another workflow, flattened at compile) */
   type: string;
+  /** Interfaces only: the interface type when `id` is not it (interfaces flattened from a workflow block) */
+  kind?: string;
   x: number;
   y: number;
 }

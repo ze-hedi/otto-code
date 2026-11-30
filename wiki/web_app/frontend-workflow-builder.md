@@ -16,25 +16,25 @@ These components let you create, edit, and run workflows visually. `WorkflowsLis
 
 1. `WorkflowsListPage` lists saved workflows (from `/workflow-store`) and opens a popup to pick an existing session or start a new one. Choosing one navigates to the workflow page with a `?session=` query param.
 2. `WorkflowPage` loads the project path, the agent list (via `POST /workflows/agents`), and the interface defaults. It restores the saved schema (components + connections) onto the canvas.
-3. Agents and interface nodes are dragged from the sidebar onto the canvas; handles are dragged between nodes to create connections.
-4. Clicking "Compile" shows a guardrails modal, then POSTs the schema to `/workflows/compile`. On success the page shows `WorkflowChatPanel` next to the canvas.
+3. Agents, interface nodes and workflow blocks (the project's other workflows) are dragged from the sidebar onto the canvas; handles are dragged between nodes to create connections. Clicking a workflow block splits the canvas: the lower half shows that workflow, read-only, until closed.
+4. Clicking "Compile" shows a guardrails modal, then POSTs the schema to `/workflows/compile`. On success the page shows `WorkflowChatPanel` next to the canvas, with a tab per agent of the compiled workflow (block agents are labelled `<block> · <agent>`).
 
 ## Key code
 
 - `web_app/frontend/src/pages/WorkflowsListPage.tsx` — lists workflow cards (node count, last update), with create/delete modals and a sessions popup. `createWorkflow` POSTs an empty schema to `/workflow-store`.
 - `web_app/frontend/src/pages/WorkflowPage.tsx` — the canvas editor.
-  - `INTERFACES` — the four interface node types (`delegate`, `forward`, `accumulate`, `route`) with their link-type labels.
-  - `getHandlePos` / `bezierPath` — compute connection endpoints and SVG bezier curves.
   - `onCanvasDrop` — places a dragged agent or interface node at the drop position.
   - `onHandleMouseDown` — starts a drag-to-connect interaction, drawing a temporary dashed line.
   - `buildSchema` — serializes the canvas back into `components` + `connections`.
   - `compileWorkflow` — POSTs to `/workflows/compile`, then syncs the schema back to `/workflow-store/:id` and opens the chat panel.
+- `web_app/frontend/src/components/workflowGraph.ts` — shared by the canvas and the block view: `INTERFACES` (the four interface node types with their link-type labels), node sizes, and `getHandlePos` / `bezierPath` (connection endpoints and SVG bezier curves).
+- `web_app/frontend/src/components/WorkflowBlockView.tsx` — the read-only drawing of a block's workflow, scaled to fit the lower pane, with a close button.
 - `web_app/frontend/src/components/InterfaceFormContent.tsx` — edits an interface node's description, prompt snippet, guidelines, and per-parameter descriptions. Empty fields fall back to the defaults from `/workflows/interface-defaults`.
 
 ## Data & config
 
 - Backend endpoints: `/workflows/agents`, `/workflows/compile`, `/workflows/interface-defaults`, `/workflows/status`, `/workflow-store`, `/workflow-store/:id`, and `/projects`.
-- Workflow schema shape: `components` (nodes with `id`, `type`, `x`, `y`) and `connections` (with `from`, `fromSide`, `to`, `toSide`).
+- Workflow schema shape: `components` (nodes with `id`, `type` — `agent`, `interface` or `workflow` —, `x`, `y`) and `connections` (with `from`, `fromSide`, `to`, `toSide`).
 
 ## Gotchas
 

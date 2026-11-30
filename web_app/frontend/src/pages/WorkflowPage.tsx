@@ -1,15 +1,18 @@
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { WorkflowChatPanel } from './WorkflowChatPanel';
 import { AgentFormContent } from '../components/AgentFormContent';
 import type { AgentFormData } from '../components/AgentFormContent';
 import { InterfaceFormContent } from '../components/InterfaceFormContent';
 import type { InterfaceConfigData } from '../components/InterfaceFormContent';
+import { WorkflowBlockView } from '../components/WorkflowBlockView';
+import {
+  INTERFACES, NODE_W, NODE_H, IFACE_SIZE, AGENT_ICON, WORKFLOW_ICON, getHandlePos, bezierPath,
+} from '../components/workflowGraph';
+import type { HandleSide } from '../components/workflowGraph';
 import './WorkflowPage.css';
 
 /* ── Types ─────────────────────────────────────────── */
-
-type HandleSide = 'left' | 'right' | 'top' | 'bottom';
 
 interface AgentItem {
   id: string;
@@ -18,11 +21,19 @@ interface AgentItem {
   model: string;
 }
 
+/** Another workflow of the project, usable as a block */
+interface WorkflowItem {
+  id: string;
+  name: string;
+  agentCount: number;
+}
+
 interface WorkflowNode {
   id: string;
-  type: 'agent' | 'interface';
+  type: 'agent' | 'interface' | 'workflow';
   x: number;
   y: number;
+  /** The agent id, interface type or workflow id */
   agentId: string;
   agentName: string;
   agentIcon: string;
@@ -35,65 +46,12 @@ interface Connection {
   toSide: HandleSide;
 }
 
-/* ── Hardcoded agents ──────────────────────────────── */
-
-// Agents are fetched from the backend (see useEffect below)
-
-interface InterfaceItem {
+/** An agent of the compiled workflow, workflow blocks included */
+interface CompiledAgent {
   id: string;
   name: string;
-  linkType: string;
-  icon: string;
-}
-
-const INTERFACES: InterfaceItem[] = [
-  { id: 'delegate',    name: 'Delegate',    linkType: 'One → Many', icon: '🔀' },
-  { id: 'forward',     name: 'Forward',     linkType: 'One → One',  icon: '➡️' },
-  { id: 'accumulate',  name: 'Accumulate',  linkType: 'Many → One', icon: '🔃' },
-  { id: 'route',       name: 'Route',       linkType: 'One → One*', icon: '🔂' },
-];
-
-/* ── Constants ─────────────────────────────────────── */
-
-const NODE_W = 180;
-const NODE_H = 68;
-const IFACE_SIZE = 56;
-
-/* ── Bezier path util ──────────────────────────────── */
-
-function getHandlePos(node: WorkflowNode, side: HandleSide) {
-  const w = node.type === 'interface' ? IFACE_SIZE : NODE_W;
-  const h = node.type === 'interface' ? IFACE_SIZE : NODE_H;
-  const cx = node.x + w / 2;
-  const cy = node.y + h / 2;
-  switch (side) {
-    case 'left':   return { x: node.x,      y: cy };
-    case 'right':  return { x: node.x + w,  y: cy };
-    case 'top':    return { x: cx,           y: node.y };
-    case 'bottom': return { x: cx,           y: node.y + h };
-  }
-}
-
-function bezierPath(
-  x1: number, y1: number, x2: number, y2: number,
-  fromSide: HandleSide = 'right', toSide: HandleSide = 'left',
-) {
-  const dx = Math.abs(x2 - x1) * 0.5 + 30;
-  const dy = Math.abs(y2 - y1) * 0.5 + 30;
-  let c1x = x1, c1y = y1, c2x = x2, c2y = y2;
-  switch (fromSide) {
-    case 'right':  c1x = x1 + dx; break;
-    case 'left':   c1x = x1 - dx; break;
-    case 'bottom': c1y = y1 + dy; break;
-    case 'top':    c1y = y1 - dy; break;
-  }
-  switch (toSide) {
-    case 'left':   c2x = x2 - dx; break;
-    case 'right':  c2x = x2 + dx; break;
-    case 'top':    c2y = y2 - dy; break;
-    case 'bottom': c2y = y2 + dy; break;
-  }
-  return `M${x1},${y1} C${c1x},${c1y} ${c2x},${c2y} ${x2},${y2}`;
+  /** The workflow block it comes from */
+  group?: string;
 }
 
 function generateId() {
@@ -125,6 +83,15 @@ export function WorkflowPage() {
   const [editingInterface, setEditingInterface] = useState<{ type: string; name: string } | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [chatCollapsed, setChatCollapsed] = useState(false);
+  const [projectWorkflows, setProjectWorkflows] = useState<WorkflowItem[]>([]);
+  // Workflow block shown in the lower half of the canvas
+  const [openBlock, setOpenBlock] = useState<{ id: string; name: string } | null>(null);
+  const [compiledAgents, setCompiledAgents] = useState<CompiledAgent[]>([]);
+  // Chat tabs: agents from a workflow block are labelled with the block's name
+  const chatAgents = useMemo(
+    () => compiledAgents.map(a => ({ id: a.id, name: a.group ? `${a.group} · ${a.name}` : a.name })),
+    [compiledAgents],
+  );
 
   // Session chosen on the workflows list page: a session uuid or "new"
   const [searchParams] = useSearchParams();
@@ -149,6 +116,21 @@ export function WorkflowPage() {
         const defRes = await fetch('http://localhost:4000/workflows/interface-defaults');
         if (defRes.ok) setInterfaceDefaults(await defRes.json());
       } catch {}
+
+      // The project's workflows, for the sidebar and for the blocks of this one
+      let loadedWorkflows: WorkflowItem[] = [];
+      try {
+        const res = await fetch(`http://localhost:4000/workflow-store${playground ? `?playground=${encodeURIComponent(playground)}` : ''}`);
+        const list: any[] = res.ok ? await res.json() : [];
+        loadedWorkflows = list.map(w => ({
+          id: w.workflow_id,
+          name: w.name,
+          agentCount: (w.schema?.components ?? []).filter((c: any) => c.type === 'agent').length,
+        }));
+        setProjectWorkflows(loadedWorkflows);
+      } catch (err) {
+        console.error('Failed to fetch workflows:', err);
+      }
 
       let loadedAgents: AgentItem[] = [];
       try {
@@ -186,8 +168,12 @@ export function WorkflowPage() {
               const iface = INTERFACES.find(i => i.id === c.id);
               return { id: generateId(), type: 'interface' as const, x: c.x, y: c.y, agentId: c.id, agentName: iface?.name ?? c.id, agentIcon: iface?.icon ?? '⬡' };
             }
+            if (c.type === 'workflow') {
+              const block = loadedWorkflows.find(w => w.id === c.id);
+              return { id: generateId(), type: 'workflow' as const, x: c.x, y: c.y, agentId: c.id, agentName: block?.name ?? c.id, agentIcon: WORKFLOW_ICON };
+            }
             const agentItem = loadedAgents.find(a => a.id === c.id);
-            return { id: generateId(), type: 'agent' as const, x: c.x, y: c.y, agentId: c.id, agentName: agentItem?.name ?? c.id, agentIcon: agentItem?.icon ?? '\u{1F916}' };
+            return { id: generateId(), type: 'agent' as const, x: c.x, y: c.y, agentId: c.id, agentName: agentItem?.name ?? c.id, agentIcon: agentItem?.icon ?? AGENT_ICON };
           });
 
           const agentIdToNodeId = new Map(restoredNodes.map(n => [n.agentId, n.id]));
@@ -210,7 +196,8 @@ export function WorkflowPage() {
             if (status.compiled) {
               // Already compiled — skip guardrails modal, go straight to chat
               setCompiled(true);
-              const firstAgentId = restoredNodes.find(n => n.type === 'agent')?.agentId;
+              setCompiledAgents(status.agents ?? []);
+              const firstAgentId = status.agents?.[0]?.id;
               if (firstAgentId) setChatAgentId(firstAgentId);
             } else if (restoredNodes.length > 0) {
               setTimeout(() => setShowGuardrailsModal(true), 50);
@@ -259,7 +246,19 @@ export function WorkflowPage() {
     const data = JSON.parse(raw);
     const rect = e.currentTarget.getBoundingClientRect();
 
-    if (data.type === 'interface') {
+    if (data.type === 'workflow') {
+      if (nodes.some(n => n.type === 'workflow' && n.agentId === data.id)) return;
+      const x = (e.clientX - rect.left - view.x) / view.scale - NODE_W / 2;
+      const y = (e.clientY - rect.top - view.y) / view.scale - NODE_H / 2;
+      setNodes(prev => [...prev, {
+        id: generateId(),
+        type: 'workflow',
+        x, y,
+        agentId: data.id,
+        agentName: data.name,
+        agentIcon: WORKFLOW_ICON,
+      }]);
+    } else if (data.type === 'interface') {
       const x = (e.clientX - rect.left - view.x) / view.scale - IFACE_SIZE / 2;
       const y = (e.clientY - rect.top - view.y) / view.scale - IFACE_SIZE / 2;
       setNodes(prev => [...prev, {
@@ -425,10 +424,14 @@ export function WorkflowPage() {
       } catch {}
     } else if (start.type === 'interface') {
       setEditingInterface({ type: start.agentId, name: start.agentName });
+    } else if (start.type === 'workflow') {
+      setOpenBlock({ id: start.agentId, name: start.agentName });
     }
   }
 
   function deleteNode(id: string) {
+    const node = nodes.find(n => n.id === id);
+    if (node?.type === 'workflow' && openBlock?.id === node.agentId) setOpenBlock(null);
     setNodes(prev => prev.filter(n => n.id !== id));
     setConnections(prev => prev.filter(c => c.from !== id && c.to !== id));
     if (selectedNodeId === id) setSelectedNodeId(null);
@@ -491,6 +494,7 @@ export function WorkflowPage() {
         setCompiled(true);
         // Later compiles on this page reuse the session that was just built
         if (data.compiled?.sessionId) setSessionParam(data.compiled.sessionId);
+        setCompiledAgents(data.compiled?.agents ?? []);
         // Pick the first agent from the first execution level
         const firstAgentId = data.compiled?.executionLevels?.[0]?.agents?.[0];
         if (firstAgentId) setChatAgentId(firstAgentId);
@@ -525,7 +529,7 @@ export function WorkflowPage() {
           </button>
           <button
             className="wf-header-btn"
-            onClick={() => { setNodes([]); setConnections([]); setSelectedNodeId(null); setCompiled(false); setChatAgentId(null); }}
+            onClick={() => { setNodes([]); setConnections([]); setSelectedNodeId(null); setCompiled(false); setChatAgentId(null); setOpenBlock(null); }}
           >
             Clear
           </button>
@@ -589,10 +593,35 @@ export function WorkflowPage() {
               </div>
             ))}
           </div>
+
+          <div className="wf-sidebar-title">Workflows</div>
+          <div className="wf-sidebar-list">
+            {projectWorkflows.filter(w => w.id !== workflowId).map(w => (
+              <div
+                key={w.id}
+                className="wf-sidebar-item wf-sidebar-workflow"
+                draggable
+                onDragStart={e => {
+                  e.dataTransfer.setData('application/json', JSON.stringify({ id: w.id, name: w.name, type: 'workflow' }));
+                  e.dataTransfer.effectAllowed = 'copy';
+                }}
+              >
+                <span className="wf-sidebar-icon">{WORKFLOW_ICON}</span>
+                <div className="wf-sidebar-info">
+                  <span className="wf-sidebar-name">{w.name}</span>
+                  <span className="wf-sidebar-model">{w.agentCount} agent{w.agentCount === 1 ? '' : 's'}</span>
+                </div>
+              </div>
+            ))}
+            {projectWorkflows.every(w => w.id === workflowId) && (
+              <div className="wf-sidebar-empty">No other workflow in this project</div>
+            )}
+          </div>
           </>}
         </div>
 
-        {/* Canvas */}
+        {/* Canvas, split with the open workflow block below it */}
+        <div className="wf-canvas-stack">
         <div
           ref={canvasRef}
           className="wf-canvas"
@@ -647,14 +676,21 @@ export function WorkflowPage() {
             ) : (
               <div
                 key={node.id}
-                className={`wf-node ${selectedNodeId === node.id ? 'selected' : ''}`}
+                className={`wf-node${node.type === 'workflow' ? ' wf-block' : ''}${selectedNodeId === node.id ? ' selected' : ''}${node.type === 'workflow' && openBlock?.id === node.agentId ? ' open' : ''}`}
                 style={{ left: node.x, top: node.y, width: NODE_W, height: NODE_H, cursor: 'pointer' }}
                 onMouseDown={e => onNodeMouseDown(e, node)}
                 onMouseUp={onNodeMouseUp}
               >
                 <button className="wf-node-delete" onClick={e => { e.stopPropagation(); deleteNode(node.id); }}>x</button>
                 <span className="wf-node-icon">{node.agentIcon}</span>
-                <span className="wf-node-label">{node.agentName}</span>
+                {node.type === 'workflow' ? (
+                  <div className="wf-block-info">
+                    <span className="wf-node-label">{node.agentName}</span>
+                    <span className="wf-block-sub">workflow</span>
+                  </div>
+                ) : (
+                  <span className="wf-node-label">{node.agentName}</span>
+                )}
                 <div className="wf-handle wf-handle-left" data-node-id={node.id} data-side="left" onMouseDown={e => onHandleMouseDown(e, node.id, 'left')} />
                 <div className="wf-handle wf-handle-right" data-node-id={node.id} data-side="right" onMouseDown={e => onHandleMouseDown(e, node.id, 'right')} />
               </div>
@@ -664,6 +700,16 @@ export function WorkflowPage() {
               <div className="wf-empty">Drag agents from the sidebar to get started</div>
             )}
           </div>
+        </div>
+        {openBlock && (
+          <WorkflowBlockView
+            workflowId={openBlock.id}
+            name={openBlock.name}
+            agentNames={Object.fromEntries(agents.map(a => [a.id, a.name]))}
+            workflowNames={Object.fromEntries(projectWorkflows.map(w => [w.id, w.name]))}
+            onClose={() => setOpenBlock(null)}
+          />
+        )}
         </div>
         </div>
 
@@ -680,8 +726,8 @@ export function WorkflowPage() {
           ) : (
             <WorkflowChatPanel
               agentId={chatAgentId}
-              agentName={agents.find(a => a.id === chatAgentId)?.name ?? chatAgentId}
-              allAgents={nodes.filter(n => n.type === 'agent').map(n => ({ id: n.agentId, name: n.agentName }))}
+              agentName={chatAgents.find(a => a.id === chatAgentId)?.name ?? chatAgentId}
+              allAgents={chatAgents}
               onSelectAgent={setChatAgentId}
               onCollapse={() => setChatCollapsed(true)}
             />

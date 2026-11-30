@@ -7,6 +7,8 @@ import { AgentsStorage, InterfaceStorage } from "../../../../agents/workflow-typ
 import type { WorkflowSchema } from "../../../../agents/workflow-types.js";
 import { Workflow } from "../../../../agents/workflow.js";
 import { buildInterfaceStorage, buildAgentsStorage, validateInterfaceRules, runWorkflow, interfaceTools } from "../services/workflow-manager.js";
+import { flattenSchema } from "../services/workflow-flatten.js";
+import type { FlatAgent } from "../services/workflow-flatten.js";
 import { handleEventWithClient } from "../../../../agents/pi-agent-utils.js";
 import { getWorkflow as getWorkflowDoc, updateWorkflow } from "../db/mongo.js";
 
@@ -17,6 +19,8 @@ const router = Router();
 let currentAgentsStorage: AgentsStorage | null = null;
 let currentInterfaceStorage: InterfaceStorage | null = null;
 let currentWorkflow: Workflow | null = null;
+/** Agents of the compiled workflow, workflow blocks included (for the chat tabs). */
+let currentAgents: FlatAgent[] = [];
 
 // ── Runtime busy state (not persisted) ───────────────────────────────────────
 let workflowBusy = false;
@@ -106,7 +110,7 @@ function structurallyEqual(
 
 router.post("/compile", async (req, res) => {
   try {
-    const { guardrailsOnInterfaces, workflowId, sessionMode, sessionId: requestedSessionId, playground: reqPlayground, interfaceConfigs: reqInterfaceConfigs, ...schema } = req.body as WorkflowSchema & {
+    const { guardrailsOnInterfaces, workflowId, sessionMode, sessionId: requestedSessionId, playground: reqPlayground, interfaceConfigs: reqInterfaceConfigs, ...drawnSchema } = req.body as WorkflowSchema & {
       guardrailsOnInterfaces?: boolean;
       workflowId?: string;
       /** "new" = create fresh session, "continue" = resume `sessionId` */
@@ -125,10 +129,18 @@ router.post("/compile", async (req, res) => {
       reqPlayground ?? playgroundHint,
     );
 
-    if (!schema.components || !schema.connections) {
+    if (!drawnSchema.components || !drawnSchema.connections) {
       res.status(400).json({ error: "components and connections are required" });
       return;
     }
+
+    // Workflow blocks are replaced by their agents and interfaces; everything below works on the flat graph
+    const flat = await flattenSchema(
+      drawnSchema,
+      reqInterfaceConfigs ?? (workflowId ? (await getWorkflowDoc(workflowId))?.interfaceConfigs : undefined),
+      currentAgentsStorage,
+    );
+    const schema = flat.schema;
 
     console.log("[compile] Received workflow schema:", JSON.stringify(schema, null, 2));
     console.log("[compile] guardrailsOnInterfaces:", guardrailsOnInterfaces ?? false);
@@ -184,13 +196,12 @@ router.post("/compile", async (req, res) => {
     }
 
     // ── Build workflow ──────────────────────────────────────────────────────
-    // Use interfaceConfigs from request body, or fall back to workflow doc
-    const interfaceConfigs = reqInterfaceConfigs ?? (workflowId ? (await getWorkflowDoc(workflowId))?.interfaceConfigs : undefined);
-    currentInterfaceStorage = await buildInterfaceStorage(schema, currentAgentsStorage, interfaceConfigs);
+    currentInterfaceStorage = await buildInterfaceStorage(schema, currentAgentsStorage, flat.interfaceConfigs);
     console.log("[compile] InterfaceStorage saved globally");
 
     currentWorkflow = new Workflow(schema, currentAgentsStorage, currentInterfaceStorage);
     currentWorkflow.buildExecutionQueue(guardrailsOnInterfaces ?? false, workflowId, workflowSessionId);
+    currentAgents = flat.agents;
     console.log("[compile] Workflow built and execution queue ready");
 
     // ── Load existing session JSONL files when resuming ────────────────────
@@ -206,7 +217,7 @@ router.post("/compile", async (req, res) => {
             const agent = currentWorkflow.getAgentById(agentNode.id);
             if (!agent) continue;
             const agentConfig = currentAgentsStorage!.getAgentByID(agentNode.id);
-            const safeName = (agentConfig?.name ?? agentNode.id).replace(/[^a-zA-Z0-9_-]/g, "_");
+            const safeName = (agentConfig?.agentId ?? agentConfig?.name ?? agentNode.id).replace(/[^a-zA-Z0-9_-]/g, "_");
             const expectedFile = `${safeName}-main.jsonl`;
             if (jsonlFiles.includes(expectedFile)) {
               try {
@@ -228,13 +239,12 @@ router.post("/compile", async (req, res) => {
     console.log("[compile] Execution levels:", JSON.stringify(levelsSummary, null, 2));
 
     const interfaceNodes = schema.components.filter(c => c.type === "interface");
-    const agentNodes = schema.components.filter(c => c.type === "agent");
 
     const result = {
-      agents: agentNodes.map(a => a.id),
+      agents: flat.agents,
       interfaces: interfaceNodes.map(i => ({
         id: i.id,
-        type: i.id,
+        type: i.kind ?? i.id,
         inputs: schema.connections.filter(c => c.to === i.id).map(c => c.from),
         outputs: schema.connections.filter(c => c.from === i.id).map(c => c.to),
       })),
@@ -294,7 +304,7 @@ router.get("/interface-defaults", (_req, res) => {
  * Returns runtime compiled/busy state (not persisted — in-memory only).
  */
 router.get("/status", (_req, res) => {
-  res.json({ compiled: currentWorkflow !== null, busy: workflowBusy });
+  res.json({ compiled: currentWorkflow !== null, busy: workflowBusy, agents: currentAgents });
 });
 
 /**
