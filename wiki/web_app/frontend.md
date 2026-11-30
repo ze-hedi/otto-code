@@ -19,7 +19,7 @@ sources:
 
 ## Purpose
 
-The frontend is a React 19 + Vite single-page app that provides the browser UI for Otto. It lets you create projects and agents, manage their sessions, and navigate into the chat, workflow-builder, dashboard, and sleeping-mode views. All data comes from the backend at `http://localhost:4000`.
+The frontend is a React 19 + Vite single-page app that provides the browser UI for Otto. It lets you create projects and agents, manage their sessions, and navigate into the chat, workflow-builder, dashboard, and knowledge-graph views. All data comes from the backend at `http://localhost:4000`.
 
 ## How it works
 
@@ -30,11 +30,11 @@ The frontend is a React 19 + Vite single-page app that provides the browser UI f
 ## Key code
 
 - `web_app/frontend/src/main.tsx` — React entry point; wraps `App` in `StrictMode` and `BrowserRouter`.
-- `web_app/frontend/src/App.tsx` — the route table: `/` (projects), `/projects/new`, `/projects/:projectId` (home), `/projects/:projectId/agents`, `/create`, `/agents/:agentId/edit`, `/chat/:agentId`, `/sleeping`, `/workflows`, `/workflows/:workflowId`, and `/dashboards`, `/dashboards/:dashboardId`. `WorkflowRedirect` maps the old `/workflow` path to `/workflows`.
+- `web_app/frontend/src/App.tsx` — the route table: `/` (projects), `/projects/new`, `/projects/:projectId` (home), `/projects/:projectId/agents`, `/create`, `/agents/:agentId/edit`, `/chat/:agentId`, `/workflows`, `/workflows/:workflowId`, and `/dashboards`, `/dashboards/:dashboardId`. `WorkflowRedirect` maps the old `/workflow` path to `/workflows`.
 - `web_app/frontend/src/components/AgentFormContent.tsx` — the shared agent create/edit form. Collects name, description, model (from a fixed list plus a custom option), system prompt, playground, thinking level, built-in tools (`read`/`bash`/`edit`/`write`), an extra `clarify` tool, tool guardrails, MCP servers, and volatile sub-agents. Submits `POST /agents` (create) or `PUT /agents/:id` (edit). Also has a read-only mode for viewing agent config.
 - `web_app/frontend/src/pages/ProjectsPage.tsx` — the landing page; lists project cards with delete, and links to `/dashboards` and the create form.
 - `web_app/frontend/src/pages/CreateProjectForm.tsx` — collects name, playground path, and description; POSTs to `/projects`.
-- `web_app/frontend/src/pages/ProjectHomePage.tsx` — a project's landing page with cards for Agents, Workflows, and Sleeping Mode.
+- `web_app/frontend/src/pages/ProjectHomePage.tsx` — a project's landing page with cards for Agents, Workflows, and the Knowledge Graph.
 - `web_app/frontend/src/pages/AgentsListPage.tsx` — lists agents in a project, with a sessions popup (list/load/delete sessions, start a new chat), plus edit, version history and delete actions.
 - `web_app/frontend/src/components/AgentVersionsPopup.tsx` — an agent's version tree (opened from the history icon on its card). Each row lists the changed config paths; expanding it fetches the version and its parent configs to show old → new values and a line diff for long text such as the system prompt, with "View full config" and "Restore". Branches made after a restore are indented under the main line.
 - `web_app/frontend/src/pages/CreateAgentForm.tsx` / `EditAgentForm.tsx` — thin wrappers around `AgentFormContent`. `CreateAgentForm` locks the playground to the project path; `EditAgentForm` loads the existing config first.

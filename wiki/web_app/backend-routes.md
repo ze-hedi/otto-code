@@ -5,18 +5,17 @@ sources:
   - web_app/backend/src/routes/projects.ts
   - web_app/backend/src/routes/dashboards.ts
   - web_app/backend/src/routes/workflow-store.ts
-  - web_app/backend/src/routes/sleeping.ts
 ---
 
 # Backend routes
 
 ## Purpose
 
-These Express routers expose the HTTP API the frontend uses. They cover agent CRUD and streaming chat, project and dashboard persistence, workflow-document storage, and the "sleeping mode" memory-distillation features. Each router is mounted by `src/index.ts` under a top-level path.
+These Express routers expose the HTTP API the frontend uses. They cover agent CRUD and streaming chat, project and dashboard persistence, and workflow-document storage. Each router is mounted by `src/index.ts` under a top-level path.
 
 ## How it works
 
-The routers are thin: they parse the request, call into `agent-manager` / `db/mongo` / the `memory/` package, and return JSON. Two of them (`agents.ts` and `sleeping.ts`) also stream SSE. Message history is transformed from the raw agent message shape into a chat-friendly `parts` array before being returned.
+The routers are thin: they parse the request, call into `agent-manager` / `db/mongo`, and return JSON. `agents.ts` also streams SSE. Message history is transformed from the raw agent message shape into a chat-friendly `parts` array before being returned.
 
 ## Key code
 
@@ -58,16 +57,10 @@ The routers are thin: they parse the request, call into `agent-manager` / `db/mo
 - `GET /:id` / `PUT /:id` — read or patch a workflow (name, description, schema, interfaceConfigs).
 - `DELETE /:id` — delete the document and its session directory under `<playground>/.otto-sessions/workflow-<id>/`.
 
-### `web_app/backend/src/routes/sleeping.ts` (mounted at `/sleeping`)
-- `GET /:projectId/sessions` — list agent session files and workflow session directories under the project's `.otto-sessions` folder.
-- `GET /:projectId/memories?agentId=&sessionId=` — read distilled memories from a Qdrant collection named after the project.
-- `POST /:projectId/distill` — parse a session JSONL file and run `MemoryExtractor` over it in batches, storing the resulting memories in Qdrant. Supports `type` of `agent`, `workflow`, or `workflow-agent`.
-
 ## Data & config
 
 - Mongo collections: `agents`, `projects`, `workflows` (in `otto_web`), and `dashboards` (in `project_dashboard`).
 - On-disk session files under `<project.path>/.otto-sessions/` (agent JSONL files and `workflow-<id>/` directories).
-- Qdrant (via `memory/qdrant.ts`) for distilled memories, with `QDRANT_URL`, `QDRANT_API_KEY`, `OPENROUTER_API_KEY` (embeddings), and a vector size of 1536.
 
 ## Gotchas
 

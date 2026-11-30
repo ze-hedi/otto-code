@@ -18,7 +18,6 @@ import workflowRoutes from "./routes/workflows.js";
 import workflowStoreRoutes from "./routes/workflow-store.js";
 import projectRoutes from "./routes/projects.js";
 import dashboardRoutes from "./routes/dashboards.js";
-import sleepingRoutes from "./routes/sleeping.js";
 import knowledgeGraphRoutes from "./routes/knowledge-graphs.js";
 
 const app = express();
@@ -30,7 +29,6 @@ app.use("/workflows", workflowRoutes);
 app.use("/workflow-store", workflowStoreRoutes);
 app.use("/projects", projectRoutes);
 app.use("/dashboards", dashboardRoutes);
-app.use("/sleeping", sleepingRoutes);
 app.use("/knowledge-graphs", knowledgeGraphRoutes);
 
 const PORT = process.env.PORT || 4000;

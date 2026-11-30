@@ -15,7 +15,6 @@ import { WorkflowsListPage } from './pages/WorkflowsListPage'
 import { WorkflowPage } from './pages/WorkflowPage'
 import { DashboardsPage } from './pages/DashboardsPage'
 import { DashboardDetailPage } from './pages/DashboardDetailPage'
-import { SleepingModePage } from './pages/SleepingModePage'
 import { KnowledgeGraphPage } from './pages/KnowledgeGraphPage'
 import { Sidebar } from './components/Sidebar'
 import './App.css'
@@ -44,7 +43,6 @@ function App() {
         <Route path="/projects/:projectId/agents/:agentId/signals" element={<SignalsPage />} />
         <Route path="/projects/:projectId/agents/:agentId/title-agent" element={<TitleAgentForm />} />
         <Route path="/projects/:projectId/chat/:agentId" element={<ChatPage />} />
-        <Route path="/projects/:projectId/sleeping" element={<SleepingModePage />} />
         <Route path="/projects/:projectId/knowledge-graph" element={<KnowledgeGraphPage />} />
         <Route path="/projects/:projectId/workflow" element={<WorkflowRedirect />} />
         <Route path="/projects/:projectId/workflows" element={<WorkflowsListPage />} />

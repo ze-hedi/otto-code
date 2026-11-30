@@ -36,4 +36,3 @@ sources:
 ## Related
 
 - [PiAgent](pi-agent.md) — registers MCP tools into agent sessions.
-- [Swarm](swarm.md) — uses an MCP bridge for its task manager.

@@ -5,11 +5,10 @@ coding agent SDK (`@mariozechner/pi-coding-agent` and `@mariozechner/pi-ai`) and
 
 - **`agents/`** is a small library of building blocks: one configurable agent class, sub-agents
   exposed as tools, MCP tool bridging, human approval of tool calls, context compaction, and
-  multi-agent patterns (graph workflows, meetings, swarms and a decision node).
+  graph workflows of agents.
 - **`web_app/`** is an Express + MongoDB backend and a React frontend that turn those blocks into
   a product. You create agents per project, chat with them over Server-Sent Events, draw and run
-  workflows on a canvas, review and grade their sessions, and distill sessions into long-term
-  memory.
+  workflows on a canvas, and review and grade their sessions.
 
 This README explains each building block, how the web app uses it, and how the pieces fit
 together. For file-by-file notes, see the [wiki](wiki/entry.md).
@@ -27,10 +26,7 @@ together. For file-by-file notes, see the [wiki](wiki/entry.md).
   - [1.5 Events and how they are rendered](#15-events-and-how-they-are-rendered)
   - [1.6 MCP bridge](#16-mcp-bridge)
   - [1.7 Workflows: graphs of agents](#17-workflows-graphs-of-agents)
-  - [1.8 Meeting: discussion until consensus](#18-meeting-discussion-until-consensus)
-  - [1.9 Swarm: coordinator, meeting, task plan](#19-swarm-coordinator-meeting-task-plan)
-  - [1.10 JevAgent: typed decisions](#110-jevagent-typed-decisions)
-  - [1.11 Agents built from the blocks](#111-agents-built-from-the-blocks)
+  - [1.8 Agents built from the blocks](#18-agents-built-from-the-blocks)
 - [Part 2: The web app](#part-2-the-web-app)
   - [2.1 Architecture](#21-architecture)
   - [2.2 Running it](#22-running-it)
@@ -42,10 +38,9 @@ together. For file-by-file notes, see the [wiki](wiki/entry.md).
   - [2.8 HTTP API reference](#28-http-api-reference)
   - [2.9 Frontend](#29-frontend)
   - [2.10 Observability](#210-observability)
-  - [2.11 Sleeping mode: sessions to long-term memory](#211-sleeping-mode-sessions-to-long-term-memory)
-  - [2.12 Knowledge graph and dashboards](#212-knowledge-graph-and-dashboards)
-  - [2.13 Letting an agent build workflows](#213-letting-an-agent-build-workflows)
-  - [2.14 What lands on disk](#214-what-lands-on-disk)
+  - [2.11 Knowledge graph and dashboards](#211-knowledge-graph-and-dashboards)
+  - [2.12 Letting an agent build workflows](#212-letting-an-agent-build-workflows)
+  - [2.13 What lands on disk](#213-what-lands-on-disk)
 - [Part 3: Around the core](#part-3-around-the-core)
 - [Known limitations](#known-limitations)
 - [Further reading](#further-reading)
@@ -64,16 +59,11 @@ otto_code/
 │   ├── mcp-bridge.ts            Minimal MCP client over Streamable HTTP
 │   ├── workflow.ts              Workflow: DAG of agents, execution levels, run loop
 │   ├── workflow-interface.ts    Delegate, Forward, Accumulate and Route interfaces
-│   ├── workflow-types.ts        AgentsStorage, InterfaceStorage, graph types
-│   ├── meeting.ts               Meeting: round-robin discussion until consensus
-│   ├── swarm.ts                 Swarm: coordinator, then meeting, then task plan
-│   ├── jev-agent.ts             JevAgent: typed decision model through OpenRouter
-│   └── jev-agent-configs.ts
+│   └── workflow-types.ts        AgentsStorage, InterfaceStorage, graph types
 ├── web_app/
 │   ├── backend/                 Express 5 + MongoDB API on port 4000
 │   ├── frontend/                React 19 + Vite UI
 │   └── skills/build-workflow/   Skill that lets an agent build workflows through the API
-├── memory/                      Long-term memory: extractor agent and Qdrant store
 ├── observability_tool/          Agents that review sessions: titles, summaries, taxonomy, judges
 ├── mcp/                         MCP gateway (nginx + FastMCP) and MCP servers
 ├── examples/                    Runnable scripts, one or more per building block
@@ -130,24 +120,24 @@ Environment variables and optional services are listed in [2.2 Running it](#22-r
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────┐
 │ web_app/frontend  React 19 + Vite                                                    │
-│ Projects · Agents · Chat · Workflow builder · Observability · Sleeping · Knowledge   │
+│ Projects · Agents · Chat · Workflow builder · Observability · Knowledge graph        │
 └──────────────┬────────────────────────────────────────────────────────▲──────────────┘
                │ REST (JSON)                                            │ SSE (data: {...})
 ┌──────────────▼────────────────────────────────────────────────────────┴──────────────┐
 │ web_app/backend  Express 5 on :4000                                                  │
-│ routes/    agents · workflows · workflow-store · projects · sleeping · dashboards ·  │
+│ routes/    agents · workflows · workflow-store · projects · dashboards ·             │
 │            knowledge-graphs                                                          │
 │ services/  agent-manager (live agents, busy state) · workflow-manager (compile, run) │
-└──────┬──────────────────────┬──────────────────────┬──────────────────────┬──────────┘
-       │                      │                      │                      │
-┌──────▼─────────────┐ ┌──────▼─────────────┐ ┌──────▼─────────────┐ ┌──────▼──────────┐
-│ agents/            │ │ observability_tool/│ │ memory/            │ │ MongoDB         │
-│ PiAgent            │ │ title, summarizer, │ │ MemoryExtractor    │ │ (otto_web)      │
-│ └─ RawPiAgent      │ │ taxonomy, judge    │ │ QdrantManager      │ │ projects,       │
-│    ├─ sub-agents   │ │                    │ │   └─▶ Qdrant       │ │ agents,         │
-│    ├─ Workflow     │ │ all built on       │ │                    │ │ workflows,      │
-│    └─ Meeting/Swarm│ │ RawPiAgent         │ │                    │ │ signals, ...    │
-└──────┬─────────────┘ └────────────────────┘ └────────────────────┘ └─────────────────┘
+└──────┬──────────────────────┬─────────────────────────────────────────────┬──────────┘
+       │                      │                                             │
+┌──────▼─────────────┐ ┌──────▼─────────────┐                        ┌──────▼──────────┐
+│ agents/            │ │ observability_tool/│                        │ MongoDB         │
+│ PiAgent            │ │ title, summarizer, │                        │ (otto_web)      │
+│ └─ RawPiAgent      │ │ taxonomy, judge    │                        │ projects,       │
+│    ├─ sub-agents   │ │                    │                        │ agents,         │
+│    └─ Workflow     │ │ all built on       │                        │ workflows,      │
+│                    │ │ RawPiAgent         │                        │ signals, ...    │
+└──────┬─────────────┘ └────────────────────┘                        └─────────────────┘
        │ Pi SDK: @mariozechner/pi-coding-agent · @mariozechner/pi-ai
        ▼
   LLM providers · MCP servers (mcp/ gateway on :8080, knowledge graph on :8100)
@@ -156,14 +146,13 @@ Environment variables and optional services are listed in [2.2 Running it](#22-r
 
 A few ideas run through the whole codebase:
 
-- **Everything is a `RawPiAgent`.** Chat agents, workflow nodes, meeting participants, sub-agents,
-  the memory extractor and the observability agents are all instances of the same class with a
+- **Everything is a `RawPiAgent`.** Chat agents, workflow nodes, sub-agents and the
+  observability agents are all instances of the same class with a
   different system prompt and tool set.
-- **Behaviour is composed from tools.** Hand-offs between workflow agents, consensus votes,
-  clarifying questions, sub-agents and judgments are all tools. A tool marked `terminate: true`
+- **Behaviour is composed from tools.** Hand-offs between workflow agents, clarifying questions, sub-agents and judgments are all tools. A tool marked `terminate: true`
   ends the agent's turn, which is how an agent "hands back control".
 - **Conversations are files.** Each session is a JSONL file under the project folder. The web
-  app lists, reloads, annotates and distills those files; MongoDB only stores configs and
+  app lists, reloads and annotates those files; MongoDB only stores configs and
   metadata.
 - **The web app keeps live agents in memory.** Agent configs live in MongoDB; the backend builds
   a `RawPiAgent` the first time an agent is used and keeps it, so sessions stay warm between
@@ -185,13 +174,11 @@ A few ideas run through the whole codebase:
                          ▼
   RawPiAgent ─────────── owns the whole system prompt · renders the tool catalog · sub-agents
                          │ used by
-      ┌─────────────┬────┴─────────┬──────────────┬───────────────────┐
-      ▼             ▼              ▼              ▼                   ▼
-  Sub-agents    Workflow       Meeting        Swarm               web app, memory and
-  (as tools)    (DAG + four    (round-robin   (coordinator,       observability agents
-                interfaces)    to consensus)  meeting, tasks)
-
-  JevAgent: standalone decision node (OpenRouter decisions API, no Pi SDK)
+      ┌─────────────┬────┴─────────┬───────────────────┐
+      ▼             ▼              ▼                   ▼
+  Sub-agents    Workflow       web app and         observability agents
+  (as tools)    (DAG + four
+                interfaces)
 ```
 
 | Block | File | What it gives you |
@@ -203,9 +190,6 @@ A few ideas run through the whole codebase:
 | MCP bridge | `mcp-bridge.ts` | Connects to an MCP server, lists its tools, calls them |
 | Event renderers | `pi-agent-utils.ts` | Print agent events to a terminal, or translate them into SSE payloads |
 | `Workflow` | `workflow*.ts` | Runs a DAG of agents linked by typed hand-off tools |
-| `Meeting` | `meeting.ts` | Agents take turns on a goal until all of them declare consensus |
-| `Swarm` | `swarm.ts` | A coordinator clarifies a request, runs a meeting, then writes a task plan to an MCP task manager |
-| `JevAgent` | `jev-agent.ts` | Picks one option, with probabilities, using a decision model |
 
 ### 1.2 PiAgent: the core wrapper
 
@@ -322,9 +306,8 @@ Things worth knowing:
 
 - An exception thrown by `execute` is caught and returned to the model as an error result; it
   does not crash the agent.
-- `terminate: true` ends the agent loop right after the call. Workflow hand-offs,
-  `declare_consensus` in meetings, `synthesize_goal` in swarms and the judge's
-  `submit_judgment` all use it.
+- `terminate: true` ends the agent loop right after the call. Workflow hand-offs and the judge's
+  `submit_judgment` use it.
 - `executionMode: "parallel"` lets the SDK run several calls of the tool in the same turn.
 - `registerTool(tool)` and `unregisterTool(name)` change the tool set at runtime. The change
   applies to sessions created afterwards.
@@ -418,7 +401,7 @@ Long conversations are compressed in two ways:
 
 #### Network proxy
 
-`pi-agent.ts` (and `jev-agent.ts`) install undici's `EnvHttpProxyAgent` as the global fetch
+`pi-agent.ts` installs undici's `EnvHttpProxyAgent` as the global fetch
 dispatcher, so every outgoing request, LLM calls included, honours `HTTP_PROXY`, `HTTPS_PROXY`
 and `NO_PROXY`.
 
@@ -559,10 +542,9 @@ retries and compaction events.
 
 `createMcpBridge(url)` (`agents/mcp-bridge.ts`) connects with the official MCP SDK client over
 Streamable HTTP, lists the server's tools once, and returns
-`{ tools, callTool(name, args), close() }`. Three places use it:
+`{ tools, callTool(name, args), close() }`. Two places use it:
 
 - `PiAgent`, one bridge per configured server ([1.2](#mcp-servers));
-- `Swarm`, directly, for its task manager ([1.9](#19-swarm-coordinator-meeting-task-plan));
 - the web app's `POST /agents/mcp-check`, which tests a server URL from the agent form.
 
 ### 1.7 Workflows: graphs of agents
@@ -693,98 +675,9 @@ The full version is `examples/workflow-interface-test.ts`.
   to pick out its own part.
 - The web app checks cardinalities before building (see [2.4](#24-backend-internals)).
 
-### 1.8 Meeting: discussion until consensus
+### 1.8 Agents built from the blocks
 
-`Meeting` (`agents/meeting.ts`) makes several agents discuss a goal in turns.
-
-```ts
-const meeting = new Meeting(
-  [
-    { agent: ceo,      name: "CEO",      description: "Startup CEO focused on shipping fast" },
-    { agent: cto,      name: "CTO",      description: "CTO focused on technical quality" },
-    { agent: designer, name: "Designer", description: "Product designer focused on UX" },
-  ],
-  "Decide whether to build the MVP with a no-code tool or custom code.",
-);
-const transcript = await meeting.run(20, handleEvent);   // maxRounds defaults to 10
-// { goal, rounds, turns: [{ round, agentName, message }], reachedConsensus }
-```
-
-- **Setup.** For each participant, the meeting appends a `# Meeting` block (goal, participants,
-  rules) to its prompt, registers a `declare_consensus` tool (`terminate: true`), and creates a
-  dedicated `"meeting"` session. It then restores the original prompt, so the agent's other
-  sessions are not affected.
-- **Rounds.** Participants speak in order. The first one opens the discussion; each next speaker
-  receives the previous turn as `[Name]: message`, in its own meeting session.
-- **End.** The meeting stops as soon as every participant has called `declare_consensus`, or
-  after `maxRounds` rounds.
-- The session key is always `"meeting"`, so an agent instance can join one meeting.
-
-### 1.9 Swarm: coordinator, meeting, task plan
-
-`Swarm` (`agents/swarm.ts`) chains the blocks above into a planning pipeline that runs in a
-terminal:
-
-```ts
-const swarm = new Swarm([
-  { agent: backendDev,  name: "Backend",  description: "API and database work" },
-  { agent: frontendDev, name: "Frontend", description: "React UI work" },
-]);                                       // optional 2nd argument: the coordinator's config
-await swarm.run("Add CSV export to the reports page", 5, handleEvent);
-```
-
-1. **Clarify and synthesize.** The coordinator (by default `deepseek/deepseek-v4-pro` with no
-   built-in tools) gets `clarification_tool`, which asks questions on stdin, and
-   `synthesize_goal` (`terminate: true`), which records the goal of the meeting.
-2. **Meeting.** The coordinator and the specialists discuss the goal ([1.8](#18-meeting-discussion-until-consensus)).
-3. **Task plan.** In a new session, the coordinator gets `add_task`, `get_tasks`, `update_task`
-   and `get_project`, bound to a project it created on the task-manager MCP server
-   (`http://localhost:3100`). It plans in rounds (workstreams, then subtasks, then a review)
-   until it writes `TASK_PLANNING_COMPLETE`.
-
-Specialist-side tools (`get_my_tasks`, `update_my_task`, `add_subtask`) are prepared in
-`_buildAgentTools`, but no phase hands them out yet.
-
-### 1.10 JevAgent: typed decisions
-
-`JevAgent` (`agents/jev-agent.ts`) is not a chat agent. It answers one question about a context
-by picking an option, and returns probabilities instead of text. It calls OpenRouter's decisions
-API with TypeSafe's Jev model (`typesafe/jev-1.14`) and needs `OPENROUTER_API_KEY`.
-
-```ts
-const router = new JevAgent({ type: "choice", instructions: "Which agent should handle this request?" });
-const { choice, confidence, probabilities } = await router.decide({
-  context: "The checkout page returns a 500 since the last deploy.",
-  options: [
-    { id: "debugger", description: "Investigates bugs and failures" },
-    { id: "writer",   description: "Writes documentation" },
-  ],
-});
-```
-
-- `type: "choice"` picks one option id.
-- `type: "noul"` answers yes or no: the options must be exactly `"true"` and `"false"`, and
-  `instructions` (the question) is required.
-- Input is validated before any network call (non-empty, unique ids).
-
-`JevChoice` in `jev-agent-configs.ts` maps choices to workflow agents, for a future routing node;
-the web app does not use Jev yet.
-
-### 1.11 Agents built from the blocks
-
-Two folders next to `agents/` contain ready-made agents that the web app calls.
-
-**`memory/`: long-term memory**
-
-- `QdrantManager` (`qdrant.ts`) manages Qdrant collections and computes embeddings through an
-  OpenAI-compatible endpoint (OpenRouter by default).
-- `MemoryExtractor.run(messages)` (`MemoryExtractor.ts`) searches the top-K memories already
-  stored for the same agent and session, asks a `RawPiAgent` with the
-  `additive-extraction.md` prompt for new facts (it answers through a single
-  `extract_memories` tool), and stores each fact with `attributed_to` (`user` or `assistant`)
-  and optional `linked_memory_ids`.
-
-**`observability_tool/`: agents that review sessions**
+`observability_tool/`, next to `agents/`, contains ready-made agents that the web app calls.
 
 | Agent | File | Default model | Job |
 | --- | --- | --- | --- |
@@ -803,14 +696,14 @@ Two folders next to `agents/` contain ready-made agents that the web app calls.
 The web app has two processes and a database:
 
 - **Backend** (`web_app/backend`): Express 5, TypeScript run by `tsx`, port 4000. It imports the
-  `agents/`, `memory/` and `observability_tool/` code directly from the repository, keeps live
+  `agents/` and `observability_tool/` code directly from the repository, keeps live
   agents in memory, and streams their events over SSE.
 - **Frontend** (`web_app/frontend`): React 19, React Router 7 and Vite. Markdown rendering with
   `react-markdown`; graph layout with `elkjs`. It calls the backend at `http://localhost:4000`.
 - **MongoDB** (database `otto_web`): projects, agent configs, workflows and observability
   metadata. Conversations are not stored there: they are JSONL files in each project folder.
 
-Optional services plug into specific pages: Qdrant (sleeping mode), the knowledge-graph service
+Optional services plug into specific pages: the knowledge-graph service
 (knowledge graph page), the MCP gateway (agents that list it), and the project-dashboard MCP
 server (dashboards).
 
@@ -829,15 +722,12 @@ MongoDB must be reachable at `mongodb://localhost:27017` (hardcoded in
 | --- | --- |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY`, `DEEPSEEK_API_KEY`, `OPENROUTER_API_KEY` | The key passed to an agent, chosen by the provider prefix of its model |
 | `PORT` | Backend port (default `4000`) |
-| `QDRANT_URL`, `QDRANT_API_KEY` | Sleeping mode: the Qdrant instance |
-| `OPENROUTER_API_KEY` | Sleeping mode embeddings (`openai/text-embedding-3-small`); JevAgent |
 | `KG_URL` | Knowledge-graph service (default `http://localhost:8100`) |
 | `MONGO_URI`, `DASHBOARD_DB` | Where the dashboards are read (defaults `mongodb://localhost:27017`, `project_dashboard`) |
 | `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | Outgoing requests of the agents ([1.2](#network-proxy)) |
 
 | Optional service | Needed for | How to start it |
 | --- | --- | --- |
-| Qdrant | Sleeping mode | Any Qdrant reachable at `QDRANT_URL` |
 | Knowledge-graph service | Knowledge graph page | `cd mcp/servers/knowledge-graph && docker compose up -d && uv run uvicorn app.main:app --host 127.0.0.1 --port 8100` |
 | MCP gateway | Agents with `http://localhost:8080/mcp/` in their MCP servers | `cd mcp && docker compose up --build` |
 | Project-dashboard MCP server | Dashboards page (agents write dashboards through it) | Part of the MCP gateway's compose file |
@@ -849,9 +739,8 @@ Project { name, path }                 path is the "playground" of everything be
 ├── Agents                             Mongo "agents", matched on config.playground == path
 │   └── Sessions                       <path>/.otto-sessions/<agentId>-<sessionKey>.jsonl
 │       └── Notes                      <path>/.otto-sessions/.notes/...
-├── Workflows                          Mongo "workflows", matched on playground == path
-│   └── Workflow sessions              <path>/.otto-sessions/workflow-<id>/<sessionId>/
-└── Memories                           Qdrant collection named after project_id
+└── Workflows                          Mongo "workflows", matched on playground == path
+    └── Workflow sessions              <path>/.otto-sessions/workflow-<id>/<sessionId>/
 ```
 
 - **Project**: a name and a folder (`path`). The folder is the playground of the project's
@@ -881,7 +770,6 @@ web_app/backend/src/
     ├── workflows.ts         compile, run (SSE), workflow chat, approvals
     ├── workflow-store.ts    workflow CRUD
     ├── projects.ts          project CRUD
-    ├── sleeping.ts          session distillation into Qdrant
     ├── dashboards.ts        read-only dashboards
     └── knowledge-graphs.ts  proxy to the knowledge-graph service + saved layouts
 ```
@@ -1032,7 +920,7 @@ tokensBefore }`.
    selected agent (by default the first agent of the first level), which runs it and everything
    downstream. Events arrive tagged with `agentId`. Approvals go to `/workflows/tool-approve` and
    `/workflows/tool-reject`. `POST /workflows/run` runs from the first level; the build-workflow
-   skill uses it ([2.13](#213-letting-an-agent-build-workflows)).
+   skill uses it ([2.12](#212-letting-an-agent-build-workflows)).
 5. **Come back later.** `GET /workflows/status` and `GET /workflows/events` reattach to a running
    workflow; `GET /workflows/agent-messages?agentId=` restores each agent's history.
 
@@ -1130,13 +1018,10 @@ Observability:
 | `PUT /workflow-store/:id` | `{ name?, description?, schema?, interfaceConfigs? }` | Updates it |
 | `DELETE /workflow-store/:id` | | Deletes it and `<playground>/.otto-sessions/workflow-<id>/` |
 
-#### Sleeping mode, dashboards, knowledge graphs
+#### Dashboards, knowledge graphs
 
 | Method and path | Body or query | Does |
 | --- | --- | --- |
-| `GET /sleeping/:projectId/sessions` | | `{ agentSessions, workflowSessions }` found on disk |
-| `POST /sleeping/:projectId/distill` | `{ type: "agent" \| "workflow" \| "workflow-agent", filename?, workflowId?, sessionId? }` | Extracts memories from a session into Qdrant |
-| `GET /sleeping/:projectId/memories` | `?agentId=&sessionId=` | Memories stored for one session |
 | `GET /dashboards`, `GET /dashboards/:id` | | Dashboards written by the project-dashboard MCP server |
 | `GET /knowledge-graphs` | | Graphs with their source root, synced commit and stats |
 | `GET /knowledge-graphs/:graph/overview` | | Classes, members, `USES` edges, namespaces |
@@ -1159,7 +1044,7 @@ web_app/frontend/src/
 | --- | --- | --- |
 | `/` | `ProjectsPage` | List, create and delete projects |
 | `/projects/new` | `CreateProjectForm` | Name a project and give its folder |
-| `/projects/:projectId` | `ProjectHomePage` | The project hub: Agents, Workflows, Sleeping Mode, Knowledge Graph |
+| `/projects/:projectId` | `ProjectHomePage` | The project hub: Agents, Workflows, Knowledge Graph |
 | `/projects/:projectId/agents` | `AgentsListPage` | Agents with their status and sessions; new chat, resume a session, clone, delete |
 | `/projects/:projectId/create` | `CreateAgentForm` | Create an agent |
 | `/projects/:projectId/agents/:agentId/edit` | `EditAgentForm` | Edit an agent |
@@ -1171,7 +1056,6 @@ web_app/frontend/src/
 | `/projects/:projectId/agents/:agentId/title-agent` | `TitleAgentForm` | Edit the title agent |
 | `/projects/:projectId/workflows` | `WorkflowsListPage` | Workflows and their sessions |
 | `/projects/:projectId/workflows/:workflowId` | `WorkflowPage` + `WorkflowChatPanel` | Build, compile and run a workflow |
-| `/projects/:projectId/sleeping` | `SleepingModePage` | Distill sessions into memory and browse memories |
 | `/projects/:projectId/knowledge-graph` | `KnowledgeGraphPage` | Explore code knowledge graphs |
 | `/dashboards`, `/dashboards/:dashboardId` | `DashboardsPage`, `DashboardDetailPage` | Project dashboards written by agents |
 
@@ -1215,25 +1099,9 @@ Each agent has a review area, reached from the agents list:
    a score from 1 to `maxScore` or as a note, for every error note. Results show up on the
    taxonomy examples. Changing a signal's question or output type clears its old results.
 
-The agents behind these features are described in [1.11](#111-agents-built-from-the-blocks).
+The agents behind these features are described in [1.11](#18-agents-built-from-the-blocks).
 
-### 2.11 Sleeping mode: sessions to long-term memory
-
-The Sleeping Mode page lists the project's agent sessions and workflow sessions found in
-`<path>/.otto-sessions/`. Distilling a session:
-
-1. reads its user and assistant text messages;
-2. splits them into batches of 10;
-3. runs a `MemoryExtractor` on each batch (extractor model `deepseek/deepseek-v4-pro`), which
-   compares the batch with the memories already stored and keeps only new facts;
-4. stores the facts in the Qdrant collection named after the project id (embeddings:
-   `openai/text-embedding-3-small` through OpenRouter, 1536 dimensions), tagged with the agent
-   id and the session id.
-
-A workflow session is distilled file by file, one per agent. The page can then list the memories
-of any session.
-
-### 2.12 Knowledge graph and dashboards
+### 2.11 Knowledge graph and dashboards
 
 **Knowledge graph.** The page is the front end of the knowledge-graph service in
 `mcp/servers/knowledge-graph`: a Memgraph database plus a FastAPI server on port 8100 that
@@ -1248,7 +1116,7 @@ their members and `USES` edges, and shows source code in a details panel.
 through the project-dashboard MCP server, which stores them in the MongoDB database
 `project_dashboard`.
 
-### 2.13 Letting an agent build workflows
+### 2.12 Letting an agent build workflows
 
 `web_app/skills/build-workflow/` is a skill that teaches an agent to turn a plan into a workflow
 through the backend API. Its `scripts/wf.sh` wraps the calls:
@@ -1266,7 +1134,7 @@ The skill's references explain the schema, the interfaces and how to describe ag
 folder to an agent's skills (or copy it into `<playground>/.skills/`) to let that agent split a
 task across other agents.
 
-### 2.14 What lands on disk
+### 2.13 What lands on disk
 
 ```
 <project path>/.otto-sessions/
@@ -1296,8 +1164,7 @@ tool results, compaction summaries. The format is documented in
   Scholar). Upstreams are listed in `mcp/gateway/config.yaml`; see `mcp/README.md`. The
   knowledge-graph server (`mcp/servers/knowledge-graph`) runs on its own, on port 8100, with
   separate endpoints for full access (`/mcp/`), extractor sub-agents (`/mcp-extractor/`) and
-  read-only explorers (`/mcp-reader/`). The task-manager server used by `Swarm` is in
-  `mcp/servers/task-manager`.
+  read-only explorers (`/mcp-reader/`).
 - **`tui/`**: a Python terminal client built with Textual that talks to the backend on port 4000.
 - **`examples/`**: scripts to try each block, for example:
 
@@ -1308,15 +1175,12 @@ tool results, compaction summaries. The format is documented in
   | `raw-agent-with-volatile-subagents.ts` | Volatile sub-agents in parallel |
   | `persistant-sub-agent.ts` | Persistent sub-agents |
   | `workflow-interface-test.ts`, `workflow-test.ts` | Workflows from code |
-  | `meeting-test.ts`, `swarm-test.ts` | Meeting and Swarm |
-  | `jev-agent-test.ts` | JevAgent |
-  | `memory-extractor-test.ts`, `qdrant-test.ts` | The memory layer |
   | `coding-team.ts`, `coding_team/` | An orchestrator with explorer, worker and verifier agents |
 
   Some examples hardcode a playground path or a model; adjust them before running.
 - **`docs/`**: notes on how the Pi SDK builds the LLM context, exposes messages and state, and
   stores sessions.
-- **`wiki/`**: file-by-file documentation of `agents/`, `memory/` and `web_app/`.
+- **`wiki/`**: file-by-file documentation of `agents/` and `web_app/`.
 
 ## Known limitations
 
@@ -1338,8 +1202,6 @@ tool results, compaction summaries. The format is documented in
   longer exist (so the local CI in `.github/workflows/local-ci.yml` fails at the test step); run
   examples with `npx tsx examples/<file>.ts`. Some examples still pass `sessionMode`, which is no
   longer an option: sessions are always written to disk.
-- **`Swarm` is terminal-only**: it reads answers from stdin and expects the task manager at
-  `http://localhost:3100`.
 
 ## Further reading
 

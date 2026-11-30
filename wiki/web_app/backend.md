@@ -15,7 +15,7 @@ The backend is an Express server (default port 4000) that is the persistence and
 
 ## How it works
 
-1. `src/index.ts` loads the repo-root `.env`, creates an Express app with CORS and JSON body parsing, and mounts six routers: `/agents`, `/workflows`, `/workflow-store`, `/projects`, `/dashboards`, and `/sleeping`.
+1. `src/index.ts` loads the repo-root `.env`, creates an Express app with CORS and JSON body parsing, and mounts six routers: `/agents`, `/workflows`, `/workflow-store`, `/projects`, `/dashboards`, and `/knowledge-graphs`.
 2. On startup it calls `connectDb()` from `src/db/mongo.ts`, then listens on `PORT` (default 4000).
 3. `src/services/agent-manager.ts` keeps maps of active `RawPiAgent` instances, session keys, busy state, and per-agent event emitters. When a chat request arrives, the routes use this service to get (or re-hydrate) the agent and stream its events.
 
