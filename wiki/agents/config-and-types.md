@@ -9,11 +9,11 @@ sources:
 
 ## Purpose
 
-These two files define the configuration and type surface shared across the agent classes. `pi-agent-configs.ts` describes how to construct a `PiAgent` or `RawPiAgent`; `pi-agent-types.ts` defines the building-block types for tools, skills, sub-agents, and event callbacks.
+These two files define the configuration and type surface shared across the agent classes. `pi-agent-configs.ts` describes how to construct a `PiAgent` or `RawPiAgent`; `pi-agent-types.ts` defines the building-block types for tools, sub-agents, and event callbacks. Skill inputs are now plain folder paths (`string[]`), not a dedicated type.
 
 ## How it works
 
-- `PiAgentConfig` is the public config interface consumed by `PiAgent`. Its fields control the model, system prompt suffix, thinking level, working directory/playground, skills, custom tools, workflow interfaces, tool guardrails, MCP servers, built-in tools, sub-agents, compaction, and session file layout.
+- `PiAgentConfig` is the public config interface consumed by `PiAgent`. Its fields control the model, system prompt suffix, thinking level, working directory/playground, skills (folder paths), custom tools, workflow interfaces, tool guardrails, MCP servers, built-in tools, sub-agents, compaction, and session file layout.
 - `RawPiAgentConfig` derives from `PiAgentConfig`: it drops `systemPromptSuffix` and adds a full `systemPrompt` override.
 - `pi-agent-types.ts` provides `ToolInput`, `PersistantSubAgentToolConfig`, `SubAgentToolConfig`, and `EventCallback`.
 
@@ -24,7 +24,7 @@ These two files define the configuration and type surface shared across the agen
   - `RawPiAgentConfig` — `Omit<PiAgentConfig, "systemPromptSuffix">` plus a full `systemPrompt`.
 - `agents/pi-agent-types.ts`
   - `ToolInput` — a tool's name, label, description, TypeBox schema, prompt hints, execution mode, `terminate` flag, and `execute` handler.
-  - `SubAgentToolConfig` — config for a volatile (stateless) sub-agent tool.
+  - `SubAgentToolConfig` — config for a volatile (stateless) sub-agent tool, including optional `skills`, `mcpServers`, `tools`, and a `prepare` hook.
   - `PersistantSubAgentToolConfig` — config for a persistent (stateful) sub-agent tool.
   - `EventCallback` — a callback receiving the full `AgentSessionEvent` union.
 
@@ -37,7 +37,8 @@ These two files define the configuration and type surface shared across the agen
 - The `persistantSubAgents` field maps a key to a tuple `[RawPiAgentConfig, PersistantSubAgentToolConfig]` — the first element is the nested agent's own config.
 - "Persistant" is misspelled throughout the codebase (e.g. `PersistantSubAgentToolConfig`, `persistantSubAgents`). Match the typo when writing config.
 - `ToolInput.terminate` (when `true`) ends the agent loop after the tool runs; the `terminate` field is also returned by `PiAgent._createToolDefinition`.
-- `SubAgentToolConfig` and `PersistantSubAgentToolConfig` differ only in whether the sub-agent keeps state between calls.
+- `SubAgentToolConfig` is the richer shape: it adds `skills`, `mcpServers`, `tools`, and a per-call `prepare` hook. `PersistantSubAgentToolConfig` stays minimal and only describes the tool wrapper.
+- `skills` changed from `SkillInput[]` to `string[]` (skill folder paths). The old `SkillInput` interface has been removed.
 
 ## Related
 

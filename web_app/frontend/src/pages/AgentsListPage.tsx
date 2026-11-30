@@ -36,6 +36,7 @@ interface CloneGroup {
 interface SessionInfo {
   filename: string
   sessionKey: string
+  title?: string | null
   sessionId: string | null
   createdAt: string | null
   sizeBytes: number
@@ -74,6 +75,7 @@ export function AgentsListPage() {
   const [cloneLoading, setCloneLoading] = useState(false)
   const [cloningId, setCloningId] = useState<string | null>(null)
   const [cloneError, setCloneError] = useState<string | null>(null)
+  const [titling, setTitling] = useState<{ done: number; total: number } | null>(null)
   const [versionsOf, setVersionsOf] = useState<AgentDoc | null>(null)
   const navigate = useNavigate()
 
@@ -159,6 +161,30 @@ export function AgentsListPage() {
 
   const closePopup = () => setPopup(null)
 
+  // Name every untitled session of every agent in the project, a few at a time
+  const titleAllSessions = async () => {
+    const jobs: { agentId: string; sessionKey: string }[] = []
+    for (const agent of agents) {
+      try {
+        const res = await fetch(`http://localhost:4000/agents/${agent.agent_id}/sessions`)
+        const list: SessionInfo[] = res.ok ? await res.json() : []
+        for (const s of list) if (!s.title) jobs.push({ agentId: agent.agent_id, sessionKey: s.sessionKey })
+      } catch {}
+    }
+    let done = 0
+    setTitling({ done, total: jobs.length })
+    const worker = async () => {
+      for (let job = jobs.shift(); job; job = jobs.shift()) {
+        try {
+          await fetch(`http://localhost:4000/agents/${job.agentId}/sessions/${encodeURIComponent(job.sessionKey)}/title`, { method: 'POST' })
+        } catch {}
+        setTitling({ done: ++done, total: done + jobs.length })
+      }
+    }
+    await Promise.all(Array.from({ length: 4 }, worker))
+    setTitling(null)
+  }
+
   // Every agent outside this project, grouped by playground: the projects first (in the
   // projects page order), then the playgrounds that are no project.
   const openClonePopup = async () => {
@@ -219,6 +245,9 @@ export function AgentsListPage() {
           <p>Your active and past agent sessions</p>
         </div>
         <div className="agents-header-actions">
+          <button className="clone-open-btn" onClick={titleAllSessions} disabled={!!titling || agents.length === 0}>
+            {titling ? `Titling ${titling.done}/${titling.total}…` : 'Title Sessions'}
+          </button>
           {project && (
             <button className="clone-open-btn" onClick={openClonePopup}>
               Clone Agent
@@ -377,7 +406,7 @@ export function AgentsListPage() {
                 >
                   <div className="session-row-main">
                     {busySessions.includes(s.sessionKey) && <span className="busy-spinner" title="Running" />}
-                    <span className="session-key">{s.sessionKey}</span>
+                    <span className="session-key" title={s.sessionKey}>{s.title || s.sessionKey}</span>
                     <span className="session-size">{formatBytes(s.sizeBytes)}</span>
                   </div>
                   <div className="session-row-right">

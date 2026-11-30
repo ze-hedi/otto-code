@@ -35,7 +35,7 @@ sources:
 
 - `RawPiAgent` always skips project context files (`_noContextFiles = true`), unlike the base class.
 - Persistent sub-agents are built recursively (`new RawPiAgent(...)`), so they inherit the same full-control prompt behaviour.
-- The `_createPersistentSubAgentTool` helper here duplicates logic that also lives in `PiAgent` and in [sub-agent-pattern](sub-agents.md).
+- Persistent sub-agents are built with the inherited `PiAgent._createPersistentSubAgentTool` helper; the standalone duplicate lives in [sub-agent-pattern](sub-agents.md).
 - The `_createSessionWith` override contains commented-out code that would strip the date/cwd lines from the built prompt; it is currently disabled.
 
 ## Related
