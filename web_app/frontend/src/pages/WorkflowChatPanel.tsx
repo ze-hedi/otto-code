@@ -437,10 +437,18 @@ export function WorkflowChatPanel({ agentId, agentName, allAgents, onSelectAgent
     }
   }
 
+  // Aborts the agent whose chat is shown; the stream stays open for the other agents
   async function stop() {
-    abortRef.current?.abort()
-    setWorkflowRunning(false)
-    setActiveAgents(new Set())
+    try {
+      const res = await fetch('http://localhost:4000/workflows/abort-agent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ agentId }),
+      })
+      if (!res.ok) throw new Error((await res.json()).error ?? `Abort failed (${res.status})`)
+    } catch (err) {
+      console.error('[wf-chat] abort error:', err)
+    }
   }
 
   return (
@@ -636,7 +644,12 @@ export function WorkflowChatPanel({ agentId, agentName, allAgents, onSelectAgent
             disabled={workflowRunning}
           />
           {workflowRunning ? (
-            <button className="send-btn stop-btn" onClick={stop} title="Stop workflow">
+            <button
+              className="send-btn stop-btn"
+              onClick={stop}
+              disabled={!activeAgents.has(agentId)}
+              title={activeAgents.has(agentId) ? `Abort ${agentName}` : `${agentName} is not running`}
+            >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="4" width="16" height="16" rx="2" /></svg>
             </button>
           ) : (

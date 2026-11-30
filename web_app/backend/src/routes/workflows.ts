@@ -550,6 +550,35 @@ router.post("/chat-agent", async (req, res) => {
 });
 
 /**
+ * POST /workflows/abort-agent
+ * Body: { agentId: string }
+ * Aborts the current turn of one workflow agent; the other agents keep running.
+ */
+router.post("/abort-agent", async (req, res) => {
+  if (!currentWorkflow) {
+    res.status(400).json({ error: "No compiled workflow" });
+    return;
+  }
+  const { agentId } = req.body as { agentId?: string };
+  if (!agentId) {
+    res.status(400).json({ error: "agentId is required" });
+    return;
+  }
+  const agent = currentWorkflow.getAgentById(agentId);
+  if (!agent) {
+    res.status(404).json({ error: `No workflow agent found with id "${agentId}"` });
+    return;
+  }
+  try {
+    await agent.abort();
+    res.json({ aborted: true });
+  } catch (err: any) {
+    console.error(`[workflow/abort-agent] error:`, err);
+    res.status(500).json({ error: err?.message ?? String(err) });
+  }
+});
+
+/**
  * GET /workflows/agent-messages?agentId=<id>
  * Returns the conversation history for a workflow agent with a loaded session.
  */

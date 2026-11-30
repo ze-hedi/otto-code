@@ -489,6 +489,11 @@
   background: #dc2626;
 }
 
+/* Workflow chat: the agent shown is not running (another one is) */
+.send-btn.stop-btn:disabled {
+  opacity: 0.35;
+}
+
 .input-footer {
   max-width: 85%;
   margin: 6px auto 0;
