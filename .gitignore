@@ -9,3 +9,4 @@ build/
 .otto-sessions/
 database/
 web_app/storage/
+.logs/
