@@ -1,6 +1,5 @@
 .agents-page {
   width: 100%;
-  max-width: 900px;
   padding: 40px 24px;
 }
 
@@ -56,8 +55,8 @@
 
 .agents-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 16px;
+  grid-template-columns: 1fr;
+  gap: 12px;
 }
 
 /* ── Card ───────────────────────────────────────────── */

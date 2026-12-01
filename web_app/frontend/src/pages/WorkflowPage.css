@@ -7,7 +7,7 @@
 
 .wf-page {
   width: 100%;
-  height: 100vh;
+  height: var(--workbench-h);
   display: flex;
   flex-direction: column;
   background: var(--bg);
