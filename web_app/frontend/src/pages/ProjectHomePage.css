@@ -1,100 +1,79 @@
-.project-home-page {
-  max-width: 720px;
-  margin: 0 auto;
-  padding: 60px 24px 48px;
+/* Project overview ("/projects/:projectId"). Page layout, cards and icon tiles come from ui.css;
+   this file lays out the path line and the three section cards. */
+
+/* Mono set here rather than with .mono: CreateAgentForm.css still forces .mono to 15px !important. */
+.ph-path {
   display: flex;
-  flex-direction: column;
   align-items: center;
-}
-
-.project-home-loading {
-  text-align: center;
-  padding: 80px 24px;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 2px;
   color: var(--text-muted);
-  font-size: 17px;
-}
-
-.project-home-header {
-  width: 100%;
-  text-align: center;
-  margin-bottom: 48px;
-}
-
-.project-back-link {
-  display: inline-block;
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  font-size: 15px;
-  font-weight: 500;
-  margin-bottom: 20px;
-  cursor: pointer;
-  padding: 0;
-  font-family: var(--font);
-  transition: color 0.15s;
-}
-
-.project-back-link:hover {
-  color: var(--accent);
-}
-
-.project-home-title h1 {
-  font-size: 2rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  margin-bottom: 6px;
-}
-
-.project-home-path {
   font-family: var(--mono);
-  font-size: 15px;
-  color: var(--text-muted);
+  font-size: var(--fs-sm);
 }
 
-.project-home-description {
-  color: var(--text-muted);
-  font-size: 0.95rem;
-  margin-top: 10px;
+.ph-path svg {
+  width: 14px;
+  height: 14px;
 }
 
-.project-home-cards {
+/* Three across on wide panels, stacked below that, so a card is never left alone on a row. */
+.ph-sections {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 20px;
-  width: 100%;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
 }
 
-.project-home-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: 32px 24px;
-  text-align: center;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  box-shadow: var(--shadow-sm);
-  font-family: var(--font);
+@media (max-width: 1100px) {
+  .ph-sections {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
-.project-home-card:hover {
-  border-color: var(--accent);
-  box-shadow: var(--shadow-md);
-  transform: translateY(-2px);
+.ph-section {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
 }
 
-.project-home-card-icon {
-  color: var(--accent);
-  margin-bottom: 16px;
+.ph-section-icon {
+  transition: color var(--dur) var(--ease);
 }
 
-.project-home-card h2 {
-  font-size: 1.15rem;
+.ph-section:hover .ph-section-icon {
+  color: var(--accent-text);
+}
+
+.ph-section-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ph-section-title {
+  color: var(--text);
+  font-size: var(--fs-base);
   font-weight: 600;
-  margin-bottom: 8px;
 }
 
-.project-home-card p {
+.ph-section-desc {
   color: var(--text-muted);
-  font-size: 0.9rem;
-  line-height: 1.5;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+
+.ph-section-chevron {
+  width: 16px;
+  height: 16px;
+  margin-top: 8px;
+  color: var(--text-light);
+  transition: color var(--dur) var(--ease);
+}
+
+.ph-section:hover .ph-section-chevron {
+  color: var(--text-muted);
 }

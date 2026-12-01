@@ -1,5 +1,16 @@
 import { useState, useEffect } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import {
+  ArrowLeft,
+  Bot,
+  ChevronRight,
+  CircleAlert,
+  FolderGit2,
+  FolderX,
+  Network,
+  Workflow,
+} from 'lucide-react'
+import { Breadcrumbs } from '../components/Breadcrumbs'
 import './ProjectHomePage.css'
 
 interface ProjectDoc {
@@ -13,87 +24,128 @@ export function ProjectHomePage() {
   const { projectId } = useParams<{ projectId: string }>()
   const [project, setProject] = useState<ProjectDoc | null>(null)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
   const navigate = useNavigate()
 
   useEffect(() => {
     fetch(`http://localhost:4000/projects`)
-      .then(r => r.ok ? r.json() : [])
+      .then(r => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`)
+        return r.json()
+      })
       .then((projects: ProjectDoc[]) => {
         const found = projects.find(p => p.project_id === projectId) ?? null
         setProject(found)
+        setLoadError(false)
       })
-      .catch(() => {})
+      .catch(() => setLoadError(true))
       .finally(() => setLoading(false))
   }, [projectId])
 
-  if (loading) return <div className="project-home-loading">Loading...</div>
-  if (!project) return <div className="project-home-loading">Project not found.</div>
+  if (loading) {
+    return (
+      <div className="page">
+        <p className="page-status" role="status">
+          <span className="spinner" aria-hidden="true" />
+          Loading project…
+        </p>
+      </div>
+    )
+  }
+
+  if (loadError) {
+    return (
+      <div className="page">
+        <header className="page-header">
+          <Breadcrumbs items={[{ label: 'Projects', to: '/' }]} />
+        </header>
+        <div className="callout callout-danger" role="alert">
+          <CircleAlert aria-hidden="true" />
+          <span>
+            <strong>Couldn't load the project.</strong> The backend on localhost:4000 may be down.
+          </span>
+        </div>
+      </div>
+    )
+  }
+
+  if (!project) {
+    return (
+      <div className="page">
+        <header className="page-header">
+          <Breadcrumbs items={[{ label: 'Projects', to: '/' }]} />
+        </header>
+        <div className="empty-state">
+          <div className="empty-state-icon">
+            <FolderX aria-hidden="true" />
+          </div>
+          <h1 className="empty-state-title">Project not found</h1>
+          <p className="empty-state-text">It may have been deleted, or the link is out of date.</p>
+          <button type="button" className="btn" onClick={() => navigate('/')}>
+            <ArrowLeft aria-hidden="true" />
+            Back to projects
+          </button>
+        </div>
+      </div>
+    )
+  }
 
   return (
-    <div className="project-home-page">
-      <div className="project-home-header">
-        <button className="project-back-link" onClick={() => navigate('/')}>
-          &larr; Projects
-        </button>
-        <div className="project-home-title">
-          <h1>{project.name}</h1>
-          <span className="project-home-path">{project.path}</span>
+    <div className="page">
+      <header className="page-header">
+        <Breadcrumbs items={[{ label: 'Projects', to: '/' }]} />
+        <div className="page-header-row">
+          <div className="page-heading">
+            <h1 className="page-title">{project.name}</h1>
+            <p className="ph-path">
+              <FolderGit2 aria-hidden="true" />
+              <span className="truncate" title={project.path}>
+                {project.path}
+              </span>
+            </p>
+            {project.description && <p className="page-subtitle">{project.description}</p>}
+          </div>
         </div>
-        {project.description && (
-          <p className="project-home-description">{project.description}</p>
-        )}
-      </div>
+      </header>
 
-      <div className="project-home-cards">
-        <button
-          className="project-home-card"
-          onClick={() => navigate(`/projects/${projectId}/agents`)}
-        >
-          <div className="project-home-card-icon">
-            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="12" cy="8" r="4" />
-              <path d="M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2" />
-            </svg>
-          </div>
-          <h2>Agents</h2>
-          <p>Create and manage individual AI agents with custom tools and instructions.</p>
-        </button>
+      <nav className="ph-sections" aria-label="Project sections">
+        <Link className="card card-interactive ph-section" to={`/projects/${projectId}/agents`}>
+          <span className="icon-tile ph-section-icon">
+            <Bot aria-hidden="true" />
+          </span>
+          <span className="ph-section-text">
+            <span className="ph-section-title">Agents</span>
+            <span className="ph-section-desc">
+              Create and manage individual AI agents with custom tools and instructions.
+            </span>
+          </span>
+          <ChevronRight className="ph-section-chevron" aria-hidden="true" />
+        </Link>
 
-        <button
-          className="project-home-card"
-          onClick={() => navigate(`/projects/${projectId}/workflows`)}
-        >
-          <div className="project-home-card-icon">
-            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="3" y="3" width="6" height="6" rx="1" />
-              <rect x="15" y="3" width="6" height="6" rx="1" />
-              <rect x="9" y="15" width="6" height="6" rx="1" />
-              <path d="M6 9v3a1 1 0 0 0 1 1h3" />
-              <path d="M18 9v3a1 1 0 0 1-1 1h-3" />
-            </svg>
-          </div>
-          <h2>Workflows</h2>
-          <p>Design multi-step pipelines that chain agents together.</p>
-        </button>
+        <Link className="card card-interactive ph-section" to={`/projects/${projectId}/workflows`}>
+          <span className="icon-tile ph-section-icon">
+            <Workflow aria-hidden="true" />
+          </span>
+          <span className="ph-section-text">
+            <span className="ph-section-title">Workflows</span>
+            <span className="ph-section-desc">Design multi-step pipelines that chain agents together.</span>
+          </span>
+          <ChevronRight className="ph-section-chevron" aria-hidden="true" />
+        </Link>
 
-        <button
-          className="project-home-card"
-          onClick={() => navigate(`/projects/${projectId}/knowledge-graph`)}
-        >
-          <div className="project-home-card-icon">
-            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="5" cy="6" r="2.5" />
-              <circle cx="19" cy="6" r="2.5" />
-              <circle cx="12" cy="18" r="2.5" />
-              <path d="M7.5 6h9" />
-              <path d="M6.3 8.2l4.4 7.6" />
-              <path d="M17.7 8.2l-4.4 7.6" />
-            </svg>
-          </div>
-          <h2>Knowledge Graph</h2>
-          <p>Explore the code graph the knowledge graph creator agent built.</p>
-        </button>
-      </div>
+        <Link className="card card-interactive ph-section" to={`/projects/${projectId}/knowledge-graph`}>
+          <span className="icon-tile ph-section-icon">
+            <Network aria-hidden="true" />
+          </span>
+          <span className="ph-section-text">
+            <span className="ph-section-title">Knowledge graph</span>
+            <span className="ph-section-desc">
+              Explore the code graph the knowledge graph creator agent built.
+            </span>
+          </span>
+          <ChevronRight className="ph-section-chevron" aria-hidden="true" />
+        </Link>
+      </nav>
     </div>
   )
 }
