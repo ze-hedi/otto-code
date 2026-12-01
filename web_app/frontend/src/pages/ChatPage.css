@@ -21,12 +21,22 @@
 }
 
 .header-inner {
+  position: relative;
   max-width: 85%;
   margin: 0 auto;
   padding: 0 24px;
   display: flex;
   align-items: center;
   gap: 16px;
+}
+
+/* Back on the left, buttons on the right, title centered on the bar whatever their widths. */
+.header-inner .back-link {
+  margin-right: auto;
+}
+
+.header-inner .details-btn {
+  margin-left: 0;
 }
 
 .back-link {
@@ -42,15 +52,26 @@
 }
 
 .chat-title {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
   display: flex;
   align-items: baseline;
   gap: 10px;
+  max-width: 50%;
 }
 
 .chat-title h2 {
+  overflow: hidden;
   font-size: 18px;
   font-weight: 700;
   color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-title .agent-id {
+  flex-shrink: 0;
 }
 
 .agent-id {
