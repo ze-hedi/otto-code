@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useParams, useSearchParams } from 'react-router-dom'
 import { ChevronRight, CircleAlert, FolderOpen, Radio } from 'lucide-react'
 import { Breadcrumbs } from '../components/Breadcrumbs'
 import type { Crumb } from '../components/Breadcrumbs'
@@ -26,6 +26,8 @@ sessionStorage.removeItem('bendersSkipReset')
 // mounted before the choice); "Load" lists the saved runs and opens the chosen one.
 export function BendersPage() {
   const { projectId = '' } = useParams<{ projectId: string }>()
+  // Set when a JSON of .experiments is opened from Files in the sidebar.
+  const experimentPath = useSearchParams()[0].get('experiment')
   const [projectName, setProjectName] = useState<string | null>(null)
   const [resumed] = useState(resumedName)
   const [mode, setMode] = useState<Mode>(resumed !== null ? 'stream' : 'choose')
@@ -87,6 +89,19 @@ export function BendersPage() {
   const project: Crumb = { label: projectName ?? 'Project', to: `/projects/${projectId}` }
   const crumbs = (current: string): Crumb[] => [{ label: 'Projects', to: '/' }, project, { label: current }]
 
+  if (experimentPath) {
+    // Keyed by path: opening another experiment from the sidebar mounts a fresh view.
+    return (
+      <BendersRun
+        key={experimentPath}
+        projectId={projectId}
+        crumbs={crumbs(`Benders · ${experimentPath}`)}
+        saveName=""
+        fromNewRun={false}
+        experimentPath={experimentPath}
+      />
+    )
+  }
   if (mode === 'stream') {
     return (
       <BendersRun

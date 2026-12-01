@@ -14,13 +14,16 @@
     "chart.js": "^4.6.2",
     "chartjs-plugin-zoom": "^2.2.0",
     "elkjs": "0.12.1",
+    "katex": "^0.16.47",
     "lucide-react": "1.73.0",
     "react": "^19.2.8",
     "react-chartjs-2": "^5.3.1",
     "react-dom": "^19.2.8",
     "react-markdown": "^10.1.0",
     "react-router-dom": "^7.18.4",
-    "remark-gfm": "4.0.1"
+    "rehype-katex": "^7.0.1",
+    "remark-gfm": "4.0.1",
+    "remark-math": "^6.0.0"
   },
   "devDependencies": {
     "@types/node": "^24.13.3",

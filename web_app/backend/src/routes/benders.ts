@@ -1,8 +1,7 @@
 import express, { Router } from "express";
 import fs from "node:fs";
 import path from "node:path";
-import { getDb } from "../db/mongo.js";
-import type { ProjectDocument } from "../types.js";
+import { insideFolder, projectPath } from "./project-files.js";
 
 // Benders run monitor, ported from benders_tui/ts-plotter/server.ts. The solver posts the run
 // (POST /set, /get_data, /micro_iter, ... /end) and the Benders page polls the GET routes.
@@ -316,9 +315,7 @@ let currentSaveName = DEFAULT_SAVE_NAME;
 let saveDir: string | null = null;
 
 async function projectDir(projectId: unknown): Promise<string | null> {
-  if (typeof projectId !== "string" || !projectId) return null;
-  const project = await getDb().collection<ProjectDocument>("projects").findOne({ project_id: projectId });
-  return project?.path ?? null;
+  return typeof projectId === "string" && projectId ? projectPath(projectId) : null;
 }
 
 // Maps a user-supplied name to a file in dir; null if the name is not a plain file name.
@@ -440,6 +437,47 @@ router.post("/load", async (req, res) => {
   res.setHeader("X-Ended", "true");
   console.log(`[benders POST load] ${file} (${data.iteration.length} points)`);
   res.json({ data, subproblemNames, microIters, masterTimes, addedConstraints, addedCuts, subproblemValues });
+});
+
+// Returns a snapshot from the project's .experiments folder (opened from Files in the sidebar)
+// without touching the run, so viewing one during a live run does not overwrite that run
+// (unlike POST /load).
+router.get("/experiment", async (req, res) => {
+  const rel = req.query.path;
+  if (typeof rel !== "string" || !rel.toLowerCase().endsWith(".json")) {
+    res.status(400).json({ error: "path to a .json file required" });
+    return;
+  }
+  const dir = await projectDir(req.query.project);
+  if (!dir) {
+    res.status(404).json({ error: "project not found" });
+    return;
+  }
+  let snap: any;
+  try {
+    const file = insideFolder(path.join(dir, ".experiments"), rel);
+    if (!file) {
+      res.status(400).json({ error: "path outside .experiments" });
+      return;
+    }
+    snap = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch (e) {
+    res.status(404).json({ error: `could not read ${rel}: ${(e as Error).message}` });
+    return;
+  }
+  if (!Array.isArray(snap?.data?.iteration)) {
+    res.status(400).json({ error: "not a Benders save file" });
+    return;
+  }
+  res.json({
+    data: snap.data,
+    subproblemNames: snap.subproblemNames ?? [],
+    microIters: snap.microIters ?? [],
+    masterTimes: snap.masterTimes ?? [],
+    addedConstraints: snap.addedConstraints ?? [],
+    addedCuts: snap.addedCuts ?? [],
+    subproblemValues: snap.subproblemValues ?? [],
+  });
 });
 
 export default router;

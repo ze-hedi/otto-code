@@ -58,18 +58,22 @@ const HEAT_MODES: { id: HeatMode; label: string }[] = [
 // projectId: the otto project whose folder holds the saves.
 // saveName: file chosen on the landing page; Save and Load use it, and the server auto-saves to it.
 // loadName: when set, the view opens on that saved snapshot instead of following a live run.
+// experimentPath: same, for a JSON file of .experiments (opened from Files in the sidebar);
+// read-only, so Save and Load are hidden.
 export default function BendersRun({
   projectId,
   crumbs,
   saveName,
   fromNewRun,
   loadName,
+  experimentPath,
 }: {
   projectId: string;
   crumbs: Crumb[];
   saveName: string;
   fromNewRun: boolean;
   loadName?: string;
+  experimentPath?: string;
 }) {
   const [data, setData] = useState<PlotData>({ iteration: [], lb: [], ub: [], best_ub: [] });
   const [tab, setTab] = useState<Tab>("convergence");
@@ -108,11 +112,13 @@ export default function BendersRun({
 
   const load = async (name: string = saveName) => {
     try {
-      const res = await fetch(`${API}/load`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ project: projectId, name }),
-      });
+      const res = experimentPath
+        ? await fetch(`${API}/experiment?project=${encodeURIComponent(projectId)}&path=${encodeURIComponent(experimentPath)}`)
+        : await fetch(`${API}/load`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ project: projectId, name }),
+          });
       const json = await res.json();
       if (!res.ok) return setStatus(json.error ?? "Load failed");
       stopPolling.current(); // the loaded snapshot is final: stop live streams
@@ -216,8 +222,8 @@ export default function BendersRun({
       window.location.reload();
     });
 
-    if (loadName) {
-      // Opened from the Load page: show the snapshot, no live streams.
+    if (loadName || experimentPath) {
+      // Opened from the Load page or from Files: show the snapshot, no live streams.
       void load(loadName);
       return () => {
         cancelled = true;
@@ -285,12 +291,16 @@ export default function BendersRun({
         </div>
         <div className="workbench-actions">
           {status && <span className="bd-status">{status}</span>}
-          <button className="btn btn-sm" onClick={() => void save()}>
-            Save
-          </button>
-          <button className="btn btn-sm" onClick={() => void load()}>
-            Load
-          </button>
+          {!experimentPath && (
+            <>
+              <button className="btn btn-sm" onClick={() => void save()}>
+                Save
+              </button>
+              <button className="btn btn-sm" onClick={() => void load()}>
+                Load
+              </button>
+            </>
+          )}
         </div>
       </div>
 

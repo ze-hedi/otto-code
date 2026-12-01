@@ -20,6 +20,7 @@ import projectRoutes from "./routes/projects.js";
 import dashboardRoutes from "./routes/dashboards.js";
 import knowledgeGraphRoutes from "./routes/knowledge-graphs.js";
 import bendersRoutes from "./routes/benders.js";
+import projectFilesRoutes from "./routes/project-files.js";
 
 const app = express();
 app.use(cors());
@@ -28,6 +29,7 @@ app.use(express.json({ limit: "25mb" }));
 app.use("/agents", agentRoutes);
 app.use("/workflows", workflowRoutes);
 app.use("/workflow-store", workflowStoreRoutes);
+app.use("/projects/:projectId/files", projectFilesRoutes);
 app.use("/projects", projectRoutes);
 app.use("/dashboards", dashboardRoutes);
 app.use("/knowledge-graphs", knowledgeGraphRoutes);

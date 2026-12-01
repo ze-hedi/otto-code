@@ -194,3 +194,143 @@
 .app-sidebar.collapsed .sidebar-section:has(.sidebar-empty) {
   display: none;
 }
+
+/* ── Files: the project's markdown folders (SidebarFiles.tsx) ─────────────── */
+.sidebar-files-refresh {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-light);
+  cursor: pointer;
+}
+
+.sidebar-files-refresh:hover {
+  background: var(--shell-hover);
+  color: var(--text);
+}
+
+.sidebar-files-refresh svg {
+  width: 12px;
+  height: 12px;
+}
+
+.sidebar-file {
+  gap: 6px;
+  min-height: 28px;
+  font-weight: 400;
+}
+
+.sidebar-file-section-title {
+  font-weight: 500;
+}
+
+.sidebar-file-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--text-light);
+}
+
+.sidebar-file.is-active .sidebar-file-icon {
+  color: var(--accent);
+}
+
+.sidebar-file-size {
+  margin-left: auto;
+  color: var(--text-light);
+  font-size: var(--fs-2xs);
+}
+
+/* The open file: an inset panel between the sidebar and the page, like the page panel. */
+.file-reader {
+  position: sticky;
+  top: var(--shell-gap);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  height: calc(100vh - 2 * var(--shell-gap));
+  margin: var(--shell-gap) var(--shell-gap) var(--shell-gap) 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+}
+
+.file-reader-header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 8px 0 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.file-reader-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-reader-body {
+  flex: 1;
+  min-height: 0;
+  padding: 16px 20px 32px;
+  overflow: auto;
+}
+
+.file-reader-body .prose {
+  max-width: none;
+}
+
+.file-reader-image {
+  display: block;
+  max-width: 100%;
+}
+
+.file-reader-resizer {
+  position: absolute;
+  top: 0;
+  right: -5px;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+}
+
+.file-reader-resizer:hover,
+body.file-reader-resizing .file-reader-resizer {
+  background: linear-gradient(to right, transparent 3px, var(--accent-border) 3px, var(--accent-border) 5px, transparent 5px);
+}
+
+body.file-reader-resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+
+.file-reader-body .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+/* Narrow pane: break table cells only between words, and scroll a table too wide for it. */
+.file-reader-body .prose table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.file-reader-body .prose th,
+.file-reader-body .prose td {
+  overflow-wrap: normal;
+}
