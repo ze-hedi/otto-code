@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import { CircleAlert, FolderGit2, Plus, Trash2 } from 'lucide-react'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import './ProjectsPage.css'
 
 interface ProjectDoc {
@@ -25,88 +27,154 @@ function timeAgo(date: string): string {
 export function ProjectsPage() {
   const [projects, setProjects] = useState<ProjectDoc[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
+  // The project waiting for delete confirmation, and the outcome of the delete.
+  const [toDelete, setToDelete] = useState<ProjectDoc | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
   const navigate = useNavigate()
 
   useEffect(() => {
     fetch('http://localhost:4000/projects')
-      .then(r => r.ok ? r.json() : [])
+      .then(r => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`)
+        return r.json()
+      })
       .then(data => setProjects(data))
-      .catch(() => {})
+      .catch(() => setLoadError(true))
       .finally(() => setLoading(false))
   }, [])
 
-  const handleDelete = async (e: React.MouseEvent, projectId: string) => {
-    e.stopPropagation()
-    const res = await fetch(`http://localhost:4000/projects/${projectId}`, { method: 'DELETE' })
-    if (res.ok) {
-      setProjects(prev => prev.filter(p => p.project_id !== projectId))
+  const handleDelete = async (projectId: string) => {
+    setDeleting(true)
+    setDeleteError('')
+    try {
+      const res = await fetch(`http://localhost:4000/projects/${projectId}`, { method: 'DELETE' })
+      if (res.ok) {
+        setProjects(prev => prev.filter(p => p.project_id !== projectId))
+      } else {
+        setDeleteError(`The server answered HTTP ${res.status}.`)
+      }
+    } catch {
+      setDeleteError('The backend on localhost:4000 may be down.')
+    } finally {
+      setToDelete(null)
+      setDeleting(false)
     }
   }
 
   return (
-    <div className="projects-page">
-      <div className="projects-header">
-        <div className="projects-header-text">
-          <h1>Otto</h1>
-          <p>Select a project to get started</p>
-        </div>
-        <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-          <button className="dashboards-link-btn" onClick={() => navigate('/dashboards')}>
-            Dashboards
-          </button>
-          <button className="create-project-btn" onClick={() => navigate('/projects/new')}>
-            + New Project
-          </button>
-        </div>
-      </div>
-
-      <div className="projects-grid">
-        {loading && <div className="projects-loading">Loading projects...</div>}
-
-        {!loading && projects.length === 0 && (
-          <div className="projects-empty">
-            No projects yet.{' '}
-            <button className="link-btn" onClick={() => navigate('/projects/new')}>
-              Create your first project
-            </button>{' '}
-            to get started.
+    <div className="page">
+      <header className="page-header">
+        <div className="page-header-row">
+          <div className="page-heading">
+            <h1 className="page-title">Projects</h1>
+            <p className="page-subtitle">
+              Each project points otto at one code directory. Open one to work on its agents,
+              workflows and knowledge graph.
+            </p>
           </div>
-        )}
+          <div className="page-actions">
+            <button type="button" className="btn btn-primary" onClick={() => navigate('/projects/new')}>
+              <Plus aria-hidden="true" />
+              New project
+            </button>
+          </div>
+        </div>
+      </header>
 
-        {projects.map(project => (
-          <div
-            key={project.project_id}
-            className="project-card"
-            onClick={() => navigate(`/projects/${project.project_id}`)}
-          >
-            <div className="project-card-header">
-              <div className="project-card-icon">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
-                </svg>
+      {loading && (
+        <p className="page-status" role="status">
+          <span className="spinner" aria-hidden="true" />
+          Loading projects…
+        </p>
+      )}
+
+      {loadError && (
+        <div className="callout callout-danger" role="alert">
+          <CircleAlert aria-hidden="true" />
+          <span>
+            <strong>Couldn't load projects.</strong> The backend on localhost:4000 may be down.
+          </span>
+        </div>
+      )}
+
+      {deleteError && (
+        <div className="callout callout-danger" role="alert">
+          <CircleAlert aria-hidden="true" />
+          <span>
+            <strong>Couldn't delete the project.</strong> {deleteError}
+          </span>
+        </div>
+      )}
+
+      {!loading && !loadError && projects.length === 0 && (
+        <div className="empty-state">
+          <div className="empty-state-icon">
+            <FolderGit2 aria-hidden="true" />
+          </div>
+          <h2 className="empty-state-title">No projects yet</h2>
+          <p className="empty-state-text">
+            Create a project for a code directory, then build agents and workflows that work on it.
+          </p>
+          <button type="button" className="btn" onClick={() => navigate('/projects/new')}>
+            <Plus aria-hidden="true" />
+            New project
+          </button>
+        </div>
+      )}
+
+      {projects.length > 0 && (
+        <section className="card-grid pp-grid" aria-label="Projects">
+          {projects.map(project => (
+            <article key={project.project_id} className="card card-interactive pp-card">
+              <div className="pp-card-head">
+                <FolderGit2 className="pp-card-icon" aria-hidden="true" />
+                <Link
+                  to={`/projects/${project.project_id}`}
+                  className="card-link pp-card-name truncate"
+                  title={project.name}
+                >
+                  {project.name}
+                </Link>
+                <div className="card-actions">
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-icon btn-danger-ghost"
+                    aria-label={`Delete project ${project.name}`}
+                    title="Delete project"
+                    onClick={() => setToDelete(project)}
+                  >
+                    <Trash2 aria-hidden="true" />
+                  </button>
+                </div>
               </div>
-              <span className="project-card-name">{project.name}</span>
-              <button
-                className="project-delete-btn"
-                title="Delete project"
-                onClick={e => handleDelete(e, project.project_id)}
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <polyline points="3 6 5 6 21 6" />
-                  <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-                  <path d="M10 11v6M14 11v6" />
-                  <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
-                </svg>
-              </button>
-            </div>
-            <span className="project-card-path">{project.path}</span>
-            {project.description && (
-              <span className="project-card-description">{project.description}</span>
-            )}
-            <span className="project-card-time">{timeAgo(project.updated_at)}</span>
-          </div>
-        ))}
-      </div>
+              <span className="pp-card-path truncate" title={project.path}>
+                {project.path}
+              </span>
+              {project.description && <p className="pp-card-desc">{project.description}</p>}
+              <span className="pp-card-time" title={new Date(project.updated_at).toLocaleString()}>
+                Updated {timeAgo(project.updated_at)}
+              </span>
+            </article>
+          ))}
+        </section>
+      )}
+
+      {toDelete && (
+        <ConfirmDialog
+          title="Delete project"
+          confirmLabel="Delete project"
+          pending={deleting}
+          onConfirm={() => handleDelete(toDelete.project_id)}
+          onCancel={() => setToDelete(null)}
+        >
+          <p>
+            Delete <strong>{toDelete.name}</strong>? The project is removed from otto. Files in{' '}
+            <span className="pp-dialog-path">{toDelete.path}</span> are not touched.
+          </p>
+        </ConfirmDialog>
+      )}
     </div>
   )
 }

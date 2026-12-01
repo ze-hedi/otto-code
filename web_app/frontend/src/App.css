@@ -1,20 +1,27 @@
+/* App shell: sidebar on the tinted shell, the routed page in a white inset panel.
+   The window scrolls; pages own their spacing through .page or .tool-page (ui.css). */
 .app-shell {
   display: flex;
   width: 100%;
   min-height: 100vh;
+  background: var(--shell);
 }
 
 .app-main {
+  display: flex;
   flex: 1;
   min-width: 0;
-  display: flex;
+  padding: var(--shell-gap) var(--shell-gap) var(--shell-gap) 0;
 }
 
 .app {
-  min-height: 100vh;
   display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding: 48px 24px;
-  width: 100%;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: calc(100vh - 2 * var(--shell-gap));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
 }
