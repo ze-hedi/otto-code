@@ -16,6 +16,7 @@ import { WorkflowPage } from './pages/WorkflowPage'
 import { DashboardsPage } from './pages/DashboardsPage'
 import { DashboardDetailPage } from './pages/DashboardDetailPage'
 import { KnowledgeGraphPage } from './pages/KnowledgeGraphPage'
+import { BendersPage } from './pages/BendersPage'
 import { Sidebar } from './components/Sidebar'
 import './App.css'
 
@@ -44,6 +45,7 @@ function App() {
         <Route path="/projects/:projectId/agents/:agentId/title-agent" element={<TitleAgentForm />} />
         <Route path="/projects/:projectId/chat/:agentId" element={<ChatPage />} />
         <Route path="/projects/:projectId/knowledge-graph" element={<KnowledgeGraphPage />} />
+        <Route path="/projects/:projectId/benders" element={<BendersPage />} />
         <Route path="/projects/:projectId/workflow" element={<WorkflowRedirect />} />
         <Route path="/projects/:projectId/workflows" element={<WorkflowsListPage />} />
         <Route path="/projects/:projectId/workflows/:workflowId" element={<WorkflowPage />} />

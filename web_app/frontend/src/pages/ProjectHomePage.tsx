@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
   Bot,
+  ChartLine,
   ChevronRight,
   CircleAlert,
   FolderGit2,
@@ -19,6 +20,9 @@ interface ProjectDoc {
   path: string
   description?: string
 }
+
+// The Benders monitor (former benders_tui/ts-plotter) belongs to the benders_tui project only.
+const isBendersProject = (path: string) => path.replace(/\/+$/, '').endsWith('/benders_tui')
 
 export function ProjectHomePage() {
   const { projectId } = useParams<{ projectId: string }>()
@@ -145,6 +149,21 @@ export function ProjectHomePage() {
           </span>
           <ChevronRight className="ph-section-chevron" aria-hidden="true" />
         </Link>
+
+        {isBendersProject(project.path) && (
+          <Link className="card card-interactive ph-section" to={`/projects/${projectId}/benders`}>
+            <span className="icon-tile ph-section-icon">
+              <ChartLine aria-hidden="true" />
+            </span>
+            <span className="ph-section-text">
+              <span className="ph-section-title">Benders monitor</span>
+              <span className="ph-section-desc">
+                Follow a Benders decomposition run live: bounds, subproblems, constraints, master.
+              </span>
+            </span>
+            <ChevronRight className="ph-section-chevron" aria-hidden="true" />
+          </Link>
+        )}
       </nav>
     </div>
   )

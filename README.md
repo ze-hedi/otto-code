@@ -759,6 +759,7 @@ MongoDB must be reachable at `mongodb://localhost:27017` (hardcoded in
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY`, `DEEPSEEK_API_KEY`, `OPENROUTER_API_KEY` | The key passed to an agent, chosen by the provider prefix of its model |
 | `PORT` | Backend port (default `4000`) |
 | `KG_URL` | Knowledge-graph service (default `http://localhost:8100`) |
+| `BENDERS_INGEST_PORT` | Port where a Benders solver posts its run for the Benders monitor page (default `3123`, the former `benders_tui/ts-plotter` port) |
 | `MONGO_URI`, `DASHBOARD_DB` | Where the dashboards are read (defaults `mongodb://localhost:27017`, `project_dashboard`) |
 | `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | Outgoing requests of the agents ([1.2](#network-proxy)) |
 
