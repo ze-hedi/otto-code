@@ -1,0 +1,39 @@
+import "dotenv/config";
+import express from "express";
+import { shutdownAgents } from "./agents.js";
+import agentRoutes from "./routes.js";
+
+const PORT = Number(process.env.PORT ?? 8080);
+const RUNTIME_TOKEN = process.env.RUNTIME_TOKEN;
+if (!process.env.PROJECT_ID || !process.env.CONTROL_PLANE_URL || !RUNTIME_TOKEN) {
+  throw new Error("PROJECT_ID, CONTROL_PLANE_URL and RUNTIME_TOKEN are required");
+}
+
+const app = express();
+app.use(express.json({ limit: "10mb" }));
+
+app.get("/healthz", (_req, res) => {
+  res.json({ ok: true, project: process.env.PROJECT_ID });
+});
+
+// Only the control plane may call the routes below
+app.use((req, res, next) => {
+  if (req.headers.authorization !== `Bearer ${RUNTIME_TOKEN}`) {
+    res.status(401).json({ error: "unauthorized" });
+    return;
+  }
+  next();
+});
+
+// Same paths as the backend, so the control plane forwards them unchanged
+app.use("/agents", agentRoutes);
+
+const server = app.listen(PORT, () => {
+  console.log(`[runtime] project ${process.env.PROJECT_ID} on :${PORT}`);
+});
+
+process.on("SIGTERM", async () => {
+  server.close();
+  await shutdownAgents();
+  process.exit(0);
+});
