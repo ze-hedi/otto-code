@@ -80,8 +80,8 @@ export function WorkflowsListPage() {
     setPopupBusy(false)
     try {
       const [sessionsRes, statusRes] = await Promise.all([
-        fetch(`http://localhost:4000/workflows/${wf.workflow_id}/sessions`),
-        fetch('http://localhost:4000/workflows/status'),
+        fetch(`http://localhost:4000/projects/${projectId}/workflows/${wf.workflow_id}/sessions`),
+        fetch(`http://localhost:4000/projects/${projectId}/workflows/status`),
       ])
       if (sessionsRes.ok) setSessions((await sessionsRes.json()).sessions ?? [])
       if (statusRes.ok) {

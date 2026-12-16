@@ -152,7 +152,7 @@ export function WorkflowPage() {
 
       let loadedAgents: AgentItem[] = [];
       try {
-        const res = await fetch('http://localhost:4000/workflows/agents', {
+        const res = await fetch(`http://localhost:4000/projects/${projectId}/workflows/agents`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(playground ? { playground } : {}),
@@ -205,7 +205,7 @@ export function WorkflowPage() {
 
           // Check if the workflow is already compiled (e.g. navigated away and back)
           try {
-            const statusRes = await fetch('http://localhost:4000/workflows/status');
+            const statusRes = await fetch(`http://localhost:4000/projects/${projectId}/workflows/status`);
             const status = statusRes.ok ? await statusRes.json() : { compiled: false, busy: false };
             if (status.compiled) {
               // Already compiled — skip guardrails modal, go straight to chat
@@ -476,7 +476,7 @@ export function WorkflowPage() {
     console.log('workflowInput', workflowInput);
 
     try {
-      const res = await fetch('http://localhost:4000/workflows/compile', {
+      const res = await fetch(`http://localhost:4000/projects/${projectId}/workflows/compile`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(workflowInput),
