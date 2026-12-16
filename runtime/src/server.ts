@@ -6,6 +6,7 @@ import workflowRoutes from "./workflow-routes.js";
 
 const PORT = Number(process.env.PORT ?? 8080);
 const RUNTIME_TOKEN = process.env.RUNTIME_TOKEN;
+const ROLE = process.env.ROLE ?? "main"; // main: chat and workflows; eval: observability
 if (!process.env.PROJECT_ID || !process.env.CONTROL_PLANE_URL || !RUNTIME_TOKEN) {
   throw new Error("PROJECT_ID, CONTROL_PLANE_URL and RUNTIME_TOKEN are required");
 }
@@ -14,7 +15,7 @@ const app = express();
 app.use(express.json({ limit: "10mb" }));
 
 app.get("/healthz", (_req, res) => {
-  res.json({ ok: true, project: process.env.PROJECT_ID });
+  res.json({ ok: true, project: process.env.PROJECT_ID, role: ROLE });
 });
 
 // Only the control plane may call the routes below
@@ -31,7 +32,7 @@ app.use("/agents", agentRoutes);
 app.use("/workflows", workflowRoutes);
 
 const server = app.listen(PORT, () => {
-  console.log(`[runtime] project ${process.env.PROJECT_ID} on :${PORT}`);
+  console.log(`[runtime] ${ROLE} pod of project ${process.env.PROJECT_ID} on :${PORT}`);
 });
 
 process.on("SIGTERM", async () => {

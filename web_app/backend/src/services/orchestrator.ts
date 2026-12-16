@@ -1,6 +1,9 @@
 import { AppsV1Api, CoreV1Api, KubeConfig, type V1Deployment, type V1Service } from "@kubernetes/client-node";
 
 export type RuntimeStatus = "stopped" | "starting" | "running";
+/** main: chat and workflows. eval: observability, started only when used. */
+export type RuntimeRole = "main" | "eval";
+const ROLES: RuntimeRole[] = ["main", "eval"];
 
 export interface OrchestratorOptions {
   namespace?: string;
@@ -16,12 +19,13 @@ export interface OrchestratorOptions {
   secretName?: string;
 }
 
-/** Launches, stops and locates one runtime pod per project. */
+/** Launches, stops and locates a project's runtime pods: one per role, behind one Service
+ *  with a NodePort per role (a named port reaches only the pod declaring that name). */
 export class Orchestrator {
   private apps: AppsV1Api;
   private core: CoreV1Api;
-  private urls = new Map<string, string>(); // projectId → runtime base URL
-  private starting = new Map<string, Promise<string>>(); // projectId → start in progress
+  private urls = new Map<string, string>(); // "projectId:role" → pod base URL
+  private starting = new Map<string, Promise<string>>(); // "projectId:role" → start in progress
   private opts: Required<OrchestratorOptions>;
 
   constructor(opts: OrchestratorOptions) {
@@ -42,58 +46,63 @@ export class Orchestrator {
   // ── Public API ────────────────────────────────────────────────────────────
 
   /** Idempotent: creates what is missing, scales to 1, waits until ready.
-   *  Concurrent calls for one project share the same start. */
-  start(projectId: string, playground: string): Promise<string> {
-    let pending = this.starting.get(projectId);
+   *  Concurrent calls for one project and role share the same start. */
+  start(projectId: string, playground: string, role: RuntimeRole = "main"): Promise<string> {
+    const key = `${projectId}:${role}`;
+    let pending = this.starting.get(key);
     if (!pending) {
-      pending = this.doStart(projectId, playground).finally(() => this.starting.delete(projectId));
-      this.starting.set(projectId, pending);
+      pending = this.doStart(projectId, playground, role).finally(() => this.starting.delete(key));
+      this.starting.set(key, pending);
     }
     return pending;
   }
 
-  private async doStart(projectId: string, playground: string): Promise<string> {
-    const name = resourceName(projectId);
+  private async doStart(projectId: string, playground: string, role: RuntimeRole): Promise<string> {
+    const name = deploymentName(projectId, role);
     const { namespace } = this.opts;
 
-    const deployment = await this.readDeployment(name);
+    let deployment = await this.readDeployment(name);
+    // Made before roles existed: its selector can't change, so replace it
+    if (deployment && !deployment.spec?.selector?.matchLabels?.role) {
+      await this.apps.deleteNamespacedDeployment({ name, namespace });
+      await this.waitGone(name);
+      deployment = null;
+    }
     if (!deployment) {
-      await this.apps.createNamespacedDeployment({ namespace, body: this.deploymentSpec(projectId, playground) })
+      await this.apps.createNamespacedDeployment({ namespace, body: this.deploymentSpec(projectId, playground, role) })
         .catch(alreadyExists);
     } else if (deployment.spec?.replicas !== 1) {
       await this.scale(name, 1);
     }
 
-    if (!(await this.readService(name))) {
-      await this.core.createNamespacedService({ namespace, body: this.serviceSpec(projectId) }).catch(alreadyExists);
-    }
-
+    await this.ensureService(projectId);
     await this.waitReady(name);
-    return this.url(projectId);
+    return this.url(projectId, role);
   }
 
   /** Scales to 0; the Deployment and Service stay for a fast restart. */
-  async stop(projectId: string): Promise<void> {
-    const name = resourceName(projectId);
+  async stop(projectId: string, role: RuntimeRole = "main"): Promise<void> {
+    const name = deploymentName(projectId, role);
     if (await this.readDeployment(name)) await this.scale(name, 0);
-    this.urls.delete(projectId);
+    this.urls.delete(`${projectId}:${role}`);
   }
 
-  async status(projectId: string): Promise<RuntimeStatus> {
-    const d = await this.readDeployment(resourceName(projectId));
+  async status(projectId: string, role: RuntimeRole = "main"): Promise<RuntimeStatus> {
+    const d = await this.readDeployment(deploymentName(projectId, role));
     if (!d || !d.spec?.replicas) return "stopped";
     return d.status?.readyReplicas ? "running" : "starting";
   }
 
-  /** Base URL of the project's runtime, e.g. http://localhost:31234 */
-  async url(projectId: string): Promise<string> {
-    const cached = this.urls.get(projectId);
+  /** Base URL of the project's pod for `role`, e.g. http://localhost:31234 */
+  async url(projectId: string, role: RuntimeRole = "main"): Promise<string> {
+    const key = `${projectId}:${role}`;
+    const cached = this.urls.get(key);
     if (cached) return cached;
-    const svc = await this.readService(resourceName(projectId));
-    const nodePort = svc?.spec?.ports?.[0]?.nodePort;
-    if (!nodePort) throw new Error(`no service for project ${projectId}`);
+    const svc = await this.readService(serviceName(projectId));
+    const nodePort = svc?.spec?.ports?.find((p) => p.name === role)?.nodePort;
+    if (!nodePort) throw new Error(`no ${role} port for project ${projectId}`);
     const url = `http://${this.opts.nodeHost}:${nodePort}`;
-    this.urls.set(projectId, url);
+    this.urls.set(key, url);
     return url;
   }
 
@@ -105,6 +114,29 @@ export class Orchestrator {
 
   private async readService(name: string): Promise<V1Service | null> {
     return this.core.readNamespacedService({ name, namespace: this.opts.namespace }).catch(notFound);
+  }
+
+  /** Creates the project's Service, or replaces one made before it had a port per role. */
+  private async ensureService(projectId: string): Promise<void> {
+    const name = serviceName(projectId);
+    const { namespace } = this.opts;
+    const svc = await this.readService(name);
+    const names = svc?.spec?.ports?.map((p) => p.name) ?? [];
+    if (svc && ROLES.every((r) => names.includes(r))) return;
+    if (svc) {
+      await this.core.deleteNamespacedService({ name, namespace });
+      for (const r of ROLES) this.urls.delete(`${projectId}:${r}`);
+    }
+    await this.core.createNamespacedService({ namespace, body: this.serviceSpec(projectId) }).catch(alreadyExists);
+  }
+
+  private async waitGone(name: string, timeoutMs = 60_000): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (!(await this.readDeployment(name))) return;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    throw new Error(`${name} still exists after ${timeoutMs / 1000}s`);
   }
 
   private async scale(name: string, replicas: number): Promise<void> {
@@ -127,9 +159,9 @@ export class Orchestrator {
 
   // ── Specs ───────────────────────────────────────────────────────────────
 
-  private deploymentSpec(projectId: string, playground: string): V1Deployment {
-    const name = resourceName(projectId);
-    const labels = { app: "otto-runtime", project: projectId };
+  private deploymentSpec(projectId: string, playground: string, role: RuntimeRole): V1Deployment {
+    const name = deploymentName(projectId, role);
+    const labels = { app: "otto-runtime", project: projectId, role };
     return {
       metadata: { name, labels },
       spec: {
@@ -143,9 +175,10 @@ export class Orchestrator {
               name: "runtime",
               image: this.opts.image,
               imagePullPolicy: "IfNotPresent", // image is loaded with `kind load`, never pulled
-              ports: [{ containerPort: 8080 }],
+              ports: [{ containerPort: 8080, name: role }], // the Service's port of the same name lands here
               env: [
                 { name: "PROJECT_ID", value: projectId },
+                { name: "ROLE", value: role },
                 { name: "CONTROL_PLANE_URL", value: this.opts.controlPlaneUrl },
               ],
               envFrom: [{ secretRef: { name: this.opts.secretName } }],
@@ -164,11 +197,11 @@ export class Orchestrator {
 
   private serviceSpec(projectId: string): V1Service {
     return {
-      metadata: { name: resourceName(projectId), labels: { app: "otto-runtime", project: projectId } },
+      metadata: { name: serviceName(projectId), labels: { app: "otto-runtime", project: projectId } },
       spec: {
-        type: "NodePort", // Kubernetes picks the port (30000–32767)
-        selector: { app: "otto-runtime", project: projectId },
-        ports: [{ port: 8080, targetPort: 8080 }],
+        type: "NodePort", // Kubernetes picks a node port per entry (30000–32767)
+        selector: { app: "otto-runtime", project: projectId }, // both pods; each port keeps only its own
+        ports: ROLES.map((role, i) => ({ name: role, port: 8080 + i, targetPort: role })),
       },
     };
   }
@@ -184,8 +217,12 @@ export class Orchestrator {
 }
 
 /** Kubernetes names must be lowercase DNS labels */
-function resourceName(projectId: string): string {
-  return `otto-rt-${projectId.toLowerCase().replace(/[^a-z0-9-]/g, "-")}`.slice(0, 63);
+function serviceName(projectId: string): string {
+  return `otto-rt-${projectId.toLowerCase().replace(/[^a-z0-9-]/g, "-")}`.slice(0, 57);
+}
+
+function deploymentName(projectId: string, role: RuntimeRole): string {
+  return role === "main" ? serviceName(projectId) : `${serviceName(projectId)}-${role}`;
 }
 
 function notFound(err: any): null {

@@ -1,10 +1,11 @@
 import { Router, type Request, type Response } from "express";
 import os from "node:os";
 import { getDb } from "../db/mongo.js";
-import { Orchestrator } from "../services/orchestrator.js";
+import { Orchestrator, type RuntimeRole } from "../services/orchestrator.js";
 import type { ProjectDocument } from "../types.js";
 
-// Start, stop and status of the project's runtime pod, mounted at /projects/:projectId/runtime.
+// Start, stop and status of the project's runtime pods, mounted at /projects/:projectId/runtime.
+// ?role=eval targets the observability pod; the default is the main pod.
 const router = Router({ mergeParams: true });
 
 // DECISION: env-driven, defaults fit a local kind cluster whose node mounts $HOME at /playgrounds
@@ -22,6 +23,10 @@ async function findProject(req: Request<{ projectId: string }>, res: Response): 
   return project;
 }
 
+function roleOf(req: Request): RuntimeRole {
+  return req.query.role === "eval" ? "eval" : "main";
+}
+
 function fail(res: Response, err: unknown) {
   console.error("[runtime]", err);
   res.status(502).json({ error: err instanceof Error ? err.message : String(err) });
@@ -31,7 +36,7 @@ router.get("/", async (req: Request<{ projectId: string }>, res) => {
   const project = await findProject(req, res);
   if (!project) return;
   try {
-    res.json({ status: await orchestrator.status(project.project_id) });
+    res.json({ status: await orchestrator.status(project.project_id, roleOf(req)) });
   } catch (err) {
     fail(res, err);
   }
@@ -42,7 +47,7 @@ router.post("/start", async (req: Request<{ projectId: string }>, res) => {
   const project = await findProject(req, res);
   if (!project) return;
   try {
-    const url = await orchestrator.start(project.project_id, project.path);
+    const url = await orchestrator.start(project.project_id, project.path, roleOf(req));
     res.json({ status: "running", url });
   } catch (err) {
     fail(res, err);
@@ -53,7 +58,7 @@ router.post("/stop", async (req: Request<{ projectId: string }>, res) => {
   const project = await findProject(req, res);
   if (!project) return;
   try {
-    await orchestrator.stop(project.project_id);
+    await orchestrator.stop(project.project_id, roleOf(req));
     res.json({ status: "stopped" });
   } catch (err) {
     fail(res, err);

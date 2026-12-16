@@ -3,6 +3,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { getDb } from "../db/mongo.js";
 import { orchestrator } from "../routes/runtime.js";
+import type { RuntimeRole } from "./orchestrator.js";
 import type { ProjectDocument } from "../types.js";
 
 // Proxy to the project's runtime pod, shared by the agents and workflows routers.
@@ -11,16 +12,18 @@ export function podHeaders(): Record<string, string> {
   return { Authorization: `Bearer ${process.env.RUNTIME_TOKEN}` };
 }
 
-/** Request to the project's pod (started if needed) at `podPath`; null for an unknown project. */
-export async function podResponse(projectId: string | undefined, podPath: string, init: RequestInit = {}): Promise<globalThis.Response | null> {
+/** Request to the project's `role` pod (started if needed) at `podPath`; null for an unknown project. */
+export async function podResponse(
+  projectId: string | undefined, podPath: string, init: RequestInit = {}, role: RuntimeRole = "main",
+): Promise<globalThis.Response | null> {
   const project = projectId && (await getDb().collection<ProjectDocument>("projects").findOne({ project_id: projectId }));
   if (!project) return null;
-  const base = await orchestrator.start(project.project_id, project.path);
+  const base = await orchestrator.start(project.project_id, project.path, role);
   return fetch(`${base}${podPath}`, { ...init, headers: { ...podHeaders(), ...init.headers } });
 }
 
 /** Handler sending the request to `<prefix><same path>` on the pod and streaming the answer back (SSE included). */
-export function forwardTo(prefix: string) {
+export function forwardTo(prefix: string, role: RuntimeRole = "main") {
   return async (req: Request, res: Response): Promise<void> => {
     const abort = new AbortController();
     res.on("close", () => abort.abort()); // the browser left: stop the pod request
@@ -30,7 +33,7 @@ export function forwardTo(prefix: string) {
         method: req.method,
         ...(hasBody && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(req.body ?? {}) }),
         signal: abort.signal,
-      });
+      }, role);
       if (!pod) {
         res.status(404).json({ error: "project not found" });
         return;
