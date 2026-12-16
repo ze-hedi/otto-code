@@ -1,15 +1,4 @@
-import dotenv from "dotenv";
-import path from "path";
-import { fileURLToPath } from "url";
-
-// Resolve .env relative to the repo root (two levels up from web_app/backend/)
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const envPath = path.resolve(__dirname, "..", "..", "..", ".env");
-console.log("[env] loading from:", envPath);
-dotenv.config({ path: envPath });
-
-console.log("[env] DEEPSEEK_API_KEY:", process.env.DEEPSEEK_API_KEY ? "SET" : "NOT SET");
-
+import "./env.js";
 import express from "express";
 import cors from "cors";
 import { connectDb } from "./db/mongo.js";
@@ -21,6 +10,7 @@ import dashboardRoutes from "./routes/dashboards.js";
 import knowledgeGraphRoutes from "./routes/knowledge-graphs.js";
 import bendersRoutes from "./routes/benders.js";
 import projectFilesRoutes from "./routes/project-files.js";
+import runtimeRoutes from "./routes/runtime.js";
 
 const app = express();
 app.use(cors());
@@ -30,6 +20,7 @@ app.use("/agents", agentRoutes);
 app.use("/workflows", workflowRoutes);
 app.use("/workflow-store", workflowStoreRoutes);
 app.use("/projects/:projectId/files", projectFilesRoutes);
+app.use("/projects/:projectId/runtime", runtimeRoutes);
 app.use("/projects", projectRoutes);
 app.use("/dashboards", dashboardRoutes);
 app.use("/knowledge-graphs", knowledgeGraphRoutes);
