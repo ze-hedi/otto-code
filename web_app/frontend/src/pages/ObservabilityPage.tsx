@@ -11,6 +11,7 @@ interface SessionInfo {
   sessionId: string | null
   createdAt: string | null
   sizeBytes: number
+  versionNumber: number | null
 }
 
 // Loose shapes of pi session JSONL entries — the file is the source of truth, so stay permissive.
@@ -442,6 +443,7 @@ export function ObservabilityPage() {
           >
             <span className="obs-session-key">{s.title ?? s.sessionKey}</span>
             <span className="obs-session-date">
+              {s.versionNumber != null && `v${s.versionNumber} · `}
               {s.createdAt ? new Date(s.createdAt).toLocaleString() : ''} · {(s.sizeBytes / 1024).toFixed(1)} KB
             </span>
           </button>

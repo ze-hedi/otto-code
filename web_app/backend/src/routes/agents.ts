@@ -290,6 +290,7 @@ router.get("/:id/sessions", async (req, res) => {
   // Written by the runtime pod: session filename → agent version that started it
   let versions: Record<string, string> = {};
   try { versions = JSON.parse(fs.readFileSync(path.join(sessionDir, "meta.json"), "utf-8")); } catch {}
+  const numbers = new Map((await listVersions(doc.agent_id)).map((v) => [v.version_id, v.number]));
 
   const sessions = await Promise.all(
     files.map(async (filename) => {
@@ -324,6 +325,7 @@ router.get("/:id/sessions", async (req, res) => {
         createdAt,
         sizeBytes: stat.size,
         versionId: versions[filename] ?? null,
+        versionNumber: numbers.get(versions[filename]) ?? null,
       };
     }),
   );
