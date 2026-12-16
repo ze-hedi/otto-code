@@ -69,7 +69,7 @@ export function TaxonomyResultsPage() {
     let cancelled = false
     const load = async () => {
       try {
-        const res = await fetch(`${API}/agents/${agentId}/taxonomy`)
+        const res = await fetch(`${API}/projects/${projectId}/agents/${agentId}/taxonomy`)
         if (!res.ok) throw new Error((await res.json()).error ?? res.statusText)
         const data = await res.json() as TaxonomyResult
         if (cancelled) return

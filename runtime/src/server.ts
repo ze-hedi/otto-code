@@ -1,7 +1,10 @@
 import "dotenv/config";
 import express from "express";
+import fs from "fs";
+import path from "path";
 import { shutdownAgents } from "./agents.js";
 import agentRoutes from "./routes.js";
+import evalRoutes from "./eval-routes.js";
 import workflowRoutes from "./workflow-routes.js";
 
 const PORT = Number(process.env.PORT ?? 8080);
@@ -28,8 +31,16 @@ app.use((req, res, next) => {
 });
 
 // Same paths as the backend, so the control plane forwards them unchanged
-app.use("/agents", agentRoutes);
-app.use("/workflows", workflowRoutes);
+if (ROLE === "eval") {
+  // The observability agents write their own sessions to the cwd: keep them in the project, apart from the chats
+  const evalDir = path.join(process.env.WORKSPACE ?? "/workspace", ".otto-eval");
+  fs.mkdirSync(evalDir, { recursive: true });
+  process.chdir(evalDir);
+  app.use("/agents", evalRoutes);
+} else {
+  app.use("/agents", agentRoutes);
+  app.use("/workflows", workflowRoutes);
+}
 
 const server = app.listen(PORT, () => {
   console.log(`[runtime] ${ROLE} pod of project ${process.env.PROJECT_ID} on :${PORT}`);

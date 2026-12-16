@@ -13,6 +13,8 @@ COPY runtime/package.json runtime/package-lock.json* ./
 RUN npm install --omit=dev && npm cache clean --force
 
 COPY agents/ ./agents/
+# Observability agents (title, summarizer, taxonomy, judge), used by the eval pod
+COPY observability_tool/ ./observability_tool/
 COPY runtime/src/ ./runtime/src/
 
 # pi's custom models (copy of ~/.pi/agent/models.json); apiKey names an env var from the secret.

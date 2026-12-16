@@ -37,3 +37,22 @@ export function fetchWorkflowDoc(workflowId: string): Promise<any | null> {
 export async function patchWorkflow(workflowId: string, patch: Record<string, unknown>): Promise<void> {
   await call(`/workflows/${workflowId}`, { method: "PATCH", body: JSON.stringify(patch) });
 }
+
+// ── Observability (eval pod) ─────────────────────────────────────────────
+
+export function fetchSignal(agentId: string, signalId: string): Promise<any | null> {
+  return call(`/agents/${agentId}/signals/${signalId}`);
+}
+
+export async function putSignalResult(agentId: string, signalId: string, noteId: string, judgment: object): Promise<void> {
+  await call(`/agents/${agentId}/signals/${signalId}/results/${encodeURIComponent(noteId)}`, { method: "PUT", body: JSON.stringify(judgment) });
+}
+
+export async function putSessionTitle(agentId: string, sessionKey: string, title: string): Promise<void> {
+  await call(`/agents/${agentId}/sessions/${encodeURIComponent(sessionKey)}/title`, { method: "PUT", body: JSON.stringify({ title }) });
+}
+
+/** Model/prompt overrides saved from the UI, null when none. */
+export function fetchObservabilityAgent(key: string): Promise<{ model?: string; systemPrompt?: string; thinkingLevel?: string } | null> {
+  return call(`/observability-agents/${key}`);
+}

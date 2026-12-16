@@ -7,13 +7,13 @@ import { createAgent, updateAgent, deleteAgent, getAgentDoc, getAllAgentDocs, re
 import { listVersions } from "../services/versions.js";
 import { createMcpBridge } from "../../../../agents/mcp-bridge.js";
 import { SUMMARIZER_DEFAULT_MODEL, SUMMARIZER_SYSTEM_PROMPT } from "../../../../observability_tool/summarizer_agent.js";
-import { ASSIGNER_DEFAULT_MODEL, ASSIGNER_SYSTEM_PROMPT, TAXONOMY_DEFAULT_MODEL, TAXONOMY_SYSTEM_PROMPT, runTaxonomyAgent } from "../../../../observability_tool/taxonomy_agent.js";
+import { ASSIGNER_DEFAULT_MODEL, ASSIGNER_SYSTEM_PROMPT, TAXONOMY_DEFAULT_MODEL, TAXONOMY_SYSTEM_PROMPT } from "../../../../observability_tool/taxonomy_agent.js";
 import { createAssignerTools, createTaxonomyTools, loadTaxonomy } from "../../../../observability_tool/taxonomy-tools.js";
 import { loadErrors, notesPathFor } from "../../../../observability_tool/load-errors.js";
-import { summariesPathFor, summarizeErrors, type SummarizedError } from "../../../../observability_tool/summarize-errors.js";
-import { firstExchange, runTitleAgent, TITLE_DEFAULT_MODEL, TITLE_SYSTEM_PROMPT, type TitleAgentConfig } from "../../../../observability_tool/title_agent.js";
-import { DEFAULT_MAX_SCORE, JUDGE_DEFAULT_MODEL, runJudge } from "../../../../observability_tool/judge_agent.js";
-import { clearSignalResults, deleteSessionTitle, deleteSignal, getObservabilityAgent, getSessionTitles, getSignal, getSignalResults, getSignals, saveObservabilityAgent, saveSignal, setSessionTitle, setSignalResult, type SignalDoc } from "../db/mongo.js";
+import { summariesPathFor } from "../../../../observability_tool/summarize-errors.js";
+import { TITLE_DEFAULT_MODEL, TITLE_SYSTEM_PROMPT, type TitleAgentConfig } from "../../../../observability_tool/title_agent.js";
+import { DEFAULT_MAX_SCORE, JUDGE_DEFAULT_MODEL } from "../../../../observability_tool/judge_agent.js";
+import { clearSignalResults, deleteSessionTitle, deleteSignal, getObservabilityAgent, getSessionTitles, getSignal, getSignalResults, getSignals, saveObservabilityAgent, saveSignal, type SignalDoc } from "../db/mongo.js";
 import { getDb } from "../db/mongo.js";
 import { orchestrator } from "./runtime.js";
 import { forwardTo, podHeaders, podResponse } from "../services/pod-proxy.js";
@@ -383,36 +383,10 @@ router.get("/:id/sessions/:sessionKey/entries", async (req, res) => {
 
 // ── Session title: a raw agent names the session from its first exchange ──
 
-router.post("/:id/sessions/:sessionKey/title", async (req, res) => {
-  const doc = await getAgentDoc(req.params.id);
-  if (!doc?.config.playground) {
-    res.status(404).json({ error: "Agent or playground not found" });
-    return;
-  }
-  const filename = `${doc.agent_id}-${req.params.sessionKey}.jsonl`;
-  if (path.basename(filename) !== filename) {
-    res.status(400).json({ error: "Invalid session key" });
-    return;
-  }
-  const filePath = path.join(doc.config.playground, ".otto-sessions", filename);
-  if (!fs.existsSync(filePath)) {
-    res.status(404).json({ error: "Session file not found" });
-    return;
-  }
-  const exchange = firstExchange(filePath);
-  if (!exchange.some((m) => m.role === "user")) {
-    res.status(400).json({ error: "Session has no user message yet" });
-    return;
-  }
-  try {
-    const title = await runTitleAgent(exchange, await titleAgentConfig());
-    if (!title) throw new Error("Title agent returned no text");
-    await setSessionTitle(doc.agent_id, req.params.sessionKey, title);
-    res.json({ title });
-  } catch (err: any) {
-    res.status(500).json({ error: err?.message ?? "Failed to create title" });
-  }
-});
+// The LLM jobs (title, taxonomy run, signal run) run in the project's eval pod
+const forwardEval = forwardTo("/agents", "eval");
+
+router.post("/:id/sessions/:sessionKey/title", forwardEval);
 
 // ── Session notes (error analysis + known-good responses for eval sets) ──
 // Stored next to the session: .otto-sessions/.notes/<agent_id>-<sessionKey>-notes.jsonl
@@ -534,8 +508,7 @@ router.get("/:id/taxonomy/config", async (req, res) => {
   });
 });
 
-// Runs take minutes, so they go in the background and the page polls GET /:id/taxonomy.
-const taxonomyRuns = new Map<string, { status: "running" | "error"; error?: string }>();
+// Runs take minutes: the eval pod runs them in the background and the page polls GET /:id/taxonomy.
 
 function taxonomyPathFor(playground: string, agentId: string): string {
   return path.join(playground, ".otto-sessions", ".notes", `${agentId}-taxonomy.json`);
@@ -551,49 +524,18 @@ function sessionsWithNotes(playground: string, agentId: string): string[] {
     .filter((p) => fs.existsSync(notesPathFor(p)));
 }
 
-/** Every error note of the agent, summarized (summaries are cached next to the notes). */
-async function loadSummarizedErrors(playground: string, agentId: string, summarizerModel?: string): Promise<SummarizedError[]> {
-  const errors: SummarizedError[] = [];
-  for (const session of sessionsWithNotes(playground, agentId)) {
-    const records = loadErrors(session);
-    if (records.length) errors.push(...(await summarizeErrors(records, summariesPathFor(notesPathFor(session)), summarizerModel)));
-  }
-  return errors;
+router.post("/:id/taxonomy/run", forwardEval);
+
+/** A run's status from the eval pod; idle when the pod isn't running (pages never start it). */
+async function evalRunStatus<T>(projectId: string | undefined, podPath: string, idle: T): Promise<T> {
+  const project = projectId && (await getDb().collection<ProjectDocument>("projects").findOne({ project_id: projectId }));
+  if (!project || (await orchestrator.status(project.project_id, "eval")) !== "running") return idle;
+  const pod = await podResponse(projectId, podPath, {}, "eval").catch(() => null);
+  return pod?.ok ? ((await pod.json()) as T) : idle;
 }
 
-router.post("/:id/taxonomy/run", async (req, res) => {
-  const doc = await getAgentDoc(req.params.id);
-  if (!doc?.config.playground) {
-    res.status(404).json({ error: "Agent not found" });
-    return;
-  }
-  const agentId = doc.agent_id;
-  if (taxonomyRuns.get(agentId)?.status === "running") {
-    res.status(409).json({ error: "A taxonomy run is already in progress" });
-    return;
-  }
-  const playground = doc.config.playground;
-  const models = (req.body?.models ?? {}) as Record<string, string | undefined>;
-
-  taxonomyRuns.set(agentId, { status: "running" });
-  res.status(202).json({ status: "running" });
-
-  try {
-    const errors = await loadSummarizedErrors(playground, agentId, models.summarizer);
-    if (errors.length === 0) throw new Error("No error notes to classify");
-    await runTaxonomyAgent(errors, taxonomyPathFor(playground, agentId), {
-      model: models.taxonomy,
-      assignerModel: models.assigner,
-    });
-    taxonomyRuns.delete(agentId);
-  } catch (e: any) {
-    console.error(`Taxonomy run failed for ${agentId}:`, e);
-    taxonomyRuns.set(agentId, { status: "error", error: e?.message ?? String(e) });
-  }
-});
-
 /** The taxonomy with each category's errors as examples. */
-router.get("/:id/taxonomy", async (req, res) => {
+router.get("/:id/taxonomy", async (req: Request<{ projectId?: string; id: string }>, res) => {
   const doc = await getAgentDoc(req.params.id);
   if (!doc?.config.playground) {
     res.status(404).json({ error: "Agent not found" });
@@ -601,7 +543,9 @@ router.get("/:id/taxonomy", async (req, res) => {
   }
   const agentId = doc.agent_id;
   const playground = doc.config.playground;
-  const run = taxonomyRuns.get(agentId);
+  const run = await evalRunStatus<{ status: string; error?: string }>(
+    req.params.projectId, `/agents/${agentId}/taxonomy/run`, { status: "idle" },
+  );
   const taxonomy = loadTaxonomy(taxonomyPathFor(playground, agentId));
 
   const signals = await getSignals(agentId);
@@ -633,8 +577,8 @@ router.get("/:id/taxonomy", async (req, res) => {
   }
 
   res.json({
-    status: run?.status ?? "idle",
-    error: run?.error ?? null,
+    status: run.status,
+    error: run.error ?? null,
     categories: taxonomy.categories
       .map((c) => ({ ...c, examples: examples.get(c.id) ?? [] }))
       .sort((a, b) => b.examples.length - a.examples.length),
@@ -644,8 +588,11 @@ router.get("/:id/taxonomy", async (req, res) => {
 
 // ── Signals (LLM-as-judge over error notes) ───────────────────────────────
 
-const SIGNAL_CONCURRENCY = 4;
-const signalRuns = new Map<string, { status: "running" | "error"; done: number; total: number; error?: string }>();
+type SignalRun = { status: "running" | "error"; done: number; total: number; error?: string };
+
+function signalRuns(projectId: string | undefined, agentId: string): Promise<Record<string, SignalRun>> {
+  return evalRunStatus(projectId, `/agents/${agentId}/signals/runs`, {});
+}
 
 /** Validates a signal body; returns the fields to save, or an error message. */
 function parseSignal(body: any): Omit<SignalDoc, "signal_id" | "agent_id" | "updated_at"> | string {
@@ -662,7 +609,7 @@ function parseSignal(body: any): Omit<SignalDoc, "signal_id" | "agent_id" | "upd
   return { name, prompt, model, outputType, maxScore };
 }
 
-router.get("/:id/signals", async (req, res) => {
+router.get("/:id/signals", async (req: Request<{ projectId?: string; id: string }>, res) => {
   const doc = await getAgentDoc(req.params.id);
   if (!doc?.config.playground) {
     res.status(404).json({ error: "Agent not found" });
@@ -673,9 +620,10 @@ router.get("/:id/signals", async (req, res) => {
     loadErrors(session).map((r) => ({ noteId: r.noteId, sessionKey: r.sessionKey.slice(agentId.length + 1), remark: r.remark }))
   );
   const signals = await getSignals(agentId);
+  const runs = await signalRuns(req.params.projectId, agentId);
   res.json({
     defaultModel: JUDGE_DEFAULT_MODEL,
-    signals: signals.map((sig) => ({ ...sig, run: signalRuns.get(sig.signal_id) ?? null })),
+    signals: signals.map((sig) => ({ ...sig, run: runs[sig.signal_id] ?? null })),
     errors,
     results: await getSignalResults(agentId),
   });
@@ -716,59 +664,21 @@ router.put("/:id/signals/:signalId", async (req, res) => {
   res.json({ ok: true });
 });
 
-router.delete("/:id/signals/:signalId", async (req, res) => {
-  if (signalRuns.get(req.params.signalId)?.status === "running") {
+router.delete("/:id/signals/:signalId", async (req: Request<{ projectId?: string; id: string; signalId: string }>, res) => {
+  const runs = await signalRuns(req.params.projectId, req.params.id);
+  if (runs[req.params.signalId]?.status === "running") {
     res.status(409).json({ error: "The signal is running" });
     return;
   }
   await deleteSignal(req.params.id, req.params.signalId);
-  signalRuns.delete(req.params.signalId);
+  if (runs[req.params.signalId]) {
+    await podResponse(req.params.projectId, `/agents/${req.params.id}/signals/${req.params.signalId}/run`, { method: "DELETE" }, "eval");
+  }
   res.json({ ok: true });
 });
 
 /** Judges every error note with the signal, in the background; GET /:id/signals shows progress. */
-router.post("/:id/signals/:signalId/run", async (req, res) => {
-  const doc = await getAgentDoc(req.params.id);
-  const signal = await getSignal(req.params.id, req.params.signalId);
-  if (!doc?.config.playground || !signal) {
-    res.status(404).json({ error: "Signal not found" });
-    return;
-  }
-  if (signalRuns.get(signal.signal_id)?.status === "running") {
-    res.status(409).json({ error: "The signal is already running" });
-    return;
-  }
-  const run: { status: "running" | "error"; done: number; total: number; error?: string } = { status: "running", done: 0, total: 0 };
-  signalRuns.set(signal.signal_id, run);
-  res.status(202).json({ status: "running" });
-
-  try {
-    // Summaries are usually cached by the taxonomy run; missing ones use the judge's model.
-    const errors = await loadSummarizedErrors(doc.config.playground, doc.agent_id, signal.model);
-    run.total = errors.length;
-    const failures: string[] = [];
-    let next = 0;
-    const worker = async () => {
-      while (next < errors.length) {
-        const error = errors[next++];
-        try {
-          const judgment = await runJudge(signal, error);
-          await setSignalResult({ signal_id: signal.signal_id, agent_id: doc.agent_id, note_id: error.noteId, ...judgment });
-        } catch (e: any) {
-          failures.push(e?.message ?? String(e));
-        }
-        run.done++;
-      }
-    };
-    await Promise.all(Array.from({ length: SIGNAL_CONCURRENCY }, worker));
-    if (failures.length) throw new Error(`${failures.length} of ${errors.length} judgments failed: ${failures[0]}`);
-    signalRuns.delete(signal.signal_id);
-  } catch (e: any) {
-    console.error(`Signal run failed for ${signal.name}:`, e);
-    run.status = "error";
-    run.error = e?.message ?? String(e);
-  }
-});
+router.post("/:id/signals/:signalId/run", forwardEval);
 
 // Volatile sub-agents write `${name}-${toolCallId}-<key>.jsonl`; find it by tool call id.
 router.get("/:id/subagent-sessions/:toolCallId/entries", async (req, res) => {

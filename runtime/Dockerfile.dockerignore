@@ -1,5 +1,6 @@
 *
 !agents/
+!observability_tool/
 !runtime/package.json
 !runtime/package-lock.json
 !runtime/src/

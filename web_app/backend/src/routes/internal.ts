@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { getAgentDoc, getAllAgentDocs } from "../services/agent-manager.js";
-import { getDb, getWorkflow, updateWorkflow } from "../db/mongo.js";
+import {
+  getDb, getObservabilityAgent, getSignal, getWorkflow, setSessionTitle, setSignalResult, updateWorkflow,
+} from "../db/mongo.js";
 import type { ProjectDocument } from "../types.js";
 
 // Called by the runtime pods (Bearer RUNTIME_TOKEN), which have no access to Mongo
@@ -47,6 +49,43 @@ router.get("/workflows/:id", async (req, res) => {
 router.patch("/workflows/:id", async (req, res) => {
   await updateWorkflow(req.params.id, req.body);
   res.json({ ok: true });
+});
+
+// ── Observability: the eval pod runs the LLM jobs, Mongo stays here ──────
+
+router.get("/agents/:id/signals/:signalId", async (req, res) => {
+  const signal = await getSignal(req.params.id, req.params.signalId);
+  if (!signal) {
+    res.status(404).json({ error: "Signal not found" });
+    return;
+  }
+  res.json(signal);
+});
+
+// One judgment of a signal run
+router.put("/agents/:id/signals/:signalId/results/:noteId", async (req, res) => {
+  const { id: agent_id, signalId: signal_id, noteId: note_id } = req.params;
+  await setSignalResult({ ...req.body, signal_id, agent_id, note_id });
+  res.json({ ok: true });
+});
+
+router.put("/agents/:id/sessions/:sessionKey/title", async (req, res) => {
+  if (typeof req.body?.title !== "string") {
+    res.status(400).json({ error: "title is required" });
+    return;
+  }
+  await setSessionTitle(req.params.id, req.params.sessionKey, req.body.title);
+  res.json({ ok: true });
+});
+
+// Model and prompt overrides saved from the UI (e.g. "titler"); the pod applies the defaults
+router.get("/observability-agents/:key", async (req, res) => {
+  const doc = await getObservabilityAgent(req.params.key);
+  if (!doc) {
+    res.status(404).json({ error: "No overrides saved" });
+    return;
+  }
+  res.json(doc);
 });
 
 export default router;

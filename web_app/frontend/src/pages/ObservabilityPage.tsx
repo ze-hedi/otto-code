@@ -365,7 +365,7 @@ export function ObservabilityPage() {
   const [titling, setTitling] = useState(false)
 
   useEffect(() => {
-    fetch(`${API}/agents/${agentId}/sessions`)
+    fetch(`${API}/projects/${projectId}/agents/${agentId}/sessions`)
       .then(r => r.ok ? r.json() : [])
       .then((list: SessionInfo[]) => setSessions(
         list.sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
@@ -380,10 +380,10 @@ export function ObservabilityPage() {
     setError(null)
     setLoading(true)
     try {
-      const res = await fetch(`${API}/agents/${agentId}/sessions/${encodeURIComponent(sessionKey)}/entries`)
+      const res = await fetch(`${API}/projects/${projectId}/agents/${agentId}/sessions/${encodeURIComponent(sessionKey)}/entries`)
       if (res.ok) setEntries(await res.json())
       else setError((await res.json()).error ?? 'Failed to load session')
-      const notesRes = await fetch(`${API}/agents/${agentId}/sessions/${encodeURIComponent(sessionKey)}/notes`)
+      const notesRes = await fetch(`${API}/projects/${projectId}/agents/${agentId}/sessions/${encodeURIComponent(sessionKey)}/notes`)
       if (notesRes.ok) setNotes(await notesRes.json())
     } catch {
       setError('Failed to load session')
@@ -395,7 +395,7 @@ export function ObservabilityPage() {
     if (!selected) return
     setTitling(true)
     try {
-      const res = await fetch(`${API}/agents/${agentId}/sessions/${encodeURIComponent(selected)}/title`, { method: 'POST' })
+      const res = await fetch(`${API}/projects/${projectId}/agents/${agentId}/sessions/${encodeURIComponent(selected)}/title`, { method: 'POST' })
       const body = await res.json()
       if (res.ok) setSessions(prev => prev.map(s => s.sessionKey === selected ? { ...s, title: body.title } : s))
       else setError(body.error ?? 'Failed to create title')
@@ -405,7 +405,7 @@ export function ObservabilityPage() {
     setTitling(false)
   }
 
-  const notesBase = `${API}/agents/${agentId}/sessions/${encodeURIComponent(selected ?? '')}/notes`
+  const notesBase = `${API}/projects/${projectId}/agents/${agentId}/sessions/${encodeURIComponent(selected ?? '')}/notes`
   const notesCtx = {
     notes,
     addNote: async (entryId: string, kind: NoteKind, text: string) => {

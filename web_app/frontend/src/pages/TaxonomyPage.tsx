@@ -98,7 +98,7 @@ export function TaxonomyPage() {
 
   useEffect(() => {
     if (!agentId) return
-    fetch(`${API}/agents/${agentId}/taxonomy/config`)
+    fetch(`${API}/projects/${projectId}/agents/${agentId}/taxonomy/config`)
       .then(async res => {
         if (!res.ok) throw new Error((await res.json()).error ?? res.statusText)
         return res.json() as Promise<TaxonomyConfig>
@@ -119,7 +119,7 @@ export function TaxonomyPage() {
     setStarting(true)
     setError(null)
     try {
-      const res = await fetch(`${API}/agents/${agentId}/taxonomy/run`, {
+      const res = await fetch(`${API}/projects/${projectId}/agents/${agentId}/taxonomy/run`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ models }),

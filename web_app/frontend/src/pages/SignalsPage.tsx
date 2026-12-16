@@ -128,7 +128,7 @@ export function SignalsPage() {
   // null: no form open; 'new': creating; otherwise the id of the signal being edited.
   const [editing, setEditing] = useState<string | null>(null)
 
-  const base = `${API}/agents/${agentId}/signals`
+  const base = `${API}/projects/${projectId}/agents/${agentId}/signals`
 
   const load = useCallback(async () => {
     try {
