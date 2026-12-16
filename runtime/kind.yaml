@@ -1,0 +1,11 @@
+# Local cluster for the per-project runtime pods: kind create cluster --config runtime/kind.yaml
+# The home dir appears at /playgrounds in the node (= HOST_PLAYGROUND_ROOT → nodePlaygroundRoot),
+# so every project path can be mounted into its pod.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+    image: kindest/node:v1.37.0
+    extraMounts:
+      - hostPath: /home/bouchehdahed
+        containerPath: /playgrounds

@@ -3,3 +3,4 @@
 !runtime/package.json
 !runtime/package-lock.json
 !runtime/src/
+!runtime/models.json

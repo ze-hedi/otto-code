@@ -15,8 +15,13 @@ RUN npm install --omit=dev && npm cache clean --force
 COPY agents/ ./agents/
 COPY runtime/src/ ./runtime/src/
 
+# pi's custom models (copy of ~/.pi/agent/models.json); apiKey names an env var from the secret.
+# The dir stays writable: the pod runs as the host user, not node.
+COPY runtime/models.json ./pi-agent/models.json
+RUN chmod 777 ./pi-agent
+
 # The project's playground is mounted here
-ENV WORKSPACE=/workspace PORT=8080 NODE_ENV=production HOME=/tmp
+ENV WORKSPACE=/workspace PORT=8080 NODE_ENV=production HOME=/tmp PI_CODING_AGENT_DIR=/app/pi-agent
 RUN mkdir /workspace && chown node:node /workspace
 USER node
 
