@@ -10,6 +10,7 @@
     "@mariozechner/pi-ai": "0.70.6",
     "@mariozechner/pi-coding-agent": "0.70.6",
     "@modelcontextprotocol/sdk": "1.29.0",
+    "@sinclair/typebox": "0.34.52",
     "dotenv": "17.4.2",
     "express": "5.2.1",
     "tsx": "4.21.0",

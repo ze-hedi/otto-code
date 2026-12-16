@@ -1,9 +1,8 @@
 import { EventEmitter } from "events";
 import { RawPiAgent } from "../../agents/raw-pi-agent.js";
 import type { RawPiAgentConfig } from "../../agents/pi-agent-configs.js";
+import { fetchAgentDoc } from "./control-plane.js";
 
-const CONTROL_PLANE_URL = process.env.CONTROL_PLANE_URL!;
-const RUNTIME_TOKEN = process.env.RUNTIME_TOKEN!;
 export const WORKSPACE = process.env.WORKSPACE ?? "/workspace";
 
 const activeAgents = new Map<string, RawPiAgent>();
@@ -30,14 +29,9 @@ const API_KEY_ENV: Record<string, string> = {
   openrouter: "OPENROUTER_API_KEY",
 };
 
-/** Null when the agent is unknown. */
-async function fetchAgentDoc(agentId: string): Promise<{ agent_id: string; config: any } | null> {
-  const res = await fetch(`${CONTROL_PLANE_URL}/internal/agents/${agentId}`, {
-    headers: { Authorization: `Bearer ${RUNTIME_TOKEN}` },
-  });
-  if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`control plane: ${res.status} ${await res.text()}`);
-  return res.json();
+/** The provider's key from the pod env (the otto-runtime-secrets secret) */
+export function apiKeyFor(model: string): string | undefined {
+  return process.env[API_KEY_ENV[model.split("/")[0]] ?? ""];
 }
 
 export function getActiveAgent(agentId: string): RawPiAgent | undefined {
@@ -60,7 +54,7 @@ export async function getOrActivateAgent(agentId: string): Promise<RawPiAgent | 
     name: c.name,
     agentId: doc.agent_id,
     model: c.model,
-    apiKey: process.env[API_KEY_ENV[c.model.split("/")[0]] ?? ""],
+    apiKey: apiKeyFor(c.model),
     systemPrompt: c.systemPrompt,
     playground: WORKSPACE,
     workingDir: WORKSPACE,

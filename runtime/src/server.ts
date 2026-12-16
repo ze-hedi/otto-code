@@ -2,6 +2,7 @@ import "dotenv/config";
 import express from "express";
 import { shutdownAgents } from "./agents.js";
 import agentRoutes from "./routes.js";
+import workflowRoutes from "./workflow-routes.js";
 
 const PORT = Number(process.env.PORT ?? 8080);
 const RUNTIME_TOKEN = process.env.RUNTIME_TOKEN;
@@ -27,6 +28,7 @@ app.use((req, res, next) => {
 
 // Same paths as the backend, so the control plane forwards them unchanged
 app.use("/agents", agentRoutes);
+app.use("/workflows", workflowRoutes);
 
 const server = app.listen(PORT, () => {
   console.log(`[runtime] project ${process.env.PROJECT_ID} on :${PORT}`);
