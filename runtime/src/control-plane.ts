@@ -7,6 +7,7 @@ const PROJECT_ID = process.env.PROJECT_ID!;
 export interface AgentDoc {
   agent_id: string;
   config: any;
+  head_version_id?: string;
 }
 
 /** Null on 404. */

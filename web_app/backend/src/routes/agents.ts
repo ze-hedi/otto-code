@@ -287,6 +287,9 @@ router.get("/:id/sessions", async (req, res) => {
     (f) => f.startsWith(prefix) && f.endsWith(".jsonl"),
   );
   const titles = await getSessionTitles(doc.agent_id);
+  // Written by the runtime pod: session filename → agent version that started it
+  let versions: Record<string, string> = {};
+  try { versions = JSON.parse(fs.readFileSync(path.join(sessionDir, "meta.json"), "utf-8")); } catch {}
 
   const sessions = await Promise.all(
     files.map(async (filename) => {
@@ -320,6 +323,7 @@ router.get("/:id/sessions", async (req, res) => {
         sessionId,
         createdAt,
         sizeBytes: stat.size,
+        versionId: versions[filename] ?? null,
       };
     }),
   );
@@ -329,30 +333,18 @@ router.get("/:id/sessions", async (req, res) => {
 
 // ── Delete a session file ─────────────────────────────────────────────────
 
-router.delete("/:id/sessions/:sessionKey", async (req, res) => {
-  const doc = await getAgentDoc(req.params.id);
-  if (!doc) {
-    res.status(404).json({ error: "Agent not found" });
+router.delete("/:id/sessions/:sessionKey", async (req: Request<{ projectId?: string; id: string; sessionKey: string }>, res) => {
+  // The pod deletes the file and its meta.json entry, so it stays the only writer of meta.json
+  const pod = await podResponse(req.params.projectId, `/agents/${req.params.id}/sessions/${encodeURIComponent(req.params.sessionKey)}`, { method: "DELETE" });
+  if (!pod) {
+    res.status(404).json({ error: "project not found" });
     return;
   }
-
-  const playground = doc.config.playground;
-  if (!playground) {
-    res.status(400).json({ error: "Agent has no playground configured" });
+  if (!pod.ok) {
+    res.status(pod.status).json(await pod.json().catch(() => ({ error: `HTTP ${pod.status}` })));
     return;
   }
-
-  const sessionDir = path.join(playground, ".otto-sessions");
-  const filename = `${doc.agent_id}-${req.params.sessionKey}.jsonl`;
-  const filePath = path.join(sessionDir, filename);
-
-  if (!fs.existsSync(filePath)) {
-    res.status(404).json({ error: "Session file not found" });
-    return;
-  }
-
-  fs.unlinkSync(filePath);
-  await deleteSessionTitle(doc.agent_id, req.params.sessionKey);
+  await deleteSessionTitle(req.params.id, req.params.sessionKey);
   res.json({ ok: true });
 });
 

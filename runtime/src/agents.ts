@@ -6,6 +6,7 @@ import { fetchAgentDoc } from "./control-plane.js";
 export const WORKSPACE = process.env.WORKSPACE ?? "/workspace";
 
 const activeAgents = new Map<string, RawPiAgent>();
+const activeVersions = new Map<string, string>(); // agentId → version the live agent was built from
 const sessionKeys = new Map<string, string>();
 const busySessions = new Map<string, Map<string, EventEmitter>>(); // agentId → (streaming sessionKey → event bus)
 
@@ -32,6 +33,11 @@ const API_KEY_ENV: Record<string, string> = {
 /** The provider's key from the pod env (the otto-runtime-secrets secret) */
 export function apiKeyFor(model: string): string | undefined {
   return process.env[API_KEY_ENV[model.split("/")[0]] ?? ""];
+}
+
+/** The version the live agent runs, null for agents saved before versioning. */
+export function getActiveVersion(agentId: string): string | null {
+  return activeVersions.get(agentId) ?? null;
 }
 
 export function getActiveAgent(agentId: string): RawPiAgent | undefined {
@@ -70,6 +76,7 @@ export async function getOrActivateAgent(agentId: string): Promise<RawPiAgent | 
 
   const agent = new RawPiAgent(rawConfig);
   activeAgents.set(agentId, agent);
+  if (doc.head_version_id) activeVersions.set(agentId, doc.head_version_id);
   return agent;
 }
 
@@ -79,6 +86,7 @@ export async function deactivate(agentId: string): Promise<void> {
   if (!agent) return;
   await agent.disconnectMcp().catch(() => {});
   activeAgents.delete(agentId);
+  activeVersions.delete(agentId);
 }
 
 export async function shutdownAgents(): Promise<void> {

@@ -8,8 +8,9 @@ import crypto from "crypto";
 import { handleEventWithClient } from "../../agents/pi-agent-utils.js";
 import {
   WORKSPACE, deactivate, getActiveAgent, getOrActivateAgent, getSessionKey, setSessionKey, markBusy, markIdle,
-  getAgentBusyState, getBusyAgentIds, getAgentEmitter,
+  getAgentBusyState, getBusyAgentIds, getAgentEmitter, getActiveVersion,
 } from "./agents.js";
+import { readSessionMeta, recordSessionVersion, removeSessionEntry } from "./session-meta.js";
 
 const router = Router();
 const SESSION_DIR = path.join(WORKSPACE, ".otto-sessions");
@@ -72,6 +73,7 @@ router.get("/:id/sessions", async (req, res) => {
     (f) => f.startsWith(prefix) && f.endsWith(".jsonl"),
   );
 
+  const meta = readSessionMeta(SESSION_DIR);
   const sessions = await Promise.all(
     files.map(async (filename) => {
       const filePath = path.join(SESSION_DIR, filename);
@@ -97,7 +99,7 @@ router.get("/:id/sessions", async (req, res) => {
         }
       } catch {}
 
-      return { filename, sessionKey, title: null, sessionId, createdAt, sizeBytes: stat.size };
+      return { filename, sessionKey, title: null, sessionId, createdAt, sizeBytes: stat.size, versionId: meta[filename] ?? null };
     }),
   );
 
@@ -105,7 +107,7 @@ router.get("/:id/sessions", async (req, res) => {
 });
 
 // The control plane deletes the session title
-router.delete("/:id/sessions/:sessionKey", (req, res) => {
+router.delete("/:id/sessions/:sessionKey", async (req, res) => {
   const filePath = sessionFile(SESSION_DIR, req.params.id, req.params.sessionKey);
   if (!filePath || !fs.existsSync(filePath)) {
     res.status(404).json({ error: "Session file not found" });
@@ -118,6 +120,7 @@ router.delete("/:id/sessions/:sessionKey", (req, res) => {
   }
 
   fs.unlinkSync(filePath);
+  await removeSessionEntry(SESSION_DIR, path.basename(filePath));
   res.json({ ok: true });
 });
 
@@ -305,6 +308,10 @@ router.post("/:id/chat", async (req, res) => {
     }
     return;
   }
+
+  const versionId = getActiveVersion(req.params.id);
+  const file = sessionFile(SESSION_DIR, req.params.id, sessionKey);
+  if (versionId && file) await recordSessionVersion(SESSION_DIR, path.basename(file), versionId);
 
   const emitter = markBusy(req.params.id, sessionKey);
 
