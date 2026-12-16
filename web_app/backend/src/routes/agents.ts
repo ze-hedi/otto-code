@@ -1,6 +1,4 @@
 import { Router, type Request, type Response } from "express";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import fs from "fs";
 import path from "path";
 import readline from "readline";
@@ -18,6 +16,7 @@ import { DEFAULT_MAX_SCORE, JUDGE_DEFAULT_MODEL, runJudge } from "../../../../ob
 import { clearSignalResults, deleteSessionTitle, deleteSignal, getObservabilityAgent, getSessionTitles, getSignal, getSignalResults, getSignals, saveObservabilityAgent, saveSignal, setSessionTitle, setSignalResult, type SignalDoc } from "../db/mongo.js";
 import { getDb } from "../db/mongo.js";
 import { orchestrator } from "./runtime.js";
+import { forwardTo, podHeaders, podResponse } from "../services/pod-proxy.js";
 import type { ProjectDocument, SerializableAgentConfig } from "../types.js";
 
 // Mounted at /agents and /projects/:projectId/agents (live routes need the project)
@@ -137,7 +136,7 @@ router.put("/title-agent", async (req, res) => {
 // Must stay above "/:id" or "running" is treated as an agent id.
 router.get("/running", async (req: Request<{ projectId?: string }>, res) => {
   // Agents streaming in the project's pod, named for the sidebar
-  const pod = await podResponse(req.params.projectId, "/running");
+  const pod = await podResponse(req.params.projectId, "/agents/running");
   const ids = pod?.ok ? ((await pod.json()) as string[]) : [];
   const docs = await Promise.all(ids.map((id) => getAgentDoc(id)));
   res.json(
@@ -803,54 +802,13 @@ router.get("/:id/subagent-sessions/:toolCallId/entries", async (req, res) => {
 
 // ── Live agent routes: run in the project's runtime pod ────────────────────
 
+const forward = forwardTo("/agents");
+
 for (const p of ["/:id/status", "/:id/system-prompt", "/:id/messages", "/:id/stats", "/:id/events"]) {
   router.get(p, forward);
 }
 for (const p of ["/:id/load-session", "/:id/new-session", "/:id/chat", "/:id/stop", "/:id/tool-approve", "/:id/tool-reject"]) {
   router.post(p, forward);
-}
-
-function podHeaders(): Record<string, string> {
-  return { Authorization: `Bearer ${process.env.RUNTIME_TOKEN}` };
-}
-
-/** Request to the project's pod (started if needed) at /agents<subPath>; null for an unknown project. */
-async function podResponse(projectId: string | undefined, subPath: string, init: RequestInit = {}): Promise<globalThis.Response | null> {
-  const project = projectId && (await getDb().collection<ProjectDocument>("projects").findOne({ project_id: projectId }));
-  if (!project) return null;
-  const base = await orchestrator.start(project.project_id, project.path);
-  return fetch(`${base}/agents${subPath}`, { ...init, headers: { ...podHeaders(), ...init.headers } });
-}
-
-/** Sends the request to the same path on the pod and streams the answer back (SSE included). */
-async function forward(req: Request, res: Response): Promise<void> {
-  const abort = new AbortController();
-  res.on("close", () => abort.abort()); // the browser left: stop the pod request
-  try {
-    const hasBody = req.method === "POST" || req.method === "PUT";
-    const pod = await podResponse(req.params.projectId as string | undefined, req.url, {
-      method: req.method,
-      ...(hasBody && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(req.body ?? {}) }),
-      signal: abort.signal,
-    });
-    if (!pod) {
-      res.status(404).json({ error: "project not found" });
-      return;
-    }
-    res.status(pod.status);
-    for (const h of ["content-type", "cache-control"]) {
-      const v = pod.headers.get(h);
-      if (v) res.setHeader(h, v);
-    }
-    res.flushHeaders();
-    if (pod.body) await pipeline(Readable.fromWeb(pod.body as any), res);
-    else res.end();
-  } catch (err) {
-    if (abort.signal.aborted) return;
-    console.error("[forward]", req.method, req.originalUrl, err);
-    if (!res.headersSent) res.status(502).json({ error: err instanceof Error ? err.message : String(err) });
-    else res.end();
-  }
 }
 
 /** The pod drops its copy of the agent, so its next use reloads the config. */

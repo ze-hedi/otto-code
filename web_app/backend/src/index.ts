@@ -19,6 +19,7 @@ app.use(express.json({ limit: "25mb" }));
 
 app.use("/agents", agentRoutes);
 app.use("/workflows", workflowRoutes);
+app.use("/projects/:projectId/workflows", workflowRoutes);
 app.use("/workflow-store", workflowStoreRoutes);
 app.use("/projects/:projectId/files", projectFilesRoutes);
 app.use("/projects/:projectId/runtime", runtimeRoutes);
