@@ -6,7 +6,6 @@ import { MODELS } from '../models'
 const THINKING_LEVELS = ['off', 'low', 'medium', 'high', 'xhigh'] as const
 
 const BUILT_IN_TOOLS = ['read', 'bash', 'edit', 'write']
-const EXTRA_TOOLS = ['clarify']
 
 interface McpEntry {
   name: string
@@ -38,7 +37,6 @@ export interface AgentFormData {
   builtInTools?: string[]
   mcpServers?: Record<string, string>
   toolCallGuardrails?: string[]
-  clarificationTool?: boolean
   subAgents?: Record<string, {
     name: string
     description?: string
@@ -144,7 +142,6 @@ export function AgentFormContent({ lockedPlayground, onSuccess, onCancel, readOn
         }))
       : []
   )
-  const [extraTools, setExtraTools] = useState<string[]>(initialData?.clarificationTool ? ['clarify'] : [])
   const [guardrails, setGuardrails] = useState(!!(initialData?.toolCallGuardrails?.length))
   const [showAdvanced, setShowAdvanced] = useState(readOnly ? (mcpServers.length > 0 || subAgents.length > 0) : false)
   const [submitting, setSubmitting] = useState(false)
@@ -152,12 +149,6 @@ export function AgentFormContent({ lockedPlayground, onSuccess, onCancel, readOn
 
   const toggleTool = (tool: string) => {
     setSelectedTools(prev =>
-      prev.includes(tool) ? prev.filter(t => t !== tool) : [...prev, tool]
-    )
-  }
-
-  const toggleExtraTool = (tool: string) => {
-    setExtraTools(prev =>
       prev.includes(tool) ? prev.filter(t => t !== tool) : [...prev, tool]
     )
   }
@@ -233,7 +224,6 @@ export function AgentFormContent({ lockedPlayground, onSuccess, onCancel, readOn
       ...(parsePaths(skills).length > 0 && { skills: parsePaths(skills) }),
       builtInTools: selectedTools,
       ...(guardrails && { toolCallGuardrails: ['bash', 'write', 'edit'] }),
-      ...(extraTools.includes('clarify') && { clarificationTool: true }),
       ...(Object.keys(mcpMap).length > 0 && { mcpServers: mcpMap }),
       ...(subAgents.length > 0 && {
         subAgents: Object.fromEntries(
@@ -412,18 +402,6 @@ export function AgentFormContent({ lockedPlayground, onSuccess, onCancel, readOn
               style={ro ? { pointerEvents: 'none' } : undefined}
             >
               <span className="tool-icon">{selectedTools.includes(tool) ? '✓' : '+'}</span>
-              {tool}
-            </button>
-          ))}
-          {EXTRA_TOOLS.map(tool => (
-            <button
-              key={tool}
-              type="button"
-              className={`chip tool-chip ${extraTools.includes(tool) ? 'active' : ''}`}
-              onClick={() => !ro && toggleExtraTool(tool)}
-              style={ro ? { pointerEvents: 'none' } : undefined}
-            >
-              <span className="tool-icon">{extraTools.includes(tool) ? '✓' : '+'}</span>
               {tool}
             </button>
           ))}

@@ -15,7 +15,6 @@ type MessagePart =
   | { type: 'tool'; name: string; input: string; result?: string; isError?: boolean; status: 'running' | 'done'; toolCallId?: string }
   | { type: 'subagent'; toolCallId: string; toolName: string; status: 'running' | 'done'; parts: SubAgentPart[]; result?: string; isError?: boolean }
   | { type: 'tool_approval'; toolCallId: string; toolName: string; args: string; status: 'pending' | 'approved' | 'rejected' }
-  | { type: 'clarification'; toolCallId: string; questions: string[]; answers: string[]; status: 'pending' | 'answered' }
   | { type: 'compaction'; content: string }
 
 interface ChatMessage {
@@ -150,25 +149,7 @@ async function processSSEStream(
           status: 'pending',
         })
         updateMessage()
-      } else if (ev.type === 'clarification_required') {
-        parts.push({
-          type: 'clarification',
-          toolCallId: ev.toolCallId,
-          questions: ev.questions,
-          answers: ev.questions.map(() => ''),
-          status: 'pending',
-        })
-        updateMessage()
       } else if (ev.type === 'tool_end') {
-        // Remove any clarification part for this tool call
-        if (ev.toolCallId) {
-          for (let i = parts.length - 1; i >= 0; i--) {
-            if (parts[i].type === 'clarification' && (parts[i] as any).toolCallId === ev.toolCallId) {
-              parts.splice(i, 1)
-              break
-            }
-          }
-        }
         // Try subagent part first (by toolCallId), then fall back to regular tool
         let matched = false
         if (ev.toolCallId) {
@@ -236,7 +217,7 @@ export function ChatPage() {
 
   useEffect(() => {
     if (!agentId) return
-    fetch(`http://localhost:4000/agents/${agentId}`)
+    fetch(`http://localhost:4000/projects/${projectId}/agents/${agentId}`)
       .then(r => r.ok ? r.json() : null)
       .then(doc => { if (doc?.config) setAgentConfig(doc.config) })
       .catch(() => {})
@@ -251,12 +232,12 @@ export function ChatPage() {
     ;(async () => {
       try {
         // Load existing messages
-        const msgsRes = await fetch(`http://localhost:4000/agents/${agentId}/messages`, { signal: controller.signal })
+        const msgsRes = await fetch(`http://localhost:4000/projects/${projectId}/agents/${agentId}/messages`, { signal: controller.signal })
         const msgs: ChatMessage[] = msgsRes.ok ? await msgsRes.json() : []
         if (msgs.length > 0) setMessages(msgs)
 
         // Check if agent is currently streaming
-        const statusRes = await fetch(`http://localhost:4000/agents/${agentId}/status`, { signal: controller.signal })
+        const statusRes = await fetch(`http://localhost:4000/projects/${projectId}/agents/${agentId}/status`, { signal: controller.signal })
         const status = await statusRes.json()
 
         if (status.busy) {
@@ -282,7 +263,7 @@ export function ChatPage() {
           }
 
           // Subscribe to the event stream for remaining events
-          const eventsRes = await fetch(`http://localhost:4000/agents/${agentId}/events`, { signal: controller.signal })
+          const eventsRes = await fetch(`http://localhost:4000/projects/${projectId}/agents/${agentId}/events`, { signal: controller.signal })
           if (eventsRes.ok && eventsRes.body) {
             await processSSEStream(eventsRes.body.getReader(), parts, updateMessage, collapseSubagent)
           }
@@ -299,7 +280,7 @@ export function ChatPage() {
 
   useEffect(() => {
     if (!showDetails || !agentId) return
-    fetch(`http://localhost:4000/agents/${agentId}/system-prompt`)
+    fetch(`http://localhost:4000/projects/${projectId}/agents/${agentId}/system-prompt`)
       .then(r => r.ok ? r.json() : null)
       .then(data => {
         if (data?.systemPrompt) {
@@ -329,7 +310,7 @@ export function ChatPage() {
     if (text === '/compact') {
       setMessages(prev => [...prev, { role: 'user', content: '/compact', parts: [] }])
       try {
-        const res = await fetch(`http://localhost:4000/agents/${agentId}/chat`, {
+        const res = await fetch(`http://localhost:4000/projects/${projectId}/agents/${agentId}/chat`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ message: text }),
@@ -370,7 +351,7 @@ export function ChatPage() {
     }
 
     try {
-      const res = await fetch(`http://localhost:4000/agents/${agentId}/chat`, {
+      const res = await fetch(`http://localhost:4000/projects/${projectId}/agents/${agentId}/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: text, images: sentImages }),
@@ -398,7 +379,7 @@ export function ChatPage() {
     const body: any = { toolCallId }
     if (!approve && comment) body.comment = comment
     try {
-      await fetch(`http://localhost:4000/agents/${agentId}/${endpoint}`, {
+      await fetch(`http://localhost:4000/projects/${projectId}/agents/${agentId}/${endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -418,49 +399,12 @@ export function ChatPage() {
     }
   }
 
-  function updateClarificationAnswer(toolCallId: string, index: number, value: string) {
-    setMessages(prev => prev.map(msg => {
-      if (msg.role !== 'assistant') return msg
-      const updated = msg.parts.map(p =>
-        p.type === 'clarification' && p.toolCallId === toolCallId
-          ? { ...p, answers: p.answers.map((a: string, i: number) => i === index ? value : a) }
-          : p
-      )
-      return { ...msg, parts: updated }
-    }))
-  }
-
-  async function submitClarification(toolCallId: string) {
-    const part = messages.flatMap(m => m.parts).find(
-      p => p.type === 'clarification' && p.toolCallId === toolCallId
-    ) as Extract<MessagePart, { type: 'clarification' }> | undefined
-    if (!part) return
-    try {
-      await fetch(`http://localhost:4000/agents/${agentId}/clarification-answer`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ toolCallId, answers: part.answers }),
-      })
-      setMessages(prev => prev.map(msg => {
-        if (msg.role !== 'assistant') return msg
-        const updated = msg.parts.map(p =>
-          p.type === 'clarification' && p.toolCallId === toolCallId
-            ? { ...p, status: 'answered' as const }
-            : p
-        )
-        return { ...msg, parts: updated }
-      }))
-    } catch (err) {
-      console.error('[chat] clarification submit error:', err)
-    }
-  }
-
   async function stop() {
     // Abort the client-side fetch
     abortRef.current?.abort()
     // Tell the backend to abort the agent
     try {
-      await fetch(`http://localhost:4000/agents/${agentId}/stop`, { method: 'POST' })
+      await fetch(`http://localhost:4000/projects/${projectId}/agents/${agentId}/stop`, { method: 'POST' })
     } catch {}
     setBusy(false)
   }
@@ -469,7 +413,7 @@ export function ChatPage() {
   // reopened from the agent's sessions. The typed draft and attached images are kept.
   async function newChat() {
     try {
-      const res = await fetch(`http://localhost:4000/agents/${agentId}/new-session`, { method: 'POST' })
+      const res = await fetch(`http://localhost:4000/projects/${projectId}/agents/${agentId}/new-session`, { method: 'POST' })
       if (!res.ok) return
       abortRef.current?.abort() // detach from the old stream without stopping it
       setBusy(false)
@@ -744,46 +688,6 @@ export function ChatPage() {
                                 }}
                               >
                                 Reject
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      )
-                    }
-                    if (part.type === 'clarification') {
-                      return (
-                        <div key={j} className={`part-clarification ${part.status}`}>
-                          <div className="clarification-header">
-                            <span className="clarification-icon">?</span>
-                            <span className="tool-name">Clarification needed</span>
-                            {part.status === 'pending' && <span className="approval-badge pending">Awaiting answers</span>}
-                            {part.status === 'answered' && <span className="approval-badge approved">Answered</span>}
-                          </div>
-                          <div className="clarification-questions">
-                            {part.questions.map((q: string, qi: number) => (
-                              <div key={qi} className="clarification-qa">
-                                <label className="clarification-q">{q}</label>
-                                {part.status === 'pending' ? (
-                                  <textarea
-                                    className="clarification-input"
-                                    rows={2}
-                                    value={part.answers[qi]}
-                                    onChange={e => updateClarificationAnswer(part.toolCallId, qi, e.target.value)}
-                                    placeholder="Your answer..."
-                                  />
-                                ) : (
-                                  <p className="clarification-a">{part.answers[qi]}</p>
-                                )}
-                              </div>
-                            ))}
-                          </div>
-                          {part.status === 'pending' && (
-                            <div className="approval-actions">
-                              <button
-                                className="approval-btn approve"
-                                onClick={() => submitClarification(part.toolCallId)}
-                              >
-                                Submit Answers
                               </button>
                             </div>
                           )}

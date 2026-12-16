@@ -16,7 +16,6 @@ type MessagePart =
   | { type: 'tool'; name: string; input: string; result?: string; isError?: boolean; status: 'running' | 'done'; toolCallId?: string }
   | { type: 'subagent'; toolCallId: string; toolName: string; status: 'running' | 'done'; parts: SubAgentPart[]; result?: string; isError?: boolean }
   | { type: 'tool_approval'; toolCallId: string; toolName: string; args: string; status: 'pending' | 'approved' | 'rejected' }
-  | { type: 'clarification'; toolCallId: string; questions: string[]; answers: string[]; status: 'pending' | 'answered' }
   | { type: 'compaction'; content: string }
 
 interface ChatMessage {
@@ -224,14 +223,7 @@ export function WorkflowChatPanel({ agentId, agentName, allAgents, onSelectAgent
       }
     } else if (ev.type === 'tool_approval_required') {
       parts.push({ type: 'tool_approval', toolCallId: ev.toolCallId, toolName: ev.name, args: JSON.stringify(ev.args, null, 2), status: 'pending' })
-    } else if (ev.type === 'clarification_required') {
-      parts.push({ type: 'clarification', toolCallId: ev.toolCallId, questions: ev.questions, answers: ev.questions.map(() => ''), status: 'pending' })
     } else if (ev.type === 'tool_end') {
-      if (ev.toolCallId) {
-        for (let i = parts.length - 1; i >= 0; i--) {
-          if (parts[i].type === 'clarification' && (parts[i] as any).toolCallId === ev.toolCallId) { parts.splice(i, 1); break }
-        }
-      }
       let matched = false
       if (ev.toolCallId) {
         const sa = parts.find(p => p.type === 'subagent' && (p as any).toolCallId === ev.toolCallId) as any
@@ -391,52 +383,6 @@ export function WorkflowChatPanel({ agentId, agentName, allAgents, onSelectAgent
     }
   }
 
-  function updateClarificationAnswer(targetAgentId: string, toolCallId: string, index: number, value: string) {
-    setAgentMessages(prev => {
-      const msgs = prev[targetAgentId] ?? []
-      return {
-        ...prev,
-        [targetAgentId]: msgs.map(msg => {
-          if (msg.role !== 'assistant') return msg
-          return { ...msg, parts: msg.parts.map(p =>
-            p.type === 'clarification' && p.toolCallId === toolCallId
-              ? { ...p, answers: p.answers.map((a: string, i: number) => i === index ? value : a) } : p
-          )}
-        })
-      }
-    })
-  }
-
-  async function submitClarification(targetAgentId: string, toolCallId: string) {
-    const msgs = agentMessages[targetAgentId] ?? []
-    const part = msgs.flatMap(m => m.parts).find(
-      p => p.type === 'clarification' && p.toolCallId === toolCallId
-    ) as Extract<MessagePart, { type: 'clarification' }> | undefined
-    if (!part) return
-    try {
-      await fetch(`http://localhost:4000/agents/${targetAgentId}/clarification-answer`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ toolCallId, answers: part.answers }),
-      })
-      setAgentMessages(prev => {
-        const msgs = prev[targetAgentId] ?? []
-        return {
-          ...prev,
-          [targetAgentId]: msgs.map(msg => {
-            if (msg.role !== 'assistant') return msg
-            return { ...msg, parts: msg.parts.map(p =>
-              p.type === 'clarification' && p.toolCallId === toolCallId
-                ? { ...p, status: 'answered' as const } : p
-            )}
-          })
-        }
-      })
-    } catch (err) {
-      console.error('[wf-chat] clarification error:', err)
-    }
-  }
-
   // Aborts the agent whose chat is shown; the stream stays open for the other agents
   async function stop() {
     try {
@@ -553,36 +499,6 @@ export function WorkflowChatPanel({ agentId, agentName, allAgents, onSelectAgent
                                 const reason = prompt('Reason for rejection (optional):')
                                 handleToolApproval(agentId, part.toolCallId, false, reason || undefined)
                               }}>Reject</button>
-                            </div>
-                          )}
-                        </div>
-                      )
-                    }
-                    if (part.type === 'clarification') {
-                      return (
-                        <div key={j} className={`part-clarification ${part.status}`}>
-                          <div className="clarification-header">
-                            <span className="clarification-icon">?</span>
-                            <span className="tool-name">Clarification needed</span>
-                            {part.status === 'pending' && <span className="approval-badge pending">Awaiting answers</span>}
-                            {part.status === 'answered' && <span className="approval-badge approved">Answered</span>}
-                          </div>
-                          <div className="clarification-questions">
-                            {part.questions.map((q: string, qi: number) => (
-                              <div key={qi} className="clarification-qa">
-                                <label className="clarification-q">{q}</label>
-                                {part.status === 'pending' ? (
-                                  <textarea className="clarification-input" rows={2} value={part.answers[qi]}
-                                    onChange={e => updateClarificationAnswer(agentId, part.toolCallId, qi, e.target.value)} placeholder="Your answer..." />
-                                ) : (
-                                  <p className="clarification-a">{part.answers[qi]}</p>
-                                )}
-                              </div>
-                            ))}
-                          </div>
-                          {part.status === 'pending' && (
-                            <div className="approval-actions">
-                              <button className="approval-btn approve" onClick={() => submitClarification(agentId, part.toolCallId)}>Submit Answers</button>
                             </div>
                           )}
                         </div>

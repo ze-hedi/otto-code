@@ -11,6 +11,7 @@ import knowledgeGraphRoutes from "./routes/knowledge-graphs.js";
 import bendersRoutes from "./routes/benders.js";
 import projectFilesRoutes from "./routes/project-files.js";
 import runtimeRoutes from "./routes/runtime.js";
+import internalRoutes from "./routes/internal.js";
 
 const app = express();
 app.use(cors());
@@ -21,6 +22,8 @@ app.use("/workflows", workflowRoutes);
 app.use("/workflow-store", workflowStoreRoutes);
 app.use("/projects/:projectId/files", projectFilesRoutes);
 app.use("/projects/:projectId/runtime", runtimeRoutes);
+app.use("/projects/:projectId/agents", agentRoutes);
+app.use("/internal", internalRoutes);
 app.use("/projects", projectRoutes);
 app.use("/dashboards", dashboardRoutes);
 app.use("/knowledge-graphs", knowledgeGraphRoutes);

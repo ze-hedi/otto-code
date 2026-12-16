@@ -65,16 +65,21 @@ export function Sidebar() {
       .catch(() => {})
   }, [projectId])
 
+  // Agents streaming in the open project's runtime pod
   useEffect(() => {
+    if (!projectId) {
+      setRunning([])
+      return
+    }
     const load = () =>
-      fetch('http://localhost:4000/agents/running')
+      fetch(`http://localhost:4000/projects/${projectId}/agents/running`)
         .then((r) => r.json())
         .then((data) => setRunning(Array.isArray(data) ? data : []))
         .catch(() => {})
     load()
     const timer = setInterval(load, 3000)
     return () => clearInterval(timer)
-  }, [])
+  },[projectId])
 
   function toggleCollapsed() {
     const next = !collapsed

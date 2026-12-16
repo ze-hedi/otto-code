@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useParams } from 'react-router-dom'
 
 interface SessionStats {
   sessionId: string
@@ -25,6 +26,7 @@ interface SessionStatsPanelProps {
 }
 
 export function SessionStatsPanel({ agentId, show, onClose }: SessionStatsPanelProps) {
+  const { projectId } = useParams()
   const [stats, setStats] = useState<SessionStats | null>(null)
   const [statsLoading, setStatsLoading] = useState(false)
 
@@ -32,7 +34,7 @@ export function SessionStatsPanel({ agentId, show, onClose }: SessionStatsPanelP
     if (!agentId) return
     setStatsLoading(true)
     try {
-      const res = await fetch(`http://localhost:4000/agents/${agentId}/stats`)
+      const res = await fetch(`http://localhost:4000/projects/${projectId}/agents/${agentId}/stats`)
       if (res.ok) setStats(await res.json())
       else setStats(null)
     } catch {

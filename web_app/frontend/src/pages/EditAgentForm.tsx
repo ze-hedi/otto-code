@@ -12,7 +12,7 @@ export function EditAgentForm() {
 
   useEffect(() => {
     if (!agentId) return
-    fetch(`http://localhost:4000/agents/${agentId}`)
+    fetch(`http://localhost:4000/projects/${projectId}/agents/${agentId}`)
       .then(r => r.ok ? r.json() : null)
       .then(doc => {
         if (doc?.config) setInitialData(doc.config)
