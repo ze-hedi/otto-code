@@ -10,6 +10,7 @@ import { buildInterfaceStorage, buildAgentsStorage, validateInterfaceRules, runW
 import { handleEventWithClient } from "../../agents/pi-agent-utils.js";
 import { fetchWorkflowDoc as getWorkflowDoc, patchWorkflow as updateWorkflow } from "./control-plane.js";
 import { WORKSPACE } from "./agents.js";
+import { readSessionMeta, recordSessionVersion } from "./session-meta.js";
 
 const router = Router();
 
@@ -169,6 +170,12 @@ router.post("/compile", async (req, res) => {
         console.log("[compile] New session:", workflowSessionId);
       }
 
+      // workflow-<id>/meta.json: session id → the workflow version that started it
+      if (workflowDoc?.head_version_id) {
+        const workflowDir = path.join(WORKSPACE, ".otto-sessions", `workflow-${workflowId}`);
+        await recordSessionVersion(workflowDir, workflowSessionId, workflowDoc.head_version_id);
+      }
+
       await updateWorkflow(workflowId, {
         lastCompiledSchema: currentStructure,
         compiled: true,
@@ -308,6 +315,7 @@ router.get("/:workflowId/sessions", async (req, res) => {
       return;
     }
 
+    const meta = readSessionMeta(workflowDir);
     const entries = fs.readdirSync(workflowDir, { withFileTypes: true })
       .filter(d => d.isDirectory())
       .map(d => {
@@ -318,6 +326,7 @@ router.get("/:workflowId/sessions", async (req, res) => {
           sessionId: d.name,
           createdAt: stat.birthtime.toISOString(),
           agentCount: agentFiles.length,
+          versionId: meta[d.name] ?? null,
         };
       })
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));

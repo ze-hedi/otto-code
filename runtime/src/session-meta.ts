@@ -1,4 +1,4 @@
-// .otto-sessions/meta.json: session filename → the agent version that started it.
+// meta.json in a sessions folder: session filename (or workflow session id) → the version that started it.
 import fs from "fs";
 import path from "path";
 
