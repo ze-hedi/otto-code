@@ -14,6 +14,8 @@ interface WorkflowSession {
   sessionId: string
   createdAt: string
   agentCount: number
+  /** The workflow version the session started on; null for sessions from before versioning. */
+  versionId: string | null
 }
 
 function timeAgo(date: string): string {
@@ -43,6 +45,7 @@ export function WorkflowsListPage() {
   const [sessionTarget, setSessionTarget] = useState<SavedWorkflow | null>(null)
   const [sessions, setSessions] = useState<WorkflowSession[]>([])
   const [sessionsLoading, setSessionsLoading] = useState(false)
+  const [versionNumbers, setVersionNumbers] = useState<Map<string, number>>(new Map())
 
   const [popupBusy, setPopupBusy] = useState(false)
 
@@ -79,11 +82,16 @@ export function WorkflowsListPage() {
     setSessionsLoading(true)
     setPopupBusy(false)
     try {
-      const [sessionsRes, statusRes] = await Promise.all([
+      const [sessionsRes, statusRes, versionsRes] = await Promise.all([
         fetch(`http://localhost:4000/projects/${projectId}/workflows/${wf.workflow_id}/sessions`),
         fetch(`http://localhost:4000/projects/${projectId}/workflows/status`),
+        fetch(`http://localhost:4000/workflow-store/${wf.workflow_id}/versions`),
       ])
       if (sessionsRes.ok) setSessions((await sessionsRes.json()).sessions ?? [])
+      if (versionsRes.ok) {
+        const { versions } = await versionsRes.json()
+        setVersionNumbers(new Map(versions.map((v: { version_id: string; number: number }) => [v.version_id, v.number])))
+      }
       if (statusRes.ok) {
         const status = await statusRes.json()
         setPopupBusy(status.busy)
@@ -245,7 +253,10 @@ export function WorkflowsListPage() {
               >
                 <span className="wfl-card-name">{new Date(s.createdAt).toLocaleString()}</span>
                 <div className="wfl-card-footer">
-                  <span>{s.agentCount} agent{s.agentCount !== 1 ? 's' : ''}</span>
+                  <span>
+                    {s.agentCount} agent{s.agentCount !== 1 ? 's' : ''}
+                    {s.versionId && versionNumbers.has(s.versionId) && ` · v${versionNumbers.get(s.versionId)}`}
+                  </span>
                   <span>{timeAgo(s.createdAt)}</span>
                 </div>
               </div>

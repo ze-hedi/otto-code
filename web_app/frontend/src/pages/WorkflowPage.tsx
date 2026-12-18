@@ -5,6 +5,7 @@ import { AgentFormContent } from '../components/AgentFormContent';
 import type { AgentFormData } from '../components/AgentFormContent';
 import { InterfaceFormContent } from '../components/InterfaceFormContent';
 import type { InterfaceConfigData } from '../components/InterfaceFormContent';
+import { WorkflowVersionsPopup } from '../components/WorkflowVersionsPopup';
 import './WorkflowPage.css';
 
 /* ── Types ─────────────────────────────────────────── */
@@ -96,6 +97,32 @@ function bezierPath(
   return `M${x1},${y1} C${c1x},${c1y} ${c2x},${c2y} ${x2},${y2}`;
 }
 
+/** Canvas nodes and connections for a stored schema. Agents not in `agents` were deleted since. */
+function canvasFromSchema(schema: any, agents: AgentItem[]): { nodes: WorkflowNode[]; connections: Connection[] } {
+  const components: { id: string; type: string; x: number; y: number }[] = schema?.components ?? [];
+  const conns: { from: string; fromSide: string; to: string; toSide: string }[] = schema?.connections ?? [];
+
+  const nodes: WorkflowNode[] = components.map(c => {
+    if (c.type === 'interface') {
+      const iface = INTERFACES.find(i => i.id === c.id);
+      return { id: generateId(), type: 'interface' as const, x: c.x, y: c.y, agentId: c.id, agentName: iface?.name ?? c.id, agentIcon: iface?.icon ?? '⬡' };
+    }
+    const agentItem = agents.find(a => a.id === c.id);
+    return { id: generateId(), type: 'agent' as const, x: c.x, y: c.y, agentId: c.id, agentName: agentItem?.name ?? DELETED_AGENT, agentIcon: agentItem?.icon ?? '\u{1F916}' };
+  });
+
+  const agentIdToNodeId = new Map(nodes.map(n => [n.agentId, n.id]));
+  const connections: Connection[] = conns.map(c => ({
+    from: agentIdToNodeId.get(c.from) ?? c.from,
+    fromSide: c.fromSide as HandleSide,
+    to: agentIdToNodeId.get(c.to) ?? c.to,
+    toSide: c.toSide as HandleSide,
+  }));
+  return { nodes, connections };
+}
+
+const DELETED_AGENT = 'Deleted agent';
+
 function generateId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 }
@@ -125,6 +152,8 @@ export function WorkflowPage() {
   const [editingInterface, setEditingInterface] = useState<{ type: string; name: string } | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [chatCollapsed, setChatCollapsed] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [showVersions, setShowVersions] = useState(false);
 
   // Session chosen on the workflows list page: a session uuid or "new"
   const [searchParams] = useSearchParams();
@@ -178,25 +207,7 @@ export function WorkflowPage() {
             return;
           }
           const wf = await res.json();
-          const components: { id: string; type: string; x: number; y: number }[] = wf.schema?.components ?? [];
-          const conns: { from: string; fromSide: string; to: string; toSide: string }[] = wf.schema?.connections ?? [];
-
-          const restoredNodes: WorkflowNode[] = components.map(c => {
-            if (c.type === 'interface') {
-              const iface = INTERFACES.find(i => i.id === c.id);
-              return { id: generateId(), type: 'interface' as const, x: c.x, y: c.y, agentId: c.id, agentName: iface?.name ?? c.id, agentIcon: iface?.icon ?? '⬡' };
-            }
-            const agentItem = loadedAgents.find(a => a.id === c.id);
-            return { id: generateId(), type: 'agent' as const, x: c.x, y: c.y, agentId: c.id, agentName: agentItem?.name ?? c.id, agentIcon: agentItem?.icon ?? '\u{1F916}' };
-          });
-
-          const agentIdToNodeId = new Map(restoredNodes.map(n => [n.agentId, n.id]));
-          const restoredConns: Connection[] = conns.map(c => ({
-            from: agentIdToNodeId.get(c.from) ?? c.from,
-            fromSide: c.fromSide as HandleSide,
-            to: agentIdToNodeId.get(c.to) ?? c.to,
-            toSide: c.toSide as HandleSide,
-          }));
+          const { nodes: restoredNodes, connections: restoredConns } = canvasFromSchema(wf.schema, loadedAgents);
 
           setNodes(restoredNodes);
           setConnections(restoredConns);
@@ -461,7 +472,55 @@ export function WorkflowPage() {
     await compileWorkflow(guardrailsOnInterfaces);
   }
 
+  /** Saves the graph and interface configs as a new version (none when nothing changed). */
+  async function saveWorkflow(): Promise<boolean> {
+    if (!workflowId) return true;
+    setSaving(true);
+    try {
+      const res = await fetch(`http://localhost:4000/workflow-store/${workflowId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ schema: buildSchema(), interfaceConfigs }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setErrorPopup(data.error ?? `Save failed (${res.status})`);
+        return false;
+      }
+      return true;
+    } catch (err: any) {
+      setErrorPopup(err?.message ?? 'Network error');
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  /** Shows a restored version on the canvas; it has to be compiled again to run. */
+  function applyRestored(doc: any) {
+    const restored = canvasFromSchema(doc.schema, agents);
+    setNodes(restored.nodes);
+    setConnections(restored.connections);
+    setSelectedNodeId(null);
+    setWorkflowName(doc.name);
+    setInterfaceConfigs(doc.interfaceConfigs ?? {});
+    setCompiled(false);
+    setChatAgentId(null);
+  }
+
+  function nodeName(id: string): string {
+    return agents.find(a => a.id === id)?.name ?? INTERFACES.find(i => i.id === id)?.name ?? DELETED_AGENT;
+  }
+
   async function compileWorkflow(guardrailsOnInterfaces: boolean) {
+    const missing = nodes.filter(n => n.type === 'agent' && !agents.some(a => a.id === n.agentId));
+    if (missing.length > 0) {
+      setErrorPopup(`${missing.length} agent${missing.length > 1 ? 's were' : ' was'} deleted since this version. Remove ${missing.length > 1 ? 'them' : 'it'} from the graph before compiling.`);
+      return;
+    }
+    // The pod reads the saved workflow to record which version a session runs
+    if (!(await saveWorkflow())) return;
+
     const schema = buildSchema();
     const workflowInput = {
       ...schema,
@@ -494,14 +553,6 @@ export function WorkflowPage() {
         // Pick the first agent from the first execution level
         const firstAgentId = data.compiled?.executionLevels?.[0]?.agents?.[0];
         if (firstAgentId) setChatAgentId(firstAgentId);
-        // Sync schema back to store if workflow is already saved
-        if (workflowId) {
-          fetch(`http://localhost:4000/workflow-store/${workflowId}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ schema: buildSchema() }),
-          }).catch(() => {});
-        }
       }
     } catch (err: any) {
       console.error('Failed to compile workflow:', err);
@@ -520,6 +571,16 @@ export function WorkflowPage() {
           Workflow Builder{workflowName ? ` — ${workflowName}` : ''}
         </span>
         <div className="wf-header-actions">
+          {workflowId && (
+            <>
+              <button className="wf-header-btn" disabled={saving} onClick={saveWorkflow}>
+                {saving ? 'Saving...' : 'Save'}
+              </button>
+              <button className="wf-header-btn" onClick={() => setShowVersions(true)}>
+                History
+              </button>
+            </>
+          )}
           <button className="wf-header-btn" onClick={() => setShowGuardrailsModal(true)}>
             Compile
           </button>
@@ -788,12 +849,23 @@ export function WorkflowPage() {
         </div>
       )}
 
+      {/* Version history */}
+      {showVersions && workflowId && (
+        <WorkflowVersionsPopup
+          workflowId={workflowId}
+          workflowName={workflowName}
+          nameOf={nodeName}
+          onClose={() => setShowVersions(false)}
+          onRestored={applyRestored}
+        />
+      )}
+
       {/* Error popup */}
       {errorPopup && (
         <div className="wf-error-overlay" onClick={() => setErrorPopup(null)}>
           <div className="wf-error-popup" onClick={e => e.stopPropagation()}>
             <div className="wf-error-header">
-              <span>Compilation Error</span>
+              <span>Error</span>
               <button className="wf-error-close" onClick={() => setErrorPopup(null)}>✕</button>
             </div>
             <div className="wf-error-body">{errorPopup}</div>

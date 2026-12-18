@@ -4,7 +4,7 @@ import path from "path";
 import readline from "readline";
 import crypto from "crypto";
 import { createAgent, updateAgent, deleteAgent, getAgentDoc, getAllAgentDocs, restoreVersion, getHeadVersionId, getVersionConfig } from "../services/agent-manager.js";
-import { listVersions } from "../services/versions.js";
+import { agentVersions } from "../services/versions.js";
 import { createMcpBridge } from "../../../../agents/mcp-bridge.js";
 import { SUMMARIZER_DEFAULT_MODEL, SUMMARIZER_SYSTEM_PROMPT } from "../../../../observability_tool/summarizer_agent.js";
 import { ASSIGNER_DEFAULT_MODEL, ASSIGNER_SYSTEM_PROMPT, TAXONOMY_DEFAULT_MODEL, TAXONOMY_SYSTEM_PROMPT } from "../../../../observability_tool/taxonomy_agent.js";
@@ -188,7 +188,7 @@ router.get("/:id/versions", async (req, res) => {
     res.status(404).json({ error: "Agent not found" });
     return;
   }
-  res.json({ head_version_id: headVersionId, versions: await listVersions(req.params.id) });
+  res.json({ head_version_id: headVersionId, versions: await agentVersions.list(req.params.id) });
 });
 
 /** One version with its full, rebuilt config. */
@@ -290,7 +290,7 @@ router.get("/:id/sessions", async (req, res) => {
   // Written by the runtime pod: session filename → agent version that started it
   let versions: Record<string, string> = {};
   try { versions = JSON.parse(fs.readFileSync(path.join(sessionDir, "meta.json"), "utf-8")); } catch {}
-  const numbers = new Map((await listVersions(doc.agent_id)).map((v) => [v.version_id, v.number]));
+  const numbers = new Map((await agentVersions.list(doc.agent_id)).map((v) => [v.version_id, v.number]));
 
   const sessions = await Promise.all(
     files.map(async (filename) => {

@@ -45,9 +45,13 @@ router.get("/workflows/:id", async (req, res) => {
   res.json(doc);
 });
 
-// The pod saves the compiled state (lastCompiledSchema, compiled)
+// The pod saves the compiled state only; edits go through PUT /workflow-store/:id, which versions them
 router.patch("/workflows/:id", async (req, res) => {
-  await updateWorkflow(req.params.id, req.body);
+  const { lastCompiledSchema, compiled } = req.body;
+  await updateWorkflow(req.params.id, {
+    ...(lastCompiledSchema !== undefined && { lastCompiledSchema }),
+    ...(compiled !== undefined && { compiled }),
+  });
   res.json({ ok: true });
 });
 

@@ -2,7 +2,7 @@ import { v4 as uuidv4 } from "uuid";
 import { Collection } from "mongodb";
 import DiffMatchPatch from "diff-match-patch";
 import { getDb } from "../db/mongo.js";
-import type { AgentVersion, ConfigOp, SerializableAgentConfig } from "../types.js";
+import type { ConfigOp, SerializableAgentConfig, VersionNode, WorkflowContent } from "../types.js";
 
 /** Every SNAPSHOT_EVERY deltas a full copy is stored, so a rebuild never applies more than that. */
 const SNAPSHOT_EVERY = 20;
@@ -10,10 +10,6 @@ const SNAPSHOT_EVERY = 20;
 const TEXT_DIFF_MIN = 500;
 
 const dmp = new DiffMatchPatch();
-
-function getCollection(): Collection<AgentVersion> {
-  return getDb().collection<AgentVersion>("agent_versions");
-}
 
 // ── Diff / apply ──────────────────────────────────────────────────────────────
 
@@ -51,7 +47,7 @@ export function diffConfig(from: unknown, to: unknown, path: string[] = []): Con
 }
 
 /** Applies ops to a copy of `config`. */
-export function applyOps(config: SerializableAgentConfig, ops: ConfigOp[]): SerializableAgentConfig {
+export function applyOps<C>(config: C, ops: ConfigOp[]): C {
   const result = structuredClone(config) as Record<string, any>;
   for (const op of ops) {
     const parent = op.path.slice(0, -1).reduce((obj, key) => (obj[key] ??= {}), result);
@@ -66,85 +62,84 @@ export function applyOps(config: SerializableAgentConfig, ops: ConfigOp[]): Seri
       parent[key] = text;
     }
   }
-  return result as SerializableAgentConfig;
+  return result as C;
 }
 
 // ── Version tree ──────────────────────────────────────────────────────────────
 
-/** Stores the first version of an agent. `parentId` may point at another agent's version (clone). */
-export async function createRootVersion(
-  agentId: string,
-  config: SerializableAgentConfig,
-  parentId: string | null = null,
-  message?: string,
-): Promise<AgentVersion> {
-  const version: AgentVersion = {
-    version_id: uuidv4(),
-    agent_id: agentId,
-    parent_id: parentId,
-    number: 1,
-    kind: "snapshot",
-    config,
-    depth: 0,
-    ...(message && { message }),
-    created_at: new Date(),
+/** The version tree of one kind of document, stored in `collection` and keyed by `ownerKey`. */
+function versionStore<C extends object, K extends string>(collection: string, ownerKey: K) {
+  type V = VersionNode<C> & Record<K, string>;
+  // The owner key is a type parameter, so filters on it go through `any`
+  const col = (): Collection<V> => getDb().collection<V>(collection);
+  const owned = (ownerId: string): any => ({ [ownerKey]: ownerId });
+
+  return {
+    /** Stores the first version. `parentId` may point at another owner's version (clone). */
+    async createRoot(ownerId: string, config: C, parentId: string | null = null, message?: string): Promise<V> {
+      const version = {
+        version_id: uuidv4(),
+        [ownerKey]: ownerId,
+        parent_id: parentId,
+        number: 1,
+        kind: "snapshot",
+        config,
+        depth: 0,
+        ...(message && { message }),
+        created_at: new Date(),
+      } as V;
+      await col().insertOne(version as any);
+      return version;
+    },
+
+    /** Stores `to` as a child of `parentId`, or returns null when nothing changed. */
+    async createChild(ownerId: string, parentId: string, from: C, to: C, message?: string): Promise<V | null> {
+      const ops = diffConfig(from, to);
+      if (ops.length === 0) return null;
+      const parent = await col().findOne({ version_id: parentId } as any);
+      if (!parent) throw new Error(`version not found: ${parentId}`);
+      const snapshot = parent.depth + 1 >= SNAPSHOT_EVERY;
+      const version = {
+        version_id: uuidv4(),
+        [ownerKey]: ownerId,
+        parent_id: parentId,
+        number: (await col().countDocuments(owned(ownerId))) + 1,
+        // A snapshot keeps its ops too, so every version can show what changed
+        ops,
+        ...(snapshot ? { kind: "snapshot", config: to, depth: 0 } : { kind: "delta", depth: parent.depth + 1 }),
+        ...(message && { message }),
+        created_at: new Date(),
+      } as V;
+      await col().insertOne(version as any);
+      return version;
+    },
+
+    /** Lists the versions, oldest first. Each carries its parent link and ops, enough to draw the tree. */
+    async list(ownerId: string): Promise<V[]> {
+      return (await col().find(owned(ownerId), { projection: { _id: 0 } }).sort({ number: 1 }).toArray()) as V[];
+    },
+
+    async get(ownerId: string, versionId: string): Promise<V | null> {
+      return (await col().findOne({ ...owned(ownerId), version_id: versionId }, { projection: { _id: 0 } })) as V | null;
+    },
+
+    /** Rebuilds the full config of a version: walks up to the nearest snapshot, then replays the deltas. */
+    async rebuild(version: V): Promise<C> {
+      const chain: V[] = [];
+      let node: V | null = version;
+      while (node && node.kind === "delta") {
+        chain.push(node);
+        node = (await col().findOne({ version_id: node.parent_id! } as any)) as V | null;
+      }
+      if (!node) throw new Error(`broken version chain for ${version.version_id}`);
+      return chain.reverse().reduce((config, v) => applyOps(config, v.ops!), node.config!);
+    },
+
+    async deleteAll(ownerId: string): Promise<void> {
+      await col().deleteMany(owned(ownerId));
+    },
   };
-  await getCollection().insertOne(version);
-  return version;
 }
 
-/** Stores `to` as a child of `parentId`, or returns null when nothing changed. */
-export async function createChildVersion(
-  agentId: string,
-  parentId: string,
-  from: SerializableAgentConfig,
-  to: SerializableAgentConfig,
-  message?: string,
-): Promise<AgentVersion | null> {
-  const ops = diffConfig(from, to);
-  if (ops.length === 0) return null;
-  const parent = await getCollection().findOne({ version_id: parentId });
-  if (!parent) throw new Error(`version not found: ${parentId}`);
-  const snapshot = parent.depth + 1 >= SNAPSHOT_EVERY;
-  const version: AgentVersion = {
-    version_id: uuidv4(),
-    agent_id: agentId,
-    parent_id: parentId,
-    number: (await getCollection().countDocuments({ agent_id: agentId })) + 1,
-    // A snapshot keeps its ops too, so every version can show what changed
-    ops,
-    ...(snapshot ? { kind: "snapshot", config: to, depth: 0 } : { kind: "delta", depth: parent.depth + 1 }),
-    ...(message && { message }),
-    created_at: new Date(),
-  };
-  await getCollection().insertOne(version);
-  return version;
-}
-
-/** Lists an agent's versions, oldest first. Each carries its parent link and ops, enough to draw the tree. */
-export async function listVersions(agentId: string): Promise<AgentVersion[]> {
-  return getCollection()
-    .find({ agent_id: agentId }, { projection: { _id: 0 } })
-    .sort({ number: 1 })
-    .toArray();
-}
-
-export async function getVersion(agentId: string, versionId: string): Promise<AgentVersion | null> {
-  return getCollection().findOne({ agent_id: agentId, version_id: versionId }, { projection: { _id: 0 } });
-}
-
-/** Rebuilds the full config of a version: walks up to the nearest snapshot, then replays the deltas. */
-export async function rebuildConfig(version: AgentVersion): Promise<SerializableAgentConfig> {
-  const chain: AgentVersion[] = [];
-  let node: AgentVersion | null = version;
-  while (node && node.kind === "delta") {
-    chain.push(node);
-    node = await getCollection().findOne({ version_id: node.parent_id! });
-  }
-  if (!node) throw new Error(`broken version chain for ${version.version_id}`);
-  return chain.reverse().reduce((config, v) => applyOps(config, v.ops!), node.config!);
-}
-
-export async function deleteVersions(agentId: string): Promise<void> {
-  await getCollection().deleteMany({ agent_id: agentId });
-}
+export const agentVersions = versionStore<SerializableAgentConfig, "agent_id">("agent_versions", "agent_id");
+export const workflowVersions = versionStore<WorkflowContent, "workflow_id">("workflow_versions", "workflow_id");

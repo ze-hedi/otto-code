@@ -50,24 +50,40 @@ export type ConfigOp =
   /** A diff-match-patch text patch, used for long strings such as the system prompt. */
   | { op: "text"; path: string[]; patch: string };
 
-/** A node of an agent's version tree (collection agent_versions). Snapshots hold the full config;
- *  deltas hold only the ops from their parent. */
-export interface AgentVersion {
+/** A node of a version tree. Snapshots hold the full config; deltas hold only the ops from their parent. */
+export interface VersionNode<C> {
   version_id: string;
-  agent_id: string;
-  /** Null for the first version, or another agent's version when the agent was cloned. */
+  /** Null for the first version, or another owner's version when the owner was cloned. */
   parent_id: string | null;
-  /** 1, 2, 3… in creation order within the agent. */
+  /** 1, 2, 3… in creation order within the owner. */
   number: number;
   kind: "snapshot" | "delta";
   /** Snapshots only. */
-  config?: SerializableAgentConfig;
+  config?: C;
   /** The changes from the parent; missing only on root snapshots. */
   ops?: ConfigOp[];
   /** Number of deltas since the nearest snapshot. */
   depth: number;
   message?: string;
   created_at: Date;
+}
+
+/** A node of an agent's version tree (collection agent_versions). */
+export interface AgentVersion extends VersionNode<SerializableAgentConfig> {
+  agent_id: string;
+}
+
+/** What a workflow version holds: the parts the user edits, not the compiled state. */
+export interface WorkflowContent {
+  name: string;
+  description?: string;
+  schema: WorkflowDocument["schema"];
+  interfaceConfigs?: Record<string, InterfaceConfig>;
+}
+
+/** A node of a workflow's version tree (collection workflow_versions). */
+export interface WorkflowVersion extends VersionNode<WorkflowContent> {
+  workflow_id: string;
 }
 
 export interface InterfaceConfig {
@@ -95,6 +111,8 @@ export interface WorkflowDocument {
   /** Whether this workflow has been successfully compiled at least once. */
   compiled?: boolean;
   interfaceConfigs?: Record<string, InterfaceConfig>;
+  /** The version the content was built from. Missing on workflows created before versioning. */
+  head_version_id?: string;
   created_at: Date;
   updated_at: Date;
 }

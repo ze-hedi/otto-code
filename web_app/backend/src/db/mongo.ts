@@ -1,5 +1,5 @@
 import { MongoClient, Db } from "mongodb";
-import type { WorkflowDocument } from "../types.js";
+import type { WorkflowContent, WorkflowDocument } from "../types.js";
 
 let client: MongoClient;
 let db: Db;
@@ -41,6 +41,20 @@ export async function updateWorkflow(id: string, patch: Partial<WorkflowDocument
   await workflowsCol().updateOne(
     { workflow_id: id },
     { $set: { ...patch, updated_at: new Date() } },
+  );
+}
+
+/** Replaces the edited fields with `content`; optional fields it lacks are removed. */
+export async function setWorkflowContent(id: string, content: WorkflowContent, headVersionId: string): Promise<void> {
+  const unset: Record<string, ""> = {};
+  if (content.description === undefined) unset.description = "";
+  if (content.interfaceConfigs === undefined) unset.interfaceConfigs = "";
+  await workflowsCol().updateOne(
+    { workflow_id: id },
+    {
+      $set: { ...content, head_version_id: headVersionId, updated_at: new Date() },
+      ...(Object.keys(unset).length > 0 && { $unset: unset }),
+    },
   );
 }
 

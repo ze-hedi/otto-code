@@ -36,7 +36,9 @@ The frontend is a React 19 + Vite single-page app that provides the browser UI f
 - `web_app/frontend/src/pages/CreateProjectForm.tsx` — collects name, playground path, and description; POSTs to `/projects`.
 - `web_app/frontend/src/pages/ProjectHomePage.tsx` — a project's landing page with cards for Agents, Workflows, and the Knowledge Graph.
 - `web_app/frontend/src/pages/AgentsListPage.tsx` — lists agents in a project, with a sessions popup (list/load/delete sessions, start a new chat), plus edit, version history and delete actions.
-- `web_app/frontend/src/components/AgentVersionsPopup.tsx` — an agent's version tree (opened from the history icon on its card). Each row lists the changed config paths; expanding it fetches the version and its parent configs to show old → new values and a line diff for long text such as the system prompt, with "View full config" and "Restore". Branches made after a restore are indented under the main line.
+- `web_app/frontend/src/components/VersionsPopup.tsx` — a version tree for any document under `${baseUrl}/versions`. Each row lists the changed paths; expanding it fetches the version and its parent to show old → new values and a line diff for long text, with "View full config" and "Restore". Branches made after a restore are indented under the main line. `renderDetails` replaces the per-op view.
+- `web_app/frontend/src/components/AgentVersionsPopup.tsx` — an agent's version tree (opened from the history icon on its card).
+- `web_app/frontend/src/components/WorkflowVersionsPopup.tsx` — a workflow's version tree (History button on the workflow page). Graph changes are shown in words: nodes and links added or removed, nodes moved.
 - `web_app/frontend/src/pages/CreateAgentForm.tsx` / `EditAgentForm.tsx` — thin wrappers around `AgentFormContent`. `CreateAgentForm` locks the playground to the project path; `EditAgentForm` loads the existing config first.
 - `web_app/frontend/src/pages/HomePage.tsx` — an unused, legacy page. It links to `/agents` and `/workflow`, which no longer exist in the route table.
 

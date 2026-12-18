@@ -36,11 +36,17 @@ The routers are thin: they parse the request, call into `agent-manager` / `db/mo
 - `GET /:id/messages` — the conversation history, transformed by `transformMessages` into `thinking` / `text` / `tool` / `compaction` parts.
 - `GET /:id/stats` — session token/cost/message statistics.
 
-### `web_app/backend/src/services/versions.ts` (collection `agent_versions`)
-- Each agent edit is a node with a `parent_id`. The first version, and every 20th delta after it, is a `snapshot` holding the full config; the others are `delta`s holding only the ops from their parent: `set` / `unset` at a key path, or a `text` diff-match-patch patch for strings of 500+ characters (the system prompt).
-- `rebuildConfig` walks up to the nearest snapshot and replays the deltas. `AgentDocument.config` stays the full current config and `head_version_id` points at its version, so running an agent never replays history.
+### `web_app/backend/src/services/versions.ts` (collections `agent_versions`, `workflow_versions`)
+- `versionStore(collection, ownerKey)` builds one version tree store; `agentVersions` (keyed by `agent_id`) and `workflowVersions` (keyed by `workflow_id`) use it.
+- Each edit is a node with a `parent_id`. The first version, and every 20th delta after it, is a `snapshot` holding the full config; the others are `delta`s holding only the ops from their parent: `set` / `unset` at a key path, or a `text` diff-match-patch patch for strings of 500+ characters (the system prompt).
+- `rebuild` walks up to the nearest snapshot and replays the deltas. `AgentDocument.config` stays the full current config and `head_version_id` points at its version, so running an agent never replays history.
 - A restore moves the head; the next edit then branches from there, which makes the history a tree. A clone's first version is a snapshot whose `parent_id` points at the source agent's head (lineage only).
 - Agents created before versioning get a root snapshot of their current config the first time they are edited or their versions are listed.
+
+### `web_app/backend/src/services/workflow-store.ts`
+- A workflow version holds what the user edits: `name`, `description`, `schema` (nodes with positions, connections) and `interfaceConfigs`. Not `playground` or the compiled state (`lastCompiledSchema`, `compiled`), which the pod writes through `PATCH /internal/workflows/:id`; that route accepts only those two fields.
+- Empty `description` / `interfaceConfigs` count as absent, so saving them never makes a version. Moving a node does.
+- Agents are referenced by id and always run at their own head; a workflow version does not pin agent versions.
 
 ### `web_app/backend/src/routes/projects.ts` (mounted at `/projects`)
 - `GET /` — list projects.
@@ -54,13 +60,14 @@ The routers are thin: they parse the request, call into `agent-manager` / `db/mo
 ### `web_app/backend/src/routes/workflow-store.ts` (mounted at `/workflow-store`)
 - `POST /` — create a workflow document (requires `name` and a `schema` with `components`/`connections`).
 - `GET /` — list workflows, optionally filtered by `?playground=`.
-- `GET /:id` / `PUT /:id` — read or patch a workflow (name, description, schema, interfaceConfigs).
-- `DELETE /:id` — delete the document and its session directory under `<playground>/.otto-sessions/workflow-<id>/`.
+- `GET /:id` / `PUT /:id` — read or edit a workflow (name, description, schema, interfaceConfigs). An edit records a new version (optional `?message=` label) and returns the document.
+- `GET /:id/versions`, `GET /:id/versions/:versionId`, `POST /:id/versions/:versionId/restore` — same as for agents; a version's content is returned as `config`.
+- `DELETE /:id` — delete the document, its versions and its session directory under `<playground>/.otto-sessions/workflow-<id>/`.
 
 ## Data & config
 
 - Mongo collections: `agents`, `projects`, `workflows` (in `otto_web`), and `dashboards` (in `project_dashboard`).
-- On-disk session files under `<project.path>/.otto-sessions/` (agent JSONL files and `workflow-<id>/` directories).
+- On-disk session files under `<project.path>/.otto-sessions/` (agent JSONL files and `workflow-<id>/` directories). Each has a `meta.json` written by the pod: agent session filename → agent version, or workflow session id → workflow version.
 
 ## Gotchas
 
