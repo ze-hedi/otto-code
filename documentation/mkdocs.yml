@@ -1,0 +1,15 @@
+site_name: otto
+theme:
+  name: material
+markdown_extensions:
+  - admonition
+  - pymdownx.superfences
+nav:
+  - Home: index.md
+  - User guide:
+      - 1. Projects: projects.md
+      - 2. Agents: agents.md
+      - 2. Workflows: workflows.md
+      - 2. Knowledge graph: knowledge-graph.md
+  - Architecture:
+      - Backend: architecture/backend.md
