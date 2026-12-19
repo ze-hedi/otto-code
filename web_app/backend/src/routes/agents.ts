@@ -326,6 +326,8 @@ router.get("/:id/sessions", async (req, res) => {
         sizeBytes: stat.size,
         versionId: versions[filename] ?? null,
         versionNumber: numbers.get(versions[filename]) ?? null,
+        // The pod reopens a session on its own version; new sessions get the head
+        versionIsCurrent: !versions[filename] || versions[filename] === doc.head_version_id,
       };
     }),
   );

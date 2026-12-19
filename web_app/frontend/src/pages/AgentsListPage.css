@@ -383,6 +383,13 @@
   color: var(--text-light);
 }
 
+.session-version {
+  font-size: 12px;
+  color: var(--text-light);
+}
+
+.session-version.old { color: #f59e0b; }
+
 .session-time {
   font-size: 13px;
   color: var(--text-light);

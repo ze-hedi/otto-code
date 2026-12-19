@@ -7,8 +7,9 @@ import readline from "readline";
 import crypto from "crypto";
 import { handleEventWithClient } from "../../agents/pi-agent-utils.js";
 import {
-  WORKSPACE, deactivate, getActiveAgent, getOrActivateAgent, getSessionKey, setSessionKey, markBusy, markIdle,
-  getAgentBusyState, getBusyAgentIds, getAgentEmitter, getActiveVersion,
+  WORKSPACE, deactivate, getOrActivateAgent, getSessionKey, setSessionKey, markBusy, markIdle,
+  getAgentBusyState, getBusyAgentIds, getAgentEmitter, getSessionAgent, getLiveSessionAgent, getAgentForVersion,
+  setSessionOwner,
 } from "./agents.js";
 import { readSessionMeta, recordSessionVersion, removeSessionEntry } from "./session-meta.js";
 
@@ -50,7 +51,7 @@ router.get("/:id/status", (req, res) => {
 // ── Full system prompt (includes tool snippets) ────────────────────────────
 
 router.get("/:id/system-prompt", async (req, res) => {
-  const agent = await getOrActivateAgent(req.params.id);
+  const agent = (await getSessionAgent(req.params.id, getSessionKey(req.params.id)))?.agent;
   if (!agent) {
     res.status(404).json({ error: "Agent not found" });
     return;
@@ -211,12 +212,6 @@ router.get("/:id/subagent-sessions/:toolCallId/entries", (req, res) => {
 // ── Load a session from disk ──────────────────────────────────────────────
 
 router.post("/:id/load-session", async (req, res) => {
-  const agent = await getOrActivateAgent(req.params.id);
-  if (!agent) {
-    res.status(404).json({ error: "Agent not found" });
-    return;
-  }
-
   const { filename } = req.body;
   if (!filename || typeof filename !== "string" || !filename.endsWith(".jsonl")) {
     res.status(400).json({ error: "Invalid filename" });
@@ -232,7 +227,7 @@ router.post("/:id/load-session", async (req, res) => {
   // <agentId>-<key>.jsonl belongs to session <key>: switch to it if it's live (it may still be streaming)
   const prefix = `${req.params.id}-`;
   const key = filename.startsWith(prefix) ? filename.slice(prefix.length, -".jsonl".length) : null;
-  if (key && agent.listSessions().includes(key)) {
+  if (key && getLiveSessionAgent(req.params.id, key)?.listSessions().includes(key)) {
     setSessionKey(req.params.id, key);
     res.json({ loaded: true });
     return;
@@ -244,14 +239,23 @@ router.post("/:id/load-session", async (req, res) => {
     return;
   }
 
+  // Reopen on the version the session started on, so it keeps that prompt, tools and skills
+  const agent = await getAgentForVersion(req.params.id, readSessionMeta(SESSION_DIR)[filename] ?? null);
+  if (!agent) {
+    res.status(404).json({ error: "Agent not found" });
+    return;
+  }
+
   try {
     if (key) {
       // Reopen under its own key so it doesn't replace another session
-      await agent.createNewSession(key);
+      if (!agent.listSessions().includes(key)) await agent.createNewSession(key);
       setSessionKey(req.params.id, key);
+      setSessionOwner(req.params.id, key, agent);
     } else {
       await agent.loadSession(filePath);
       setSessionKey(req.params.id, "main");
+      setSessionOwner(req.params.id, "main", agent);
     }
     res.json({ loaded: true });
   } catch (err: any) {
@@ -272,6 +276,7 @@ router.post("/:id/new-session", async (req, res) => {
   const key = `chat-${Date.now()}`;
   await agent.createNewSession(key);
   setSessionKey(req.params.id, key);
+  setSessionOwner(req.params.id, key, agent);
   res.json({ sessionKey: key });
 });
 
@@ -285,11 +290,12 @@ router.post("/:id/chat", async (req, res) => {
     return;
   }
 
-  const agent = await getOrActivateAgent(req.params.id);
-  if (!agent) {
+  const sessionAgent = await getSessionAgent(req.params.id, sessionKey);
+  if (!sessionAgent) {
     res.status(404).json({ error: "Agent not found" });
     return;
   }
+  const { agent, versionId } = sessionAgent;
 
   const { message, images } = req.body;
   if (!message) {
@@ -309,7 +315,6 @@ router.post("/:id/chat", async (req, res) => {
     return;
   }
 
-  const versionId = getActiveVersion(req.params.id);
   const file = sessionFile(SESSION_DIR, req.params.id, sessionKey);
   if (versionId && file) await recordSessionVersion(SESSION_DIR, path.basename(file), versionId);
 
@@ -366,7 +371,7 @@ router.post("/:id/stop", async (req, res) => {
     return;
   }
 
-  const agent = getActiveAgent(req.params.id);
+  const agent = getLiveSessionAgent(req.params.id, state.sessionKey);
   if (!agent) {
     res.status(404).json({ error: "Agent not found" });
     return;
@@ -384,7 +389,7 @@ router.post("/:id/stop", async (req, res) => {
 // ── Tool approval endpoints ───────────────────────────────────────────────
 
 router.post("/:id/tool-approve", (req, res) => {
-  const agent = getActiveAgent(req.params.id);
+  const agent = getLiveSessionAgent(req.params.id, getSessionKey(req.params.id));
   if (!agent) { res.status(404).json({ error: "Agent not found" }); return; }
   const { toolCallId } = req.body as { toolCallId?: string };
   if (!toolCallId) { res.status(400).json({ error: "toolCallId is required" }); return; }
@@ -393,7 +398,7 @@ router.post("/:id/tool-approve", (req, res) => {
 });
 
 router.post("/:id/tool-reject", (req, res) => {
-  const agent = getActiveAgent(req.params.id);
+  const agent = getLiveSessionAgent(req.params.id, getSessionKey(req.params.id));
   if (!agent) { res.status(404).json({ error: "Agent not found" }); return; }
   const { toolCallId, comment } = req.body as { toolCallId?: string; comment?: string };
   if (!toolCallId) { res.status(400).json({ error: "toolCallId is required" }); return; }
@@ -510,7 +515,7 @@ function transformMessages(rawMessages: any[]): ChatMsg[] {
 }
 
 router.get("/:id/messages", async (req, res) => {
-  const agent = await getOrActivateAgent(req.params.id);
+  const agent = (await getSessionAgent(req.params.id, getSessionKey(req.params.id)))?.agent;
   if (!agent) {
     res.status(404).json({ error: "Agent not found" });
     return;
@@ -526,7 +531,7 @@ router.get("/:id/messages", async (req, res) => {
 });
 
 router.get("/:id/stats", (req, res) => {
-  const agent = getActiveAgent(req.params.id);
+  const agent = getLiveSessionAgent(req.params.id, getSessionKey(req.params.id));
   if (!agent) {
     res.status(404).json({ error: "Agent not running" });
     return;

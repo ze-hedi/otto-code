@@ -40,6 +40,8 @@ interface SessionInfo {
   sessionId: string | null
   createdAt: string | null
   sizeBytes: number
+  versionNumber: number | null
+  versionIsCurrent: boolean
 }
 
 function timeAgo(date: string): string {
@@ -408,6 +410,14 @@ export function AgentsListPage() {
                     {busySessions.includes(s.sessionKey) && <span className="busy-spinner" title="Running" />}
                     <span className="session-key" title={s.sessionKey}>{s.title || s.sessionKey}</span>
                     <span className="session-size">{formatBytes(s.sizeBytes)}</span>
+                    {s.versionNumber != null && (
+                      <span
+                        className={`session-version${s.versionIsCurrent ? '' : ' old'}`}
+                        title={s.versionIsCurrent ? 'Runs the current version' : 'Reopens on the version it started on, not the current one'}
+                      >
+                        v{s.versionNumber}{!s.versionIsCurrent && ' · older'}
+                      </span>
+                    )}
                   </div>
                   <div className="session-row-right">
                     {s.createdAt && (

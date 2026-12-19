@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { getAgentDoc, getAllAgentDocs } from "../services/agent-manager.js";
+import { getAgentDoc, getAllAgentDocs, getVersionConfig } from "../services/agent-manager.js";
 import {
   getDb, getObservabilityAgent, getSignal, getWorkflow, setSessionTitle, setSignalResult, updateWorkflow,
 } from "../db/mongo.js";
@@ -24,6 +24,16 @@ router.get("/agents/:id", async (req, res) => {
     return;
   }
   res.json(doc);
+});
+
+// One version's config, so a session reopens on the version it started on
+router.get("/agents/:id/versions/:versionId", async (req, res) => {
+  const result = await getVersionConfig(req.params.id, req.params.versionId);
+  if (!result) {
+    res.status(404).json({ error: "Version not found" });
+    return;
+  }
+  res.json({ config: result.config });
 });
 
 // The project's agents, for a workflow's AgentsStorage (agents are scoped by playground path)

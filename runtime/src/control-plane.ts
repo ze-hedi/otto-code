@@ -25,6 +25,11 @@ export function fetchAgentDoc(agentId: string): Promise<AgentDoc | null> {
   return call(`/agents/${agentId}`);
 }
 
+/** One version's full config, to reopen a session on the version it started on. Null on 404. */
+export function fetchAgentVersion(agentId: string, versionId: string): Promise<{ config: any } | null> {
+  return call(`/agents/${agentId}/versions/${versionId}`);
+}
+
 /** Every agent of this pod's project. */
 export async function fetchProjectAgents(): Promise<AgentDoc[]> {
   return (await call<AgentDoc[]>(`/projects/${PROJECT_ID}/agents`)) ?? [];
