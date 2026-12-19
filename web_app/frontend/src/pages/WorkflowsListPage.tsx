@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
+import { WorkflowVersionsPopup } from '../components/WorkflowVersionsPopup'
 import './WorkflowsListPage.css'
 
 interface SavedWorkflow {
@@ -16,6 +17,10 @@ interface WorkflowSession {
   agentCount: number
   /** The workflow version the session started on; null for sessions from before versioning. */
   versionId: string | null
+}
+
+const INTERFACE_NAMES: Record<string, string> = {
+  delegate: 'Delegate', forward: 'Forward', accumulate: 'Accumulate', route: 'Route',
 }
 
 function timeAgo(date: string): string {
@@ -50,6 +55,9 @@ export function WorkflowsListPage() {
   const [popupBusy, setPopupBusy] = useState(false)
 
   const [toDelete, setToDelete] = useState<SavedWorkflow | null>(null)
+  const [historyOf, setHistoryOf] = useState<SavedWorkflow | null>(null)
+  // Agent id → name, to label the nodes in a workflow's version history
+  const [agentNames, setAgentNames] = useState<Map<string, string>>(new Map())
   const [deleting, setDeleting] = useState(false)
 
   useEffect(() => {
@@ -65,8 +73,15 @@ export function WorkflowsListPage() {
         const url = path
           ? `http://localhost:4000/workflow-store?playground=${encodeURIComponent(path)}`
           : 'http://localhost:4000/workflow-store'
-        const res = await fetch(url)
+        const [res, agentsRes] = await Promise.all([
+          fetch(url),
+          fetch(path ? `http://localhost:4000/agents?playground=${encodeURIComponent(path)}` : 'http://localhost:4000/agents'),
+        ])
         if (res.ok) setWorkflows(await res.json())
+        if (agentsRes.ok) {
+          const agents: { agent_id: string; config: { name?: string } }[] = await agentsRes.json()
+          setAgentNames(new Map(agents.map(a => [a.agent_id, a.config.name ?? a.agent_id])))
+        }
       } catch {
         setError('Failed to load workflows')
       } finally {
@@ -182,13 +197,26 @@ export function WorkflowsListPage() {
             >
               <div className="wfl-card-header">
                 <span className="wfl-card-name">{wf.name}</span>
-                <button
-                  className="wfl-delete-btn"
-                  title="Delete workflow"
-                  onClick={e => { e.stopPropagation(); setToDelete(wf) }}
-                >
-                  Delete
-                </button>
+                <div className="wfl-card-actions">
+                  <button
+                    className="wfl-history-btn"
+                    title="Version history"
+                    onClick={e => { e.stopPropagation(); setHistoryOf(wf) }}
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                      <polyline points="3 3 3 8 8 8" />
+                      <polyline points="12 7 12 12 15 15" />
+                    </svg>
+                  </button>
+                  <button
+                    className="wfl-delete-btn"
+                    title="Delete workflow"
+                    onClick={e => { e.stopPropagation(); setToDelete(wf) }}
+                  >
+                    Delete
+                  </button>
+                </div>
               </div>
               {wf.description && <span className="wfl-card-desc">{wf.description}</span>}
               <div className="wfl-card-footer">
@@ -267,6 +295,19 @@ export function WorkflowsListPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {historyOf && (
+        <WorkflowVersionsPopup
+          workflowId={historyOf.workflow_id}
+          workflowName={historyOf.name}
+          nameOf={id => agentNames.get(id) ?? INTERFACE_NAMES[id] ?? 'Deleted agent'}
+          onClose={() => setHistoryOf(null)}
+          onRestored={doc => {
+            const restored = doc as SavedWorkflow
+            setWorkflows(prev => prev.map(w => w.workflow_id === restored.workflow_id ? restored : w))
+          }}
+        />
       )}
 
       {toDelete && (

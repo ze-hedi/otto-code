@@ -140,6 +140,25 @@
 
 .wfl-delete-btn:hover { color: #e74c3c; border-color: #e74c3c; }
 
+.wfl-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.wfl-history-btn {
+  display: flex;
+  align-items: center;
+  background: none;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  padding: 5px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.wfl-history-btn:hover { color: var(--accent); border-color: var(--accent); }
+
 .wfl-overlay {
   position: fixed;
   inset: 0;
