@@ -53,6 +53,9 @@ export interface SubAgentToolConfig {
   tools?: ToolInput[];
   /** Per-call setup: build the first message and extra tools from the call's params */
   prepare?: (params: any) => { task: string; tools?: ToolInput[] };
+  /** Runs the sub-agent elsewhere (e.g. on the pod of its playground) instead of in this process.
+   *  Relays its events to `onEvent` and resolves with its last answer. */
+  run?: (task: string, toolCallId: string, onEvent: EventCallback, signal?: AbortSignal) => Promise<string>;
   parameters?: TSchema;
   promptSnippet?: string;
   promptGuidelines?: string[];

@@ -24,33 +24,39 @@ export async function podResponse(
 
 /** Handler sending the request to `<prefix><same path>` on the pod and streaming the answer back (SSE included). */
 export function forwardTo(prefix: string, role: RuntimeRole = "main") {
-  return async (req: Request, res: Response): Promise<void> => {
-    const abort = new AbortController();
-    res.on("close", () => abort.abort()); // the browser left: stop the pod request
-    try {
-      const hasBody = req.method === "POST" || req.method === "PUT";
-      const pod = await podResponse(req.params.projectId as string | undefined, prefix + req.url, {
-        method: req.method,
-        ...(hasBody && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(req.body ?? {}) }),
-        signal: abort.signal,
-      }, role);
-      if (!pod) {
-        res.status(404).json({ error: "project not found" });
-        return;
-      }
-      res.status(pod.status);
-      for (const h of ["content-type", "cache-control"]) {
-        const v = pod.headers.get(h);
-        if (v) res.setHeader(h, v);
-      }
-      res.flushHeaders();
-      if (pod.body) await pipeline(Readable.fromWeb(pod.body as any), res);
-      else res.end();
-    } catch (err) {
-      if (abort.signal.aborted) return;
-      console.error("[forward]", req.method, req.originalUrl, err);
-      if (!res.headersSent) res.status(502).json({ error: err instanceof Error ? err.message : String(err) });
-      else res.end();
+  return (req: Request, res: Response): Promise<void> =>
+    proxy(req, res, req.params.projectId as string | undefined, prefix + req.url, role);
+}
+
+/** Sends the request to `podPath` on the project's pod and streams the answer back (SSE included). */
+export async function proxy(
+  req: Request, res: Response, projectId: string | undefined, podPath: string, role: RuntimeRole = "main",
+): Promise<void> {
+  const abort = new AbortController();
+  res.on("close", () => abort.abort()); // the caller left: stop the pod request
+  try {
+    const hasBody = req.method === "POST" || req.method === "PUT";
+    const pod = await podResponse(projectId, podPath, {
+      method: req.method,
+      ...(hasBody && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(req.body ?? {}) }),
+      signal: abort.signal,
+    }, role);
+    if (!pod) {
+      res.status(404).json({ error: "project not found" });
+      return;
     }
-  };
+    res.status(pod.status);
+    for (const h of ["content-type", "cache-control"]) {
+      const v = pod.headers.get(h);
+      if (v) res.setHeader(h, v);
+    }
+    res.flushHeaders();
+    if (pod.body) await pipeline(Readable.fromWeb(pod.body as any), res);
+    else res.end();
+  } catch (err) {
+    if (abort.signal.aborted) return;
+    console.error("[forward]", req.method, req.originalUrl, err);
+    if (!res.headersSent) res.status(502).json({ error: err instanceof Error ? err.message : String(err) });
+    else res.end();
+  }
 }

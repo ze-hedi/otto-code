@@ -6,6 +6,7 @@ import { shutdownAgents } from "./agents.js";
 import agentRoutes from "./routes.js";
 import evalRoutes from "./eval-routes.js";
 import workflowRoutes from "./workflow-routes.js";
+import subAgentRoutes from "./subagents.js";
 
 const PORT = Number(process.env.PORT ?? 8080);
 const RUNTIME_TOKEN = process.env.RUNTIME_TOKEN;
@@ -40,6 +41,7 @@ if (ROLE === "eval") {
 } else {
   app.use("/agents", agentRoutes);
   app.use("/workflows", workflowRoutes);
+  app.use("/subagents", subAgentRoutes);
 }
 
 const server = app.listen(PORT, () => {

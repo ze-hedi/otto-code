@@ -11,6 +11,7 @@ import {
 } from "../../agents/workflow-interface.js";
 import { fetchProjectAgents } from "./control-plane.js";
 import { WORKSPACE, apiKeyFor } from "./agents.js";
+import { remoteSubAgents } from "./subagents.js";
 
 /** User overrides of an interface tool, stored on the workflow doc */
 export interface InterfaceConfig {
@@ -100,10 +101,8 @@ export async function buildAgentsStorage(): Promise<AgentsStorage> {
 
   for (const doc of agentDocs) {
     const c = doc.config;
-    // The project's playground is mounted at WORKSPACE, whatever its path on the host
-    const subAgents = c.subAgents && Object.fromEntries(
-      Object.entries(c.subAgents).map(([k, sa]: [string, any]) => [k, { ...sa, playground: WORKSPACE }]),
-    );
+    // Sub-agents run on the pod of their own playground
+    const subAgents = remoteSubAgents(c.subAgents);
     agentMap.set(doc.agent_id, {
       name: c.name,
       model: c.model,

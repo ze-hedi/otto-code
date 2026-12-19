@@ -2,6 +2,7 @@ import { EventEmitter } from "events";
 import { RawPiAgent } from "../../agents/raw-pi-agent.js";
 import type { RawPiAgentConfig } from "../../agents/pi-agent-configs.js";
 import { fetchAgentDoc, fetchAgentVersion } from "./control-plane.js";
+import { remoteSubAgents } from "./subagents.js";
 
 export const WORKSPACE = process.env.WORKSPACE ?? "/workspace";
 
@@ -48,10 +49,8 @@ function liveKey(agentId: string, versionId: string | null): string {
 }
 
 function buildAgent(agentId: string, c: any): RawPiAgent {
-  // The project's playground is mounted at WORKSPACE, whatever its path on the host
-  const subAgents = c.subAgents && Object.fromEntries(
-    Object.entries(c.subAgents).map(([k, sa]: [string, any]) => [k, { ...sa, playground: WORKSPACE }]),
-  );
+  // Sub-agents run on the pod of their own playground
+  const subAgents = remoteSubAgents(c.subAgents);
   const rawConfig: RawPiAgentConfig = {
     name: c.name,
     agentId,

@@ -1,6 +1,6 @@
 import { Type } from "typebox";
 import { PiAgent } from "./pi-agent.js";
-import { ToolInput, SubAgentToolConfig , PersistantSubAgentToolConfig} from "./pi-agent-types.js";
+import { ToolInput, SubAgentToolConfig , PersistantSubAgentToolConfig, EventCallback } from "./pi-agent-types.js";
 import { RawPiAgent } from "./raw-pi-agent.js";
 import type { TSchema } from "typebox";
 import {handleEvent} from "./pi-agent-utils"; 
@@ -96,58 +96,60 @@ export function createSubAgentTool(config: SubAgentToolConfig): ToolInput {
         return { content: [{ type: "text", text: `Error: invalid sub-agent input: ${msg}` }], isError: true };
       }
 
-      const agent = new RawPiAgent({
-        name: config.name,
-        // one session file per call: a shared file would leak history between calls and collide in parallel
-        agentId: `${config.name}-${toolCallId}`,
-        model: config.model,
-        systemPrompt: config.systemPrompt,
-        builtInTools: config.builtInTools,
-        playground: config.playground,
-        skills: config.skills,
-        mcpServers: config.mcpServers,
-        tools,
+      if (signal?.aborted) return { content: [{ type: "text", text: "Aborted" }], isError: true };
+      const onEvent: EventCallback = (event) => onUpdate?.({
+        content: [{ type: "text", text: "" }],
+        details: { subagentEvent: true, event },
       });
 
-      if (signal?.aborted) {
-        await agent.disconnectMcp().catch(() => {});
-        return { content: [{ type: "text", text: "Aborted" }], isError: true };
-      }
-      // volatile sub-agent lives only in this call, so the parent's abort must reach it here
-      const onAbort = () => { agent.abort().catch(() => {}); };
-      signal?.addEventListener("abort", onAbort, { once: true });
-
       try {
-        await agent.execute(task, undefined, onUpdate ? (event) => {
-          onUpdate({
-            content: [{ type: "text", text: "" }],
-            details: { subagentEvent: true, event },
-          });
-        } : undefined);
-
-        const messages = await agent.getMessages();
-        const last = messages.filter((m) => m.role === "assistant").at(-1);
-        
-        let output = "";
-        if (last) {
-          if (typeof last.content === "string") {
-            output = last.content;
-          } else if (Array.isArray(last.content)) {
-            output = last.content
-              .filter((b: any) => b.type === "text")
-              .map((b: any) => b.text)
-              .join("\n");
-          }
-        }
-
+        const output = config.run
+          ? await config.run(task, toolCallId, onEvent, signal)
+          : await runSubAgent({ ...config, tools }, task, toolCallId, onEvent, signal);
         return { content: [{ type: "text", text: output || "(no output)" }] };
       } catch (err) {
+        if (signal?.aborted) return { content: [{ type: "text", text: "Aborted" }], isError: true };
         const msg = err instanceof Error ? err.message : String(err);
         return { content: [{ type: "text", text: `Error: subagent didn't get launched ${msg}` }], isError: true };
-      } finally {
-        signal?.removeEventListener("abort", onAbort);
-        await agent.disconnectMcp().catch(() => {});
       }
     },
   };
+}
+
+/** Runs a volatile sub-agent in this process and returns its last answer. */
+export async function runSubAgent(
+  config: SubAgentToolConfig, task: string, toolCallId: string, onEvent?: EventCallback, signal?: AbortSignal,
+): Promise<string> {
+  const agent = new RawPiAgent({
+    name: config.name,
+    // one session file per call: a shared file would leak history between calls and collide in parallel
+    agentId: `${config.name}-${toolCallId}`,
+    model: config.model,
+    systemPrompt: config.systemPrompt,
+    builtInTools: config.builtInTools,
+    playground: config.playground,
+    skills: config.skills,
+    mcpServers: config.mcpServers,
+    tools: config.tools,
+  });
+  // volatile sub-agent lives only in this call, so the parent's abort must reach it here
+  const onAbort = () => { agent.abort().catch(() => {}); };
+  signal?.addEventListener("abort", onAbort, { once: true });
+
+  try {
+    if (signal?.aborted) throw new Error("Aborted");
+    await agent.execute(task, undefined, onEvent);
+
+    const messages = await agent.getMessages();
+    const last = messages.filter((m) => m.role === "assistant").at(-1);
+    if (!last) return "";
+    if (typeof last.content === "string") return last.content;
+    return last.content
+      .filter((b: any) => b.type === "text")
+      .map((b: any) => b.text)
+      .join("\n");
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
+    await agent.disconnectMcp().catch(() => {});
+  }
 }

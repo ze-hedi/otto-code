@@ -1,8 +1,10 @@
 import { Router } from "express";
+import path from "path";
 import { getAgentDoc, getAllAgentDocs, getVersionConfig } from "../services/agent-manager.js";
 import {
   getDb, getObservabilityAgent, getSignal, getWorkflow, setSessionTitle, setSignalResult, updateWorkflow,
 } from "../db/mongo.js";
+import { proxy } from "../services/pod-proxy.js";
 import type { ProjectDocument } from "../types.js";
 
 // Called by the runtime pods (Bearer RUNTIME_TOKEN), which have no access to Mongo
@@ -63,6 +65,23 @@ router.patch("/workflows/:id", async (req, res) => {
     ...(compiled !== undefined && { compiled }),
   });
   res.json({ ok: true });
+});
+
+// A volatile sub-agent runs on the pod of the project owning its playground (the caller's without one);
+// its SSE answer streams back through here to the calling pod.
+router.post("/subagents/run", async (req, res) => {
+  const { config, projectId } = req.body ?? {};
+  let target = projectId as string | undefined;
+  if (config?.playground) {
+    const wanted = path.resolve(config.playground);
+    const projects = await getDb().collection<ProjectDocument>("projects").find().toArray();
+    target = projects.find((p) => path.resolve(p.path) === wanted)?.project_id;
+    if (!target) {
+      res.status(404).json({ error: `No project has the playground ${config.playground}: create one for this sub-agent` });
+      return;
+    }
+  }
+  await proxy(req, res, target, "/subagents/run");
 });
 
 // ── Observability: the eval pod runs the LLM jobs, Mongo stays here ──────
