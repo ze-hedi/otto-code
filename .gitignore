@@ -11,3 +11,5 @@ database/
 web_app/storage/
 runtime/node_modules/
 .otto-eval/
+storage*/
+web_app/storage*/
