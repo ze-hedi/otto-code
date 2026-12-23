@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
+import { CircleAlert, LayoutDashboard } from 'lucide-react'
 import './DashboardsPage.css'
 
 interface DashboardTask {
@@ -56,7 +57,7 @@ export function DashboardsPage() {
   const navigate = useNavigate()
 
   useEffect(() => {
-    fetch('http://localhost:4000/dashboards')
+    fetch(`http://${process.env.OTTO_NODE_ADDR}/dashboards`)
       .then(r => r.ok ? r.json() : [])
       .then(data => setDashboards(data))
       .catch(() => {})

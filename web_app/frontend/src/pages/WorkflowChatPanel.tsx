@@ -64,7 +64,7 @@ export function WorkflowChatPanel({ agentId, agentName, allAgents, onSelectAgent
       const loaded: Record<string, ChatMessage[]> = {}
       await Promise.all(allAgents.map(async (a) => {
         try {
-          const res = await fetch(`http://localhost:4000/projects/${projectId}/workflows/agent-messages?agentId=${encodeURIComponent(a.id)}`)
+          const res = await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/workflows/agent-messages?agentId=${encodeURIComponent(a.id)}`)
           if (res.ok) {
             const msgs = await res.json()
             if (msgs.length > 0) loaded[a.id] = msgs
@@ -78,14 +78,14 @@ export function WorkflowChatPanel({ agentId, agentName, allAgents, onSelectAgent
 
       // 2. Check if workflow is currently running — if so, resubscribe to events
       try {
-        const statusRes = await fetch(`http://localhost:4000/projects/${projectId}/workflows/status`)
+        const statusRes = await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/workflows/status`)
         if (!statusRes.ok || cancelled) return
         const status = await statusRes.json()
         if (!status.busy || cancelled) return
 
         // Workflow is running — subscribe to events stream
         setWorkflowRunning(true)
-        const eventsRes = await fetch(`http://localhost:4000/projects/${projectId}/workflows/events`, {
+        const eventsRes = await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/workflows/events`, {
           signal: controller.signal,
         })
         if (!eventsRes.ok || cancelled) return
@@ -268,7 +268,7 @@ export function WorkflowChatPanel({ agentId, agentName, allAgents, onSelectAgent
     // ── /compact: plain JSON request, no SSE ────────────────────────────
     if (text === '/compact') {
       try {
-        const res = await fetch(`http://localhost:4000/projects/${projectId}/workflows/chat-agent`, {
+        const res = await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/workflows/chat-agent`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ agentId, message: text }),
@@ -311,7 +311,7 @@ export function WorkflowChatPanel({ agentId, agentName, allAgents, onSelectAgent
     }))
 
     try {
-      const res = await fetch(`http://localhost:4000/projects/${projectId}/workflows/chat-agent`, {
+      const res = await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/workflows/chat-agent`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ agentId, message: text }),
@@ -362,7 +362,7 @@ export function WorkflowChatPanel({ agentId, agentName, allAgents, onSelectAgent
     const body: any = { agentId: targetAgentId, toolCallId }
     if (!approve && comment) body.comment = comment
     try {
-      await fetch(`http://localhost:4000/projects/${projectId}/workflows/${endpoint}`, {
+      await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/workflows/${endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -388,7 +388,7 @@ export function WorkflowChatPanel({ agentId, agentName, allAgents, onSelectAgent
   // Aborts the agent whose chat is shown; the stream stays open for the other agents
   async function stop() {
     try {
-      const res = await fetch(`http://localhost:4000/projects/${projectId}/workflows/abort-agent`, {
+      const res = await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/workflows/abort-agent`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ agentId }),

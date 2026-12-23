@@ -34,7 +34,7 @@ export function SessionStatsPanel({ agentId, show, onClose }: SessionStatsPanelP
     if (!agentId) return
     setStatsLoading(true)
     try {
-      const res = await fetch(`http://localhost:4000/projects/${projectId}/agents/${agentId}/stats`)
+      const res = await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/agents/${agentId}/stats`)
       if (res.ok) setStats(await res.json())
       else setStats(null)
     } catch {

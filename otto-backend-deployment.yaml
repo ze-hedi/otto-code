@@ -1,0 +1,28 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: otto-backend
+  namespace: otto
+spec:
+  replicas: 1 
+  strategy: 
+    type: Recreate
+  selector: 
+    matchLabels: 
+      app: otto-backend
+  template: 
+    metadata: 
+      labels:
+        app: otto-backend
+    spec: 
+      serviceAccountName: otto-backend
+      containers: 
+      - name: backend 
+        image: otto-backend:latest
+        imagePullPolicy: IfNotPresent
+        envFrom: 
+        - secretRef: 
+            name: otto-backend-secrets
+        - configMapRef: 
+            name: otto-backend-config
+      

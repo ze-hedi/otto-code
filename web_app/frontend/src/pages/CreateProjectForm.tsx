@@ -27,7 +27,7 @@ export function CreateProjectForm() {
     setError('')
     setSubmitting(true)
     try {
-      const res = await fetch('http://localhost:4000/projects', {
+      const res = await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, path, ...(description && { description }) }),
@@ -42,7 +42,7 @@ export function CreateProjectForm() {
       // fetch rejects with a TypeError when the backend can't be reached at all.
       setError(
         err instanceof TypeError
-          ? 'The backend on localhost:4000 may be down.'
+          ? `The backend on ${process.env.OTTO_NODE_ADDR} may be down.`
           : err.message || 'Failed to create project',
       )
     } finally {

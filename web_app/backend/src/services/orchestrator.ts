@@ -225,13 +225,13 @@ function deploymentName(projectId: string, role: RuntimeRole): string {
   return role === "main" ? serviceName(projectId) : `${serviceName(projectId)}-${role}`;
 }
 
-function notFound(err: any): null {
+export function notFound(err: any): null {
   if (err?.code === 404) return null;
   throw err;
 }
 
 /** Another caller (e.g. a second backend) created it first: fine */
-function alreadyExists(err: any): void {
+export function alreadyExists(err: any): void {
   if (err?.code === 409) return;
   throw err;
 }

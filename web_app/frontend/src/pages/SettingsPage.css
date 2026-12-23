@@ -1,0 +1,67 @@
+/* Settings ("/settings"). Page layout, cards, badges, the switch and states come from ui.css;
+   this file only lays out an MCP server card. */
+
+.card-grid.sp-grid {
+  grid-template-columns: 1fr;
+}
+
+.sp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 16px 14px;
+}
+
+.sp-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sp-card-name {
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.sp-switch {
+  margin-left: auto;
+}
+
+.sp-card-desc {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
+.sp-urls {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sp-url {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* Mono set here rather than with .mono: CreateAgentForm.css still forces .mono to 15px !important. */
+.sp-url-text {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sp-error {
+  margin-top: 4px;
+}

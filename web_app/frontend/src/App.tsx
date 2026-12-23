@@ -17,6 +17,7 @@ import { DashboardsPage } from './pages/DashboardsPage'
 import { DashboardDetailPage } from './pages/DashboardDetailPage'
 import { KnowledgeGraphPage } from './pages/KnowledgeGraphPage'
 import { BendersPage } from './pages/BendersPage'
+import { SettingsPage } from './pages/SettingsPage'
 import { Sidebar } from './components/Sidebar'
 import { RuntimeGate } from './components/RuntimeGate'
 import './App.css'
@@ -54,6 +55,7 @@ function App() {
         </Route>
         <Route path="/dashboards" element={<DashboardsPage />} />
         <Route path="/dashboards/:dashboardId" element={<DashboardDetailPage />} />
+        <Route path="/settings" element={<SettingsPage />} />
       </Routes>
       </div>
       </div>

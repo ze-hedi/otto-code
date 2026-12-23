@@ -1,7 +1,7 @@
 // Shapes of the knowledge graph service's payloads (mcp/servers/knowledge-graph, proxied by the
 // backend at /knowledge-graphs) and of the graph page's saved layout.
 
-export const API = 'http://localhost:4000/knowledge-graphs';
+export const API = `http://${process.env.OTTO_NODE_ADDR}/knowledge-graphs`;
 
 export type UseKind = 'inherits' | 'implements' | 'member' | 'signature' | 'body';
 /** Strongest coupling first: an edge with several kinds is drawn as its first enabled one. */

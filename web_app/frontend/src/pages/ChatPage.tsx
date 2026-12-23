@@ -217,7 +217,7 @@ export function ChatPage() {
 
   useEffect(() => {
     if (!agentId) return
-    fetch(`http://localhost:4000/projects/${projectId}/agents/${agentId}`)
+    fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/agents/${agentId}`)
       .then(r => r.ok ? r.json() : null)
       .then(doc => { if (doc?.config) setAgentConfig(doc.config) })
       .catch(() => {})
@@ -232,12 +232,12 @@ export function ChatPage() {
     ;(async () => {
       try {
         // Load existing messages
-        const msgsRes = await fetch(`http://localhost:4000/projects/${projectId}/agents/${agentId}/messages`, { signal: controller.signal })
+        const msgsRes = await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/agents/${agentId}/messages`, { signal: controller.signal })
         const msgs: ChatMessage[] = msgsRes.ok ? await msgsRes.json() : []
         if (msgs.length > 0) setMessages(msgs)
 
         // Check if agent is currently streaming
-        const statusRes = await fetch(`http://localhost:4000/projects/${projectId}/agents/${agentId}/status`, { signal: controller.signal })
+        const statusRes = await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/agents/${agentId}/status`, { signal: controller.signal })
         const status = await statusRes.json()
 
         if (status.busy) {
@@ -263,7 +263,7 @@ export function ChatPage() {
           }
 
           // Subscribe to the event stream for remaining events
-          const eventsRes = await fetch(`http://localhost:4000/projects/${projectId}/agents/${agentId}/events`, { signal: controller.signal })
+          const eventsRes = await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/agents/${agentId}/events`, { signal: controller.signal })
           if (eventsRes.ok && eventsRes.body) {
             await processSSEStream(eventsRes.body.getReader(), parts, updateMessage, collapseSubagent)
           }
@@ -280,7 +280,7 @@ export function ChatPage() {
 
   useEffect(() => {
     if (!showDetails || !agentId) return
-    fetch(`http://localhost:4000/projects/${projectId}/agents/${agentId}/system-prompt`)
+    fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/agents/${agentId}/system-prompt`)
       .then(r => r.ok ? r.json() : null)
       .then(data => {
         if (data?.systemPrompt) {
@@ -310,7 +310,7 @@ export function ChatPage() {
     if (text === '/compact') {
       setMessages(prev => [...prev, { role: 'user', content: '/compact', parts: [] }])
       try {
-        const res = await fetch(`http://localhost:4000/projects/${projectId}/agents/${agentId}/chat`, {
+        const res = await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/agents/${agentId}/chat`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ message: text }),
@@ -351,7 +351,7 @@ export function ChatPage() {
     }
 
     try {
-      const res = await fetch(`http://localhost:4000/projects/${projectId}/agents/${agentId}/chat`, {
+      const res = await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/agents/${agentId}/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: text, images: sentImages }),
@@ -379,7 +379,7 @@ export function ChatPage() {
     const body: any = { toolCallId }
     if (!approve && comment) body.comment = comment
     try {
-      await fetch(`http://localhost:4000/projects/${projectId}/agents/${agentId}/${endpoint}`, {
+      await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/agents/${agentId}/${endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -404,7 +404,7 @@ export function ChatPage() {
     abortRef.current?.abort()
     // Tell the backend to abort the agent
     try {
-      await fetch(`http://localhost:4000/projects/${projectId}/agents/${agentId}/stop`, { method: 'POST' })
+      await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/agents/${agentId}/stop`, { method: 'POST' })
     } catch {}
     setBusy(false)
   }
@@ -413,7 +413,7 @@ export function ChatPage() {
   // reopened from the agent's sessions. The typed draft and attached images are kept.
   async function newChat() {
     try {
-      const res = await fetch(`http://localhost:4000/projects/${projectId}/agents/${agentId}/new-session`, { method: 'POST' })
+      const res = await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/agents/${agentId}/new-session`, { method: 'POST' })
       if (!res.ok) return
       abortRef.current?.abort() // detach from the old stream without stopping it
       setBusy(false)

@@ -26,7 +26,7 @@ import { ResetZoomButton, useChartZoom } from "./zoom";
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Title, Tooltip, Legend);
 
-export const API = "http://localhost:4000/benders";
+export const API = `http://${process.env.OTTO_NODE_ADDR}/benders`;
 
 interface PlotData {
   iteration: number[];

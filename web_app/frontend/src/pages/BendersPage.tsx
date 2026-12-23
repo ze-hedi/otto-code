@@ -43,7 +43,7 @@ export function BendersPage() {
   }, [])
 
   useEffect(() => {
-    fetch('http://localhost:4000/projects')
+    fetch(`http://${process.env.OTTO_NODE_ADDR}/projects`)
       .then(r => r.json())
       .then((projects: { project_id: string; name: string }[]) =>
         setProjectName(projects.find(p => p.project_id === projectId)?.name ?? null),

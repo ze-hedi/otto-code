@@ -1,15 +1,14 @@
 import { Router, type Response } from "express";
 import { getDb } from "../db/mongo.js";
 import type { KgLayoutDocument } from "../types.js";
+import { mcpServers } from "./mcp-servers.js";
 
 const router = Router();
 
 // The knowledge graph service (mcp/servers/knowledge-graph) owns every query on the graphs;
 // this route forwards the reads the graph page needs and keeps the page's layout per graph.
-const KG_URL = process.env.KG_URL || "http://localhost:8100";
-const KG_START =
-  "cd mcp/servers/knowledge-graph && docker compose up -d && " +
-  "uv run uvicorn app.main:app --host 127.0.0.1 --port 8100";
+// Its pod by default (KG_URL=http://localhost:8100 for one run with uvicorn on the host)
+const KG_URL = process.env.KG_URL || mcpServers.baseUrl("knowledge-graph");
 
 async function forward(res: Response, path: string) {
   let upstream: globalThis.Response;
@@ -17,7 +16,7 @@ async function forward(res: Response, path: string) {
     upstream = await fetch(KG_URL + path);
   } catch {
     res.status(502).json({
-      error: `The knowledge graph service is not reachable at ${KG_URL}. Start it with: ${KG_START}`,
+      error: `The knowledge graph service is not reachable at ${KG_URL}. Start it from the Settings page.`,
     });
     return;
   }

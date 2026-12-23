@@ -1,0 +1,40 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: 
+  name: arxiv-mcp
+  namespace: otto-mcps
+spec: 
+  replicas: 1 
+  strategy: 
+    type: Recreate 
+  selector: 
+    matchLabels: 
+      app: arxiv-mcp
+  template: 
+    metadata: 
+      labels: 
+        app: arxiv-mcp
+    spec : 
+      containers: 
+      - name: arxiv-mcp 
+        image: arxiv-mcp:latest
+        imagePullPolicy: IfNotPresent
+        env: 
+        - name: ALLOWED_HOSTS
+          value: arxiv-mcp-svc.otto-mcps.svc.cluster.local
+---
+apiVersion: v1 
+kind: Service 
+metadata: 
+  name: arxiv-mcp-svc 
+  namespace: otto-mcps
+spec : 
+  type: ClusterIP 
+  selector : 
+    app : arxiv-mcp 
+  ports: 
+    - name: http
+      port: 80
+      targetPort: 8000
+
+

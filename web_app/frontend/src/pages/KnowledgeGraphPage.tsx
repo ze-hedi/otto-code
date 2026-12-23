@@ -113,7 +113,7 @@ export function KnowledgeGraphPage() {
   useEffect(() => {
     (async () => {
       try {
-        const res = await fetch('http://localhost:4000/projects');
+        const res = await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects`);
         const projects: { project_id: string; name: string; path: string }[] = res.ok ? await res.json() : [];
         const found = projects.find(p => p.project_id === projectId);
         setProject(found ? { name: found.name, path: found.path } : null);

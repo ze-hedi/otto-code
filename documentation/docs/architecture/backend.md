@@ -108,3 +108,55 @@ Not covered (acceptable for a local setup):
 - All pods share one node, and that node shares the host's Linux kernel.
 - Pods can reach the network.
 - Every pod receives the LLM API keys, from the `otto-runtime-secrets` Secret.
+
+## 2. MCP servers as pods
+
+The MCP servers agents use run in the same cluster, one pod each, shared by every project. The
+**Settings** page lists them; its switch starts or stops a server, and shows the URLs to give an
+agent. The backend's `McpServers` (`web_app/backend/src/services/mcp-servers.ts`) holds the list
+and creates, for each server, a Deployment and a Service named `otto-mcp-<id>`.
+
+### One fixed NodePort per server
+
+A project pod's NodePort is picked by Kubernetes; an MCP server's is chosen, so its URL never
+changes and can be saved in agent configs. The ports are in 30000–30085, the band Kubernetes
+keeps for chosen ports, so a project's random port never takes one.
+
+| Server | NodePort | URLs |
+| --- | --- | --- |
+| Knowledge graph | 30010 | `/mcp/`, `/mcp-extractor/`, `/mcp-reader/` (the REST API for the graph page is at `/`) |
+| Memgraph (started with the knowledge graph) | 30011 | bolt, for Memgraph Lab |
+| Project dashboard | 30020 | `/mcp` |
+| OpenAlex | 30030 | `/mcp` |
+| arXiv | 30040 | `/mcp/` |
+| Gmail | 30050 | `/mcp` |
+
+A URL is `http://<node IP>:<nodePort>/...`, the node IP being `RUNTIME_NODE_HOST`. The same URL
+works for an agent on the host and for one in a project pod, since both reach the node.
+
+### What each server needs
+
+| Server | Needs |
+| --- | --- |
+| Knowledge graph | Memgraph, reached at `otto-mcp-memgraph:7687` (cluster DNS). The home dir, mounted read-only **at the same path**, since each graph stores its repository's host path. |
+| Memgraph | Its data in `~/.otto/memgraph`, owned by the image's `memgraph` user. `mcp/servers/knowledge-graph/scripts/move_memgraph_data.sh` moves the graphs there from the `docker compose` volume, once. |
+| Project dashboard | Mongo on the host, at the docker gateway (the host of `CONTROL_PLANE_URL`). mongod must listen there too: `--bind_ip 127.0.0.1,172.20.0.1`. |
+| OpenAlex | `TAVILY_API_KEY` and `OPENALEX_API_KEY` from `otto-runtime-secrets`. |
+| arXiv | Papers in `~/.arxiv-mcp-server/papers`, shared with Claude Code's arxiv server. |
+| Gmail | `~/.otto/gmail/credentials.json` (a Google OAuth client) and `token.json`. A pod cannot open a browser, so the first login runs on the host (see below). |
+
+### Images
+
+`mcp/build-images.sh [server…]` builds `otto-mcp-<id>:latest` and loads it into kind (Memgraph
+uses its official image). A start always recreates the Deployment from the backend's list, so a
+rebuilt image is picked up by turning the server off and on.
+
+The Gmail server is stdio only: its image runs it behind `mcp-proxy`, which serves it over
+Streamable HTTP. Its first login, on the host:
+
+```bash
+mkdir -p ~/.otto/gmail   # put the OAuth client there as credentials.json
+uvx --from git+https://github.com/jasonsum/gmail-mcp-server gmail \
+  --creds-file-path ~/.otto/gmail/credentials.json --token-path ~/.otto/gmail/token.json
+# log in in the browser, then Ctrl+C: token.json is written
+```

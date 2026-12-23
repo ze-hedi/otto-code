@@ -32,7 +32,7 @@ export function ProjectHomePage() {
   const navigate = useNavigate()
 
   useEffect(() => {
-    fetch(`http://localhost:4000/projects`)
+    fetch(`http://${process.env.OTTO_NODE_ADDR}/projects`)
       .then(r => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`)
         return r.json()
@@ -66,7 +66,7 @@ export function ProjectHomePage() {
         <div className="callout callout-danger" role="alert">
           <CircleAlert aria-hidden="true" />
           <span>
-            <strong>Couldn't load the project.</strong> The backend on localhost:4000 may be down.
+            <strong>Couldn't load the project.</strong> The backend on {process.env.OTTO_NODE_ADDR} may be down.
           </span>
         </div>
       </div>

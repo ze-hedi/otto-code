@@ -85,15 +85,15 @@ export function AgentsListPage() {
     const loadData = async () => {
       try {
         // Load project info to get playground path
-        const projectsRes = await fetch('http://localhost:4000/projects')
+        const projectsRes = await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects`)
         const projects: ProjectDoc[] = projectsRes.ok ? await projectsRes.json() : []
         const found = projects.find(p => p.project_id === projectId) ?? null
         setProject(found)
 
         // Load agents filtered by playground
         const url = found
-          ? `http://localhost:4000/projects/${projectId}/agents?playground=${encodeURIComponent(found.path)}`
-          : `http://localhost:4000/projects/${projectId}/agents`
+          ? `http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/agents?playground=${encodeURIComponent(found.path)}`
+          : `http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/agents`
         const agentsRes = await fetch(url)
         setAgents(agentsRes.ok ? await agentsRes.json() : [])
       } catch {}
@@ -104,7 +104,7 @@ export function AgentsListPage() {
 
   const handleDelete = async (e: React.MouseEvent, agentId: string) => {
     e.stopPropagation()
-    const res = await fetch(`http://localhost:4000/projects/${projectId}/agents/${agentId}`, { method: 'DELETE' })
+    const res = await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/agents/${agentId}`, { method: 'DELETE' })
     if (res.ok) {
       setAgents(prev => prev.filter(a => a.agent_id !== agentId))
     }
@@ -127,8 +127,8 @@ export function AgentsListPage() {
 
     try {
       const [sessionsRes, statusRes] = await Promise.all([
-        fetch(`http://localhost:4000/projects/${projectId}/agents/${agent.agent_id}/sessions`),
-        fetch(`http://localhost:4000/projects/${projectId}/agents/${agent.agent_id}/status`),
+        fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/agents/${agent.agent_id}/sessions`),
+        fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/agents/${agent.agent_id}/status`),
       ])
       if (sessionsRes.ok) setSessions(await sessionsRes.json())
       if (statusRes.ok) {
@@ -140,7 +140,7 @@ export function AgentsListPage() {
   }
 
   const loadSessionAndNavigate = async (agentId: string, filename: string) => {
-    await fetch(`http://localhost:4000/projects/${projectId}/agents/${agentId}/load-session`, {
+    await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/agents/${agentId}/load-session`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ filename }),
@@ -149,13 +149,13 @@ export function AgentsListPage() {
   }
 
   const newChatAndNavigate = async (agentId: string) => {
-    await fetch(`http://localhost:4000/projects/${projectId}/agents/${agentId}/new-session`, { method: 'POST' })
+    await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/agents/${agentId}/new-session`, { method: 'POST' })
     navigate(`/projects/${projectId}/chat/${agentId}`)
   }
 
   const deleteSession = async (e: React.MouseEvent, agentId: string, sessionKey: string) => {
     e.stopPropagation()
-    const res = await fetch(`http://localhost:4000/projects/${projectId}/agents/${agentId}/sessions/${sessionKey}`, { method: 'DELETE' })
+    const res = await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/agents/${agentId}/sessions/${sessionKey}`, { method: 'DELETE' })
     if (res.ok) {
       setSessions(prev => prev.filter(s => s.sessionKey !== sessionKey))
     }
@@ -168,7 +168,7 @@ export function AgentsListPage() {
     const jobs: { agentId: string; sessionKey: string }[] = []
     for (const agent of agents) {
       try {
-        const res = await fetch(`http://localhost:4000/projects/${projectId}/agents/${agent.agent_id}/sessions`)
+        const res = await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/agents/${agent.agent_id}/sessions`)
         const list: SessionInfo[] = res.ok ? await res.json() : []
         for (const s of list) if (!s.title) jobs.push({ agentId: agent.agent_id, sessionKey: s.sessionKey })
       } catch {}
@@ -178,7 +178,7 @@ export function AgentsListPage() {
     const worker = async () => {
       for (let job = jobs.shift(); job; job = jobs.shift()) {
         try {
-          await fetch(`http://localhost:4000/projects/${projectId}/agents/${job.agentId}/sessions/${encodeURIComponent(job.sessionKey)}/title`, { method: 'POST' })
+          await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/agents/${job.agentId}/sessions/${encodeURIComponent(job.sessionKey)}/title`, { method: 'POST' })
         } catch {}
         setTitling({ done: ++done, total: done + jobs.length })
       }
@@ -196,8 +196,8 @@ export function AgentsListPage() {
     setCloneLoading(true)
     try {
       const [agentsRes, projectsRes] = await Promise.all([
-        fetch(`http://localhost:4000/projects/${projectId}/agents`),
-        fetch('http://localhost:4000/projects'),
+        fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/agents`),
+        fetch(`http://${process.env.OTTO_NODE_ADDR}/projects`),
       ])
       const all: AgentDoc[] = agentsRes.ok ? await agentsRes.json() : []
       const projects: ProjectDoc[] = projectsRes.ok ? await projectsRes.json() : []
@@ -221,7 +221,7 @@ export function AgentsListPage() {
     setCloningId(agentId)
     setCloneError(null)
     try {
-      const res = await fetch(`http://localhost:4000/projects/${projectId}/agents/${agentId}/clone`, {
+      const res = await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/agents/${agentId}/clone`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ playground: project.path }),

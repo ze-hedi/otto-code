@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { MODELS } from '../models'
 import './TaxonomyPage.css'
 
-const API = 'http://localhost:4000'
+const API = `http://${process.env.OTTO_NODE_ADDR}`
 const CUSTOM = '__custom__'
 
 interface PipelineAgent {

@@ -50,7 +50,7 @@ export function DashboardDetailPage() {
   const navigate = useNavigate()
 
   useEffect(() => {
-    fetch(`http://localhost:4000/dashboards/${dashboardId}`)
+    fetch(`http://${process.env.OTTO_NODE_ADDR}/dashboards/${dashboardId}`)
       .then(r => r.ok ? r.json() : null)
       .then(data => setDashboard(data))
       .catch(() => {})

@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useContext, createContext } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import './ObservabilityPage.css'
 
-const API = 'http://localhost:4000'
+const API = `http://${process.env.OTTO_NODE_ADDR}`
 
 interface SessionInfo {
   filename: string

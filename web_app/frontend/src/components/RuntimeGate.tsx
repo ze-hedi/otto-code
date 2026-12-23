@@ -17,7 +17,7 @@ export function RuntimeGate() {
     let cancelled = false
     setStatus('starting')
     // The backend answers once the pod is ready (up to 2 min)
-    fetch(`http://localhost:4000/projects/${projectId}/runtime/start`, { method: 'POST' })
+    fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/runtime/start`, { method: 'POST' })
       .then(async res => {
         const data = await res.json().catch(() => ({}))
         if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)

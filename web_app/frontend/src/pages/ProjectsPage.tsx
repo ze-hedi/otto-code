@@ -35,7 +35,7 @@ export function ProjectsPage() {
   const navigate = useNavigate()
 
   useEffect(() => {
-    fetch('http://localhost:4000/projects')
+    fetch(`http://${process.env.OTTO_NODE_ADDR}/projects`)
       .then(r => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`)
         return r.json()
@@ -49,14 +49,14 @@ export function ProjectsPage() {
     setDeleting(true)
     setDeleteError('')
     try {
-      const res = await fetch(`http://localhost:4000/projects/${projectId}`, { method: 'DELETE' })
+      const res = await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}`, { method: 'DELETE' })
       if (res.ok) {
         setProjects(prev => prev.filter(p => p.project_id !== projectId))
       } else {
         setDeleteError(`The server answered HTTP ${res.status}.`)
       }
     } catch {
-      setDeleteError('The backend on localhost:4000 may be down.')
+      setDeleteError(`The backend on ${process.env.OTTO_NODE_ADDR} may be down.`)
     } finally {
       setToDelete(null)
       setDeleting(false)
@@ -94,7 +94,7 @@ export function ProjectsPage() {
         <div className="callout callout-danger" role="alert">
           <CircleAlert aria-hidden="true" />
           <span>
-            <strong>Couldn't load projects.</strong> The backend on localhost:4000 may be down.
+            <strong>Couldn't load projects.</strong> The backend on {process.env.OTTO_NODE_ADDR} may be down.
           </span>
         </div>
       )}

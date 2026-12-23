@@ -1,0 +1,7 @@
+*
+!/agents 
+!web_app/backend 
+!web_app/backend/package.json
+!web_app/backend/package-lock.json
+!observability_tool
+**/node_modules

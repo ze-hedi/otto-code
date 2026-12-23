@@ -4,7 +4,7 @@ import { AgentFormContent } from '../components/AgentFormContent'
 import type { AgentFormData } from '../components/AgentFormContent'
 import './CreateAgentForm.css'
 
-const API = 'http://localhost:4000'
+const API = `http://${process.env.OTTO_NODE_ADDR}`
 
 /** Edits the hardcoded title agent (observability_tool/title_agent.ts); overrides live in Mongo. */
 export function TitleAgentForm() {

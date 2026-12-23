@@ -8,6 +8,7 @@ import {
   Network,
   PanelLeftClose,
   PanelLeftOpen,
+  Settings,
   Workflow,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -56,7 +57,7 @@ export function Sidebar() {
 
   // Refetch when the project changes, so a project created a moment ago gets its name.
   useEffect(() => {
-    fetch('http://localhost:4000/projects')
+    fetch(`http://${process.env.OTTO_NODE_ADDR}/projects`)
       .then((r) => r.json())
       .then((data) => {
         setProjects(Array.isArray(data) ? data : [])
@@ -72,7 +73,7 @@ export function Sidebar() {
       return
     }
     const load = () =>
-      fetch(`http://localhost:4000/projects/${projectId}/agents/running`)
+      fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/agents/running`)
         .then((r) => r.json())
         .then((data) => setRunning(Array.isArray(data) ? data : []))
         .catch(() => {})
@@ -128,6 +129,7 @@ export function Sidebar() {
         <nav className="sidebar-section">
           {navItem('/', FolderKanban, 'Projects', pathname === '/' || pathname === '/projects/new')}
           {navItem('/dashboards', LayoutDashboard, 'Dashboards', under('/dashboards'))}
+          {navItem('/settings', Settings, 'Settings', under('/settings'))}
         </nav>
 
         {showProjectNav && (

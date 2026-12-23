@@ -32,7 +32,7 @@ export interface OpenFile {
   image?: boolean
 }
 
-const API = 'http://localhost:4000/projects'
+const API = `http://${process.env.OTTO_NODE_ADDR}/projects`
 const enc = encodeURIComponent
 
 export function SidebarFiles({

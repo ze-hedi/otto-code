@@ -67,7 +67,7 @@ export function WorkflowVersionsPopup({ workflowId, workflowName, nameOf, onClos
   return (
     <VersionsPopup
       title={workflowName}
-      baseUrl={`http://localhost:4000/workflow-store/${workflowId}`}
+      baseUrl={`http://${process.env.OTTO_NODE_ADDR}/workflow-store/${workflowId}`}
       onClose={onClose}
       onRestored={onRestored}
       renderDetails={renderDetails}

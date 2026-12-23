@@ -22,6 +22,7 @@ Watch the **must remember** ones.
 | 8 | Backend unreachable | Pods call the fixed address `172.20.0.1:4000`. If the kind network changes or the backend is down, every `/internal` call fails | Check `CONTROL_PLANE_URL` and the backend |
 | 9 | Secret missing or wrong | Missing `otto-runtime-secrets` → `CreateContainerConfigError`; wrong token → 401 on every call | Recreate the secret |
 | 10 | LLM provider errors | Jobs fail; nothing crashes (e.g. Anthropic "credit balance too low") | Pick another model or top up |
+| 11 | Pod stuck on `Pulling image` | A pod started before its image was loaded makes the kubelet pull from the registry, which never connects here (proxy). Pulls run one at a time, so it blocks every later pod, even with the image loaded | `kind load` the image, then `docker exec kind-control-plane systemctl restart kubelet` (running pods keep running) |
 
 ## Quick debug
 

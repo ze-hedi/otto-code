@@ -1,0 +1,30 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: 
+  name: otto-backend
+  namespace: otto 
+rules:
+- apiGroups: ["apps"]
+  resources: ["deployments"] 
+  verbs: ["get","create","update","delete"] 
+- apiGroups: ["apps"]
+  resources: ["deployments/scale"] 
+  verbs: ["update"] 
+- apiGroups: [""] 
+  resources: ["services"]
+  verbs: ["get","create","delete"]
+--- 
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: 
+  name: otto-backend
+  namespace: otto 
+subjects: 
+- kind: ServiceAccount
+  name: otto-backend
+  namespace: otto 
+roleRef: 
+  kind: Role
+  name: otto-backend
+  apiGroup: rbac.authorization.k8s.io
+

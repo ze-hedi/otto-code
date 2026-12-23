@@ -10,7 +10,7 @@ export function CreateAgentForm() {
 
   useEffect(() => {
     if (!projectId) return
-    fetch('http://localhost:4000/projects')
+    fetch(`http://${process.env.OTTO_NODE_ADDR}/projects`)
       .then(r => r.ok ? r.json() : [])
       .then((projects: { project_id: string; path: string }[]) => {
         const found = projects.find(p => p.project_id === projectId)

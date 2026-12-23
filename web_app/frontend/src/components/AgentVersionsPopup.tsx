@@ -10,7 +10,7 @@ export function AgentVersionsPopup({ agentId, agentName, onClose, onRestored }: 
   return (
     <VersionsPopup
       title={agentName}
-      baseUrl={`http://localhost:4000/agents/${agentId}`}
+      baseUrl={`http://${process.env.OTTO_NODE_ADDR}/agents/${agentId}`}
       onClose={onClose}
       onRestored={onRestored}
     />

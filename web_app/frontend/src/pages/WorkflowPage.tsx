@@ -165,7 +165,7 @@ export function WorkflowPage() {
       let playground: string | undefined;
       if (projectId) {
         try {
-          const res = await fetch('http://localhost:4000/projects');
+          const res = await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects`);
           const projects: { project_id: string; path: string }[] = res.ok ? await res.json() : [];
           const found = projects.find(p => p.project_id === projectId);
           playground = found?.path;
@@ -175,13 +175,13 @@ export function WorkflowPage() {
 
       // Load interface defaults
       try {
-        const defRes = await fetch('http://localhost:4000/workflows/interface-defaults');
+        const defRes = await fetch(`http://${process.env.OTTO_NODE_ADDR}/workflows/interface-defaults`);
         if (defRes.ok) setInterfaceDefaults(await defRes.json());
       } catch {}
 
       let loadedAgents: AgentItem[] = [];
       try {
-        const res = await fetch(`http://localhost:4000/projects/${projectId}/workflows/agents`, {
+        const res = await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/workflows/agents`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(playground ? { playground } : {}),
@@ -201,7 +201,7 @@ export function WorkflowPage() {
       // Load the workflow selected in the URL
       if (workflowId) {
         try {
-          const res = await fetch(`http://localhost:4000/workflow-store/${workflowId}`);
+          const res = await fetch(`http://${process.env.OTTO_NODE_ADDR}/workflow-store/${workflowId}`);
           if (!res.ok) {
             navigate(projectId ? `/projects/${projectId}/workflows` : '/');
             return;
@@ -216,7 +216,7 @@ export function WorkflowPage() {
 
           // Check if the workflow is already compiled (e.g. navigated away and back)
           try {
-            const statusRes = await fetch(`http://localhost:4000/projects/${projectId}/workflows/status`);
+            const statusRes = await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/workflows/status`);
             const status = statusRes.ok ? await statusRes.json() : { compiled: false, busy: false };
             if (status.compiled) {
               // Already compiled — skip guardrails modal, go straight to chat
@@ -429,7 +429,7 @@ export function WorkflowPage() {
 
     if (start.type === 'agent') {
       try {
-        const res = await fetch(`http://localhost:4000/agents/${start.agentId}`);
+        const res = await fetch(`http://${process.env.OTTO_NODE_ADDR}/agents/${start.agentId}`);
         if (!res.ok) return;
         const doc = await res.json();
         setViewAgentData({ name: start.agentName, data: doc.config as AgentFormData });
@@ -477,7 +477,7 @@ export function WorkflowPage() {
     if (!workflowId) return true;
     setSaving(true);
     try {
-      const res = await fetch(`http://localhost:4000/workflow-store/${workflowId}`, {
+      const res = await fetch(`http://${process.env.OTTO_NODE_ADDR}/workflow-store/${workflowId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ schema: buildSchema(), interfaceConfigs }),
@@ -535,7 +535,7 @@ export function WorkflowPage() {
     console.log('workflowInput', workflowInput);
 
     try {
-      const res = await fetch(`http://localhost:4000/projects/${projectId}/workflows/compile`, {
+      const res = await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/workflows/compile`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(workflowInput),
@@ -835,7 +835,7 @@ export function WorkflowPage() {
                   setEditingInterface(null);
                   // Persist to backend
                   if (workflowId) {
-                    fetch(`http://localhost:4000/workflow-store/${workflowId}`, {
+                    fetch(`http://${process.env.OTTO_NODE_ADDR}/workflow-store/${workflowId}`, {
                       method: 'PUT',
                       headers: { 'Content-Type': 'application/json' },
                       body: JSON.stringify({ interfaceConfigs: updated }),

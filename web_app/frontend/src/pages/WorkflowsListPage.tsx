@@ -65,17 +65,17 @@ export function WorkflowsListPage() {
       try {
         let path: string | undefined
         if (projectId) {
-          const res = await fetch('http://localhost:4000/projects')
+          const res = await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects`)
           const projects: { project_id: string; path: string }[] = res.ok ? await res.json() : []
           path = projects.find(p => p.project_id === projectId)?.path
           setProjectPath(path)
         }
         const url = path
-          ? `http://localhost:4000/workflow-store?playground=${encodeURIComponent(path)}`
-          : 'http://localhost:4000/workflow-store'
+          ? `http://${process.env.OTTO_NODE_ADDR}/workflow-store?playground=${encodeURIComponent(path)}`
+          : `http://${process.env.OTTO_NODE_ADDR}/workflow-store`
         const [res, agentsRes] = await Promise.all([
           fetch(url),
-          fetch(path ? `http://localhost:4000/agents?playground=${encodeURIComponent(path)}` : 'http://localhost:4000/agents'),
+          fetch(path ? `http://${process.env.OTTO_NODE_ADDR}/agents?playground=${encodeURIComponent(path)}` : `http://${process.env.OTTO_NODE_ADDR}/agents`),
         ])
         if (res.ok) setWorkflows(await res.json())
         if (agentsRes.ok) {
@@ -98,9 +98,9 @@ export function WorkflowsListPage() {
     setPopupBusy(false)
     try {
       const [sessionsRes, statusRes, versionsRes] = await Promise.all([
-        fetch(`http://localhost:4000/projects/${projectId}/workflows/${wf.workflow_id}/sessions`),
-        fetch(`http://localhost:4000/projects/${projectId}/workflows/status`),
-        fetch(`http://localhost:4000/workflow-store/${wf.workflow_id}/versions`),
+        fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/workflows/${wf.workflow_id}/sessions`),
+        fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/workflows/status`),
+        fetch(`http://${process.env.OTTO_NODE_ADDR}/workflow-store/${wf.workflow_id}/versions`),
       ])
       if (sessionsRes.ok) setSessions((await sessionsRes.json()).sessions ?? [])
       if (versionsRes.ok) {
@@ -124,7 +124,7 @@ export function WorkflowsListPage() {
     setCreating(true)
     setError(null)
     try {
-      const res = await fetch('http://localhost:4000/workflow-store', {
+      const res = await fetch(`http://${process.env.OTTO_NODE_ADDR}/workflow-store`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -151,7 +151,7 @@ export function WorkflowsListPage() {
     if (!toDelete) return
     setDeleting(true)
     try {
-      const res = await fetch(`http://localhost:4000/workflow-store/${toDelete.workflow_id}`, { method: 'DELETE' })
+      const res = await fetch(`http://${process.env.OTTO_NODE_ADDR}/workflow-store/${toDelete.workflow_id}`, { method: 'DELETE' })
       if (res.ok) {
         const id = toDelete.workflow_id
         setWorkflows(prev => prev.filter(w => w.workflow_id !== id))

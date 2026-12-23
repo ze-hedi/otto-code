@@ -76,7 +76,7 @@ function SkillPicker({ playground, value, onChange, readOnly }: {
 
   useEffect(() => {
     if (!playground) { setAvailable([]); return }
-    fetch(`http://localhost:4000/agents/skills?playground=${encodeURIComponent(playground)}`)
+    fetch(`http://${process.env.OTTO_NODE_ADDR}/agents/skills?playground=${encodeURIComponent(playground)}`)
       .then(r => r.json())
       .then(setAvailable)
       .catch(() => setAvailable([]))
@@ -251,8 +251,8 @@ export function AgentFormContent({ lockedPlayground, onSuccess, onCancel, readOn
 
     try {
       const url = submitUrl ?? (editAgentId
-        ? `http://localhost:4000/agents/${editAgentId}`
-        : 'http://localhost:4000/agents')
+        ? `http://${process.env.OTTO_NODE_ADDR}/agents/${editAgentId}`
+        : `http://${process.env.OTTO_NODE_ADDR}/agents`)
       const res = await fetch(url, {
         method: submitUrl || editAgentId ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },

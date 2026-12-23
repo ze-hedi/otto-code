@@ -15,7 +15,7 @@ export default function McpCheckButton({ name, url }: { name: string; url: strin
   const check = async () => {
     setLoading(true)
     try {
-      const res = await fetch('http://localhost:4000/agents/mcp-check', {
+      const res = await fetch(`http://${process.env.OTTO_NODE_ADDR}/agents/mcp-check`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url }),
