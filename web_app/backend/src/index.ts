@@ -7,12 +7,11 @@ import workflowRoutes from "./routes/workflows.js";
 import workflowStoreRoutes from "./routes/workflow-store.js";
 import projectRoutes from "./routes/projects.js";
 import dashboardRoutes from "./routes/dashboards.js";
-import knowledgeGraphRoutes from "./routes/knowledge-graphs.js";
 import bendersRoutes from "./routes/benders.js";
 import projectFilesRoutes from "./routes/project-files.js";
 import runtimeRoutes from "./routes/runtime.js";
 import internalRoutes from "./routes/internal.js";
-import mcpServerRoutes from "./routes/mcp-servers.js";
+import { proxy } from "./services/pod-proxy.js";
 
 const app = express();
 app.use(cors());
@@ -26,11 +25,11 @@ app.use("/projects/:projectId/files", projectFilesRoutes);
 app.use("/projects/:projectId/runtime", runtimeRoutes);
 app.use("/projects/:projectId/agents", agentRoutes);
 app.use("/internal", internalRoutes);
+// The MCP servers the project's runtime finds in otto-mcps
+app.get("/projects/:projectId/mcp-servers", (req, res) => proxy(req, res, req.params.projectId, "/mcp-servers"));
 app.use("/projects", projectRoutes);
 app.use("/dashboards", dashboardRoutes);
-app.use("/knowledge-graphs", knowledgeGraphRoutes);
 app.use("/benders", bendersRoutes);
-app.use("/mcp-servers", mcpServerRoutes);
 
 const PORT = process.env.PORT || 4000;
 

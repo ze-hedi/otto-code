@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useParams } from 'react-router-dom'
 import '../pages/CreateAgentForm.css'
 import McpCheckButton from './McpCheckButton'
 import { MODELS } from '../models'
@@ -110,7 +111,32 @@ function SkillPicker({ playground, value, onChange, readOnly }: {
   )
 }
 
+/** Chips of the MCP servers running in otto-mcps; a click adds the server to the list. */
+function McpServerPicker({ available, onPick }: { available: McpEntry[]; onPick: (entry: McpEntry) => void }) {
+  if (available.length === 0) return null
+  return (
+    <div className="chip-group">
+      {available.map(s => (
+        <button key={s.url} type="button" title={s.url} className="chip" onClick={() => onPick(s)}>
+          + {s.name}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 export function AgentFormContent({ lockedPlayground, onSuccess, onCancel, readOnly, initialData, editAgentId, submitUrl, minimal }: AgentFormContentProps) {
+  const { projectId } = useParams<{ projectId: string }>()
+  const [availableMcp, setAvailableMcp] = useState<McpEntry[]>([])
+
+  useEffect(() => {
+    if (!projectId || readOnly) return
+    fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/mcp-servers`)
+      .then(r => r.ok ? r.json() : [])
+      .then(setAvailableMcp)
+      .catch(() => setAvailableMcp([]))
+  }, [projectId, readOnly])
+
   const [name, setName] = useState(initialData?.name ?? '')
   const [description, setDescription] = useState(initialData?.description ?? '')
   const initModel = initialData?.model && MODELS.includes(initialData.model) ? initialData.model : initialData?.model ? '__custom__' : MODELS[0]
@@ -469,6 +495,7 @@ export function AgentFormContent({ lockedPlayground, onSuccess, onCancel, readOn
                 {!ro && <button type="button" className="remove-btn" onClick={() => removeMcp(i)}>&times;</button>}
               </div>
             ))}
+            {!ro && <McpServerPicker available={availableMcp} onPick={s => setMcpServers(prev => [...prev, s])} />}
             {!ro && <button type="button" className="add-btn" onClick={addMcpServer}>+ Add MCP Server</button>}
           </div>
 
@@ -581,6 +608,7 @@ export function AgentFormContent({ lockedPlayground, onSuccess, onCancel, readOn
                         {!ro && <button type="button" className="remove-btn" onClick={() => removeSubAgentMcp(i, j)}>&times;</button>}
                       </div>
                     ))}
+                    {!ro && <McpServerPicker available={availableMcp} onPick={s => setSubAgents(prev => prev.map((entry, k) => k === i ? { ...entry, mcpServers: [...entry.mcpServers, s] } : entry))} />}
                     {!ro && <button type="button" className="add-btn" onClick={() => addSubAgentMcp(i)}>+ Add MCP Server</button>}
                   </div>
                   <div className="field">

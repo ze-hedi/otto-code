@@ -170,6 +170,7 @@ export class Orchestrator {
         template: {
           metadata: { labels },
           spec: {
+            serviceAccountName: "rt-mcp-connector", // lists the MCP servers' Services in otto-mcps
             securityContext: { runAsUser: process.getuid?.(), runAsGroup: process.getgid?.() },
             containers: [{
               name: "runtime",

@@ -8,7 +8,6 @@ import {
   Network,
   PanelLeftClose,
   PanelLeftOpen,
-  Settings,
   Workflow,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -129,7 +128,6 @@ export function Sidebar() {
         <nav className="sidebar-section">
           {navItem('/', FolderKanban, 'Projects', pathname === '/' || pathname === '/projects/new')}
           {navItem('/dashboards', LayoutDashboard, 'Dashboards', under('/dashboards'))}
-          {navItem('/settings', Settings, 'Settings', under('/settings'))}
         </nav>
 
         {showProjectNav && (
