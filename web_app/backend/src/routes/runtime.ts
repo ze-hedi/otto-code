@@ -13,8 +13,10 @@ const router = Router({ mergeParams: true });
 export const orchestrator = new Orchestrator({
   hostPlaygroundRoot: process.env.HOST_PLAYGROUND_ROOT || os.homedir(),
   controlPlaneUrl: process.env.CONTROL_PLANE_URL || "http://172.18.0.1:4000",
-  ...(process.env.RUNTIME_NODE_HOST && { nodeHost: process.env.RUNTIME_NODE_HOST }),
-  ...(process.env.RUNTIME_IMAGE && { image: process.env.RUNTIME_IMAGE }),
+  images: {
+    main: process.env.RUNTIME_IMAGE || "otto-runtime:latest",
+    eval: process.env.OBSERVABILITY_IMAGE || "otto-observability:latest",
+  },
 });
 
 async function findProject(req: Request<{ projectId: string }>, res: Response): Promise<ProjectDocument | null> {

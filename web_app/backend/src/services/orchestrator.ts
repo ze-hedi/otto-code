@@ -1,30 +1,27 @@
 import { AppsV1Api, CoreV1Api, KubeConfig, type V1Deployment, type V1Service } from "@kubernetes/client-node";
 
 export type RuntimeStatus = "stopped" | "starting" | "running";
-/** main: chat and workflows. eval: observability, started only when used. */
+/** main: chat and workflows (otto-runtime image). eval: observability (otto-observability image). */
 export type RuntimeRole = "main" | "eval";
-const ROLES: RuntimeRole[] = ["main", "eval"];
 
 export interface OrchestratorOptions {
   namespace?: string;
-  image?: string;
+  /** The server image of each role */
+  images?: Record<RuntimeRole, string>;
   /** Where the host playgrounds appear inside the kind node (extraMounts target) */
   nodePlaygroundRoot?: string;
   /** Host prefix replaced by nodePlaygroundRoot when building the hostPath */
   hostPlaygroundRoot: string;
-  /** How the main server reaches NodePorts (kind maps them to localhost) */
-  nodeHost?: string;
   controlPlaneUrl: string;
   /** Secret holding RUNTIME_TOKEN and the LLM API keys */
   secretName?: string;
 }
 
-/** Launches, stops and locates a project's runtime pods: one per role, behind one Service
- *  with a NodePort per role (a named port reaches only the pod declaring that name). */
+/** Launches, stops and locates a project's runtime pods: one Deployment per role, each behind
+ *  its own ClusterIP Service of the same name (otto-rt-<id> for main, otto-eval-<id> for eval). */
 export class Orchestrator {
   private apps: AppsV1Api;
   private core: CoreV1Api;
-  private urls = new Map<string, string>(); // "projectId:role" → pod base URL
   private starting = new Map<string, Promise<string>>(); // "projectId:role" → start in progress
   private opts: Required<OrchestratorOptions>;
 
@@ -35,9 +32,8 @@ export class Orchestrator {
     this.core = kc.makeApiClient(CoreV1Api);
     this.opts = {
       namespace: "otto",
-      image: "otto-runtime:latest",
+      images: { main: "otto-runtime:latest", eval: "otto-observability:latest" },
       nodePlaygroundRoot: "/playgrounds",
-      nodeHost: "localhost",
       secretName: "otto-runtime-secrets",
       ...opts,
     };
@@ -75,7 +71,7 @@ export class Orchestrator {
       await this.scale(name, 1);
     }
 
-    await this.ensureService(projectId);
+    await this.ensureService(projectId, role);
     await this.waitReady(name);
     return this.url(projectId, role);
   }
@@ -84,7 +80,6 @@ export class Orchestrator {
   async stop(projectId: string, role: RuntimeRole = "main"): Promise<void> {
     const name = deploymentName(projectId, role);
     if (await this.readDeployment(name)) await this.scale(name, 0);
-    this.urls.delete(`${projectId}:${role}`);
   }
 
   async status(projectId: string, role: RuntimeRole = "main"): Promise<RuntimeStatus> {
@@ -93,17 +88,10 @@ export class Orchestrator {
     return d.status?.readyReplicas ? "running" : "starting";
   }
 
-  /** Base URL of the project's pod for `role`, e.g. http://localhost:31234 */
-  async url(projectId: string, role: RuntimeRole = "main"): Promise<string> {
-    const key = `${projectId}:${role}`;
-    const cached = this.urls.get(key);
-    if (cached) return cached;
-    const svc = await this.readService(serviceName(projectId));
-    const nodePort = svc?.spec?.ports?.find((p) => p.name === role)?.nodePort;
-    if (!nodePort) throw new Error(`no ${role} port for project ${projectId}`);
-    const url = `http://${this.opts.nodeHost}:${nodePort}`;
-    this.urls.set(key, url);
-    return url;
+  /** Base URL of the project's pod for `role`, through its Service's cluster DNS name,
+   *  e.g. http://otto-eval-<id>.otto.svc.cluster.local:8080 */
+  url(projectId: string, role: RuntimeRole = "main"): string {
+    return `http://${deploymentName(projectId, role)}.${this.opts.namespace}.svc.cluster.local:8080`;
   }
 
   // ── Kubernetes helpers ──────────────────────────────────────────────────
@@ -116,18 +104,16 @@ export class Orchestrator {
     return this.core.readNamespacedService({ name, namespace: this.opts.namespace }).catch(notFound);
   }
 
-  /** Creates the project's Service, or replaces one made before it had a port per role. */
-  private async ensureService(projectId: string): Promise<void> {
-    const name = serviceName(projectId);
+  /** Creates the Service of the role's pod, or replaces an older one (NodePort, or shared by
+   *  both roles with a port each). */
+  private async ensureService(projectId: string, role: RuntimeRole): Promise<void> {
+    const name = deploymentName(projectId, role);
     const { namespace } = this.opts;
     const svc = await this.readService(name);
-    const names = svc?.spec?.ports?.map((p) => p.name) ?? [];
-    if (svc && ROLES.every((r) => names.includes(r))) return;
-    if (svc) {
-      await this.core.deleteNamespacedService({ name, namespace });
-      for (const r of ROLES) this.urls.delete(`${projectId}:${r}`);
-    }
-    await this.core.createNamespacedService({ namespace, body: this.serviceSpec(projectId) }).catch(alreadyExists);
+    const spec = svc?.spec;
+    if (spec && spec.type === "ClusterIP" && spec.selector?.role === role && spec.ports?.length === 1) return;
+    if (svc) await this.core.deleteNamespacedService({ name, namespace });
+    await this.core.createNamespacedService({ namespace, body: this.serviceSpec(projectId, role) }).catch(alreadyExists);
   }
 
   private async waitGone(name: string, timeoutMs = 60_000): Promise<void> {
@@ -173,13 +159,12 @@ export class Orchestrator {
             serviceAccountName: "rt-mcp-connector", // lists the MCP servers' Services in otto-mcps
             securityContext: { runAsUser: process.getuid?.(), runAsGroup: process.getgid?.() },
             containers: [{
-              name: "runtime",
-              image: this.opts.image,
+              name: role === "main" ? "runtime" : "observability",
+              image: this.opts.images[role],
               imagePullPolicy: "IfNotPresent", // image is loaded with `kind load`, never pulled
-              ports: [{ containerPort: 8080, name: role }], // the Service's port of the same name lands here
+              ports: [{ containerPort: 8080 }],
               env: [
                 { name: "PROJECT_ID", value: projectId },
-                { name: "ROLE", value: role },
                 { name: "CONTROL_PLANE_URL", value: this.opts.controlPlaneUrl },
               ],
               envFrom: [{ secretRef: { name: this.opts.secretName } }],
@@ -196,13 +181,14 @@ export class Orchestrator {
     };
   }
 
-  private serviceSpec(projectId: string): V1Service {
+  private serviceSpec(projectId: string, role: RuntimeRole): V1Service {
+    const labels = { app: "otto-runtime", project: projectId, role };
     return {
-      metadata: { name: serviceName(projectId), labels: { app: "otto-runtime", project: projectId } },
+      metadata: { name: deploymentName(projectId, role), labels },
       spec: {
-        type: "NodePort", // Kubernetes picks a node port per entry (30000–32767)
-        selector: { app: "otto-runtime", project: projectId }, // both pods; each port keeps only its own
-        ports: ROLES.map((role, i) => ({ name: role, port: 8080 + i, targetPort: role })),
+        type: "ClusterIP", // reached only from inside the cluster (by otto-backend)
+        selector: labels,
+        ports: [{ port: 8080, targetPort: 8080 }],
       },
     };
   }
@@ -217,13 +203,11 @@ export class Orchestrator {
   }
 }
 
-/** Kubernetes names must be lowercase DNS labels */
-function serviceName(projectId: string): string {
-  return `otto-rt-${projectId.toLowerCase().replace(/[^a-z0-9-]/g, "-")}`.slice(0, 57);
-}
-
+/** Name of the role's Deployment and Service: otto-rt-<id> or otto-eval-<id>.
+ *  Kubernetes names must be lowercase DNS labels. */
 function deploymentName(projectId: string, role: RuntimeRole): string {
-  return role === "main" ? serviceName(projectId) : `${serviceName(projectId)}-${role}`;
+  const prefix = role === "main" ? "otto-rt" : "otto-eval";
+  return `${prefix}-${projectId.toLowerCase().replace(/[^a-z0-9-]/g, "-")}`.slice(0, 63);
 }
 
 export function notFound(err: any): null {

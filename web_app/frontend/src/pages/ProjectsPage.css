@@ -59,6 +59,54 @@
   font-size: var(--fs-xs);
 }
 
+/* The card's name is a button (it opens the chat/observability choice), styled as text. */
+.pp-card-open {
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pp-modes {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pp-mode {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: none;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+
+.pp-mode:hover,
+.pp-mode:focus-visible {
+  border-color: var(--accent);
+}
+
+.pp-mode-title {
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.pp-mode-desc {
+  color: var(--text-light);
+  font-size: var(--fs-sm);
+}
+
 .pp-dialog-path {
   font-family: var(--mono);
   font-size: var(--fs-sm);

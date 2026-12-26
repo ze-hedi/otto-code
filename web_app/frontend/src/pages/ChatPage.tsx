@@ -193,6 +193,8 @@ export function ChatPage() {
   const [images, setImages] = useState<{ data: string; mimeType: string; name: string }[]>([])
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
+  // The runtime pod couldn't load the agent: shown above the input, sending is disabled
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [agentConfig, setAgentConfig] = useState<AgentConfig | null>(null)
   const [showDetails, setShowDetails] = useState(false)
   const [showStats, setShowStats] = useState(false)
@@ -233,7 +235,13 @@ export function ChatPage() {
       try {
         // Load existing messages
         const msgsRes = await fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/agents/${agentId}/messages`, { signal: controller.signal })
-        const msgs: ChatMessage[] = msgsRes.ok ? await msgsRes.json() : []
+        if (!msgsRes.ok) {
+          const body = await msgsRes.json().catch(() => null)
+          setLoadError(body?.error ?? `Agent could not be loaded (${msgsRes.status})`)
+          return
+        }
+        setLoadError(null)
+        const msgs: ChatMessage[] = await msgsRes.json()
         if (msgs.length > 0) setMessages(msgs)
 
         // Check if agent is currently streaming
@@ -300,7 +308,7 @@ export function ChatPage() {
 
   async function send() {
     const text = input.trim()
-    if (!text || busy) return
+    if (!text || busy || loadError) return
     const sentImages = images.map(({ data, mimeType }) => ({ type: 'image', data, mimeType }))
     setInput('')
     setImages([])
@@ -770,6 +778,7 @@ export function ChatPage() {
       </div>
 
       <div className="input-wrapper">
+        {loadError && <div className="chat-load-error">{loadError}</div>}
         <div className="input-bar">
           {images.length > 0 && (
             <div className="attached-images">
@@ -806,7 +815,7 @@ export function ChatPage() {
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }}
             placeholder="Message assistant..."
             rows={1}
-            disabled={busy}
+            disabled={busy || !!loadError}
           />
           {busy ? (
             <button
@@ -822,7 +831,7 @@ export function ChatPage() {
             <button
               className="send-btn"
               onClick={send}
-              disabled={!input.trim()}
+              disabled={!input.trim() || !!loadError}
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                 <line x1="12" y1="19" x2="12" y2="5" />

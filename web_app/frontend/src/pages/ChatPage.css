@@ -432,6 +432,17 @@
   padding: 0 24px 12px;
 }
 
+.chat-load-error {
+  max-width: 85%;
+  margin: 0 auto 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--danger-border);
+  border-radius: 8px;
+  background: var(--danger-light);
+  color: var(--danger-text);
+  font-size: 13px;
+}
+
 .input-bar {
   max-width: 85%;
   margin: 0 auto;

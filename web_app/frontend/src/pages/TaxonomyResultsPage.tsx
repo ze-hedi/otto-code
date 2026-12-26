@@ -85,7 +85,7 @@ export function TaxonomyResultsPage() {
 
   return (
     <div className="tax-page">
-      <button className="obs-back" onClick={() => navigate(`/projects/${projectId}/agents/${agentId}/taxonomy`)}>&larr; Taxonomy pipeline</button>
+      <button className="obs-back" onClick={() => navigate(`/projects/${projectId}/observability/${agentId}/taxonomy`)}>&larr; Taxonomy pipeline</button>
       <h2>Error categories</h2>
 
       {error && <div className="tax-error">{error}</div>}

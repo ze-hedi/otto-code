@@ -429,9 +429,9 @@ export function ObservabilityPage() {
     <NotesContext.Provider value={notesCtx}>
     <div className="obs-page">
       <aside className="obs-sidebar">
-        <button className="obs-back" onClick={() => navigate(`/projects/${projectId}/agents`)}>&larr; Agents</button>
-        <button className="obs-back" onClick={() => navigate(`/projects/${projectId}/agents/${agentId}/taxonomy`)}>Error taxonomy &rarr;</button>
-        <button className="obs-back" onClick={() => navigate(`/projects/${projectId}/agents/${agentId}/signals`)}>Signals &rarr;</button>
+        <button className="obs-back" onClick={() => navigate(`/projects/${projectId}/observability`)}>&larr; Agents</button>
+        <button className="obs-back" onClick={() => navigate(`/projects/${projectId}/observability/${agentId}/taxonomy`)}>Error taxonomy &rarr;</button>
+        <button className="obs-back" onClick={() => navigate(`/projects/${projectId}/observability/${agentId}/signals`)}>Signals &rarr;</button>
         <h2>Sessions</h2>
         {sessions.length === 0 && <div className="obs-empty">No saved sessions</div>}
         {sessions.map(s => (
@@ -458,11 +458,11 @@ export function ObservabilityPage() {
             <div className="obs-toolbar">
               <button className={view === 'trace' ? 'active' : ''} onClick={() => setView('trace')}>Trace</button>
               <button className={view === 'stats' ? 'active' : ''} onClick={() => setView('stats')}>Stats</button>
-              <button onClick={() => navigate(`/projects/${projectId}/agents/${agentId}/taxonomy`)}>Taxonomy &rarr;</button>
+              <button onClick={() => navigate(`/projects/${projectId}/observability/${agentId}/taxonomy`)}>Taxonomy &rarr;</button>
               <button onClick={createTitle} disabled={titling}>
                 {titling ? 'Creating title…' : sessions.find(s => s.sessionKey === selected)?.title ? 'Regenerate title' : 'Create title'}
               </button>
-              <button onClick={() => navigate(`/projects/${projectId}/agents/${agentId}/title-agent`)}>Edit title agent</button>
+              <button onClick={() => navigate(`/projects/${projectId}/observability/${agentId}/title-agent`)}>Edit title agent</button>
             </div>
             {view === 'trace' ? (
               <Timeline entries={entries} agentId={agentId} />

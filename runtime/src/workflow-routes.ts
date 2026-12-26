@@ -8,7 +8,7 @@ import type { WorkflowSchema } from "../../agents/workflow-types.js";
 import { Workflow } from "../../agents/workflow.js";
 import { buildInterfaceStorage, buildAgentsStorage, validateInterfaceRules, runWorkflow } from "./workflow-manager.js";
 import { handleEventWithClient } from "../../agents/pi-agent-utils.js";
-import { fetchWorkflowDoc as getWorkflowDoc, patchWorkflow as updateWorkflow } from "./control-plane.js";
+import { fetchWorkflowDoc as getWorkflowDoc, patchWorkflow as updateWorkflow } from "../../common/control-plane.js";
 import { WORKSPACE } from "./agents.js";
 import { readSessionMeta, recordSessionVersion } from "./session-meta.js";
 

@@ -62,13 +62,14 @@ function formatBytes(bytes: number): string {
   return `${(kb / 1024).toFixed(1)} MB`
 }
 
-export function AgentsListPage() {
+// chat: an agent opens its sessions (main pod). observability: it opens its observability page
+// (eval pod), and agent editing is left to the chat side.
+export function AgentsListPage({ mode }: { mode: 'chat' | 'observability' }) {
   const { projectId } = useParams<{ projectId: string }>()
   const [agents, setAgents] = useState<AgentDoc[]>([])
   const [project, setProject] = useState<ProjectDoc | null>(null)
   const [loading, setLoading] = useState(true)
   const [popup, setPopup] = useState<{ agent: AgentDoc; agentId: string; agentName: string } | null>(null)
-  const [popupMode, setPopupMode] = useState<'choose' | 'sessions'>('choose')
   const [sessions, setSessions] = useState<SessionInfo[]>([])
   const [sessionsLoading, setSessionsLoading] = useState(false)
   const [busySessions, setBusySessions] = useState<string[]>([])
@@ -110,17 +111,13 @@ export function AgentsListPage() {
     }
   }
 
-  const openAgentPopup = (agent: AgentDoc) => {
-    setPopup({ agent, agentId: agent.agent_id, agentName: agent.config.name || 'Unnamed Agent' })
-    setPopupMode('choose')
-  }
-
-  const openObservability = (agentId: string) => {
-    navigate(`/projects/${projectId}/agents/${agentId}/observability`)
+  const openAgent = (agent: AgentDoc) => {
+    if (mode === 'observability') navigate(`/projects/${projectId}/observability/${agent.agent_id}`)
+    else openSessionsPopup(agent)
   }
 
   const openSessionsPopup = async (agent: AgentDoc) => {
-    setPopupMode('sessions')
+    setPopup({ agent, agentId: agent.agent_id, agentName: agent.config.name || 'Unnamed Agent' })
     setSessions([])
     setSessionsLoading(true)
     setBusySessions([])
@@ -240,27 +237,35 @@ export function AgentsListPage() {
     <div className="agents-page">
       <div className="agents-header">
         <div className="agents-header-text">
-          <button className="agents-back-link" onClick={() => navigate(`/projects/${projectId}`)}>
-            &larr; {project?.name ?? 'Project'}
-          </button>
-          <h1>Agents</h1>
-          <p>Your active and past agent sessions</p>
+          {mode === 'chat' ? (
+            <button className="agents-back-link" onClick={() => navigate(`/projects/${projectId}`)}>
+              &larr; {project?.name ?? 'Project'}
+            </button>
+          ) : (
+            <button className="agents-back-link" onClick={() => navigate('/')}>&larr; Projects</button>
+          )}
+          <h1>{mode === 'chat' ? 'Agents' : `Observability${project ? ` · ${project.name}` : ''}`}</h1>
+          <p>{mode === 'chat' ? 'Your active and past agent sessions' : 'Pick an agent to inspect its past sessions'}</p>
         </div>
         <div className="agents-header-actions">
-          <button className="clone-open-btn" onClick={titleAllSessions} disabled={!!titling || agents.length === 0}>
-            {titling ? `Titling ${titling.done}/${titling.total}…` : 'Title Sessions'}
-          </button>
-          {project && (
+          {mode === 'observability' && (
+            <button className="clone-open-btn" onClick={titleAllSessions} disabled={!!titling || agents.length === 0}>
+              {titling ? `Titling ${titling.done}/${titling.total}…` : 'Title Sessions'}
+            </button>
+          )}
+          {mode === 'chat' && project && (
             <button className="clone-open-btn" onClick={openClonePopup}>
               Clone Agent
             </button>
           )}
-          <button
-            className="create-btn"
-            onClick={() => navigate(`/projects/${projectId}/create`)}
-          >
-            + New Agent
-          </button>
+          {mode === 'chat' && (
+            <button
+              className="create-btn"
+              onClick={() => navigate(`/projects/${projectId}/create`)}
+            >
+              + New Agent
+            </button>
+          )}
         </div>
       </div>
 
@@ -269,7 +274,11 @@ export function AgentsListPage() {
           <div className="agents-loading">Loading agents...</div>
         )}
 
-        {!loading && agents.length === 0 && (
+        {!loading && agents.length === 0 && mode === 'observability' && (
+          <div className="agents-empty">No agents in this project yet.</div>
+        )}
+
+        {!loading && agents.length === 0 && mode === 'chat' && (
           <div className="agents-empty">
             No agents yet.{' '}
             <button
@@ -286,12 +295,13 @@ export function AgentsListPage() {
           <div
             key={agent.agent_id}
             className="agent-card"
-            onClick={() => openAgentPopup(agent)}
+            onClick={() => openAgent(agent)}
           >
             <div className="card-header">
               <span className="card-name">
                 {agent.config.name || 'Unnamed Agent'}
               </span>
+              {mode === 'chat' && <>
               <button
                 className="edit-btn"
                 title="Edit agent"
@@ -326,6 +336,7 @@ export function AgentsListPage() {
                   <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
                 </svg>
               </button>
+              </>}
               <span className={`status-dot ${agent.status}`} title={agent.status} />
             </div>
 
@@ -352,27 +363,9 @@ export function AgentsListPage() {
           <div className="popup-backdrop" onClick={closePopup} />
           <div className="popup-modal">
             <div className="popup-header">
-              {popupMode === 'sessions' && (
-                <button className="popup-back" onClick={() => setPopupMode('choose')} title="Back">
-                  &larr;
-                </button>
-              )}
               <h3>{popup.agentName}</h3>
               <button className="popup-close" onClick={closePopup}>&times;</button>
             </div>
-            {popupMode === 'choose' && (
-              <div className="popup-body popup-choices">
-                <button className="popup-choice" onClick={() => openSessionsPopup(popup.agent)}>
-                  <span className="popup-choice-title">Sessions</span>
-                  <span className="popup-choice-desc">Resume a previous session or start a new chat</span>
-                </button>
-                <button className="popup-choice" onClick={() => openObservability(popup.agentId)}>
-                  <span className="popup-choice-title">Observability</span>
-                  <span className="popup-choice-desc">Inspect past sessions: tool calls, thinking, tokens</span>
-                </button>
-              </div>
-            )}
-            {popupMode === 'sessions' && (
             <div className="popup-body">
               {busySessions.length > 0 && (
                 <div
@@ -434,7 +427,6 @@ export function AgentsListPage() {
                 </div>
               ))}
             </div>
-            )}
           </div>
         </>
       )}

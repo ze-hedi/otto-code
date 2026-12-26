@@ -94,7 +94,7 @@ export function TaxonomyPage() {
   const [error, setError] = useState<string | null>(null)
   const [models, setModels] = useState<Record<string, string>>({})
   const [starting, setStarting] = useState(false)
-  const resultsUrl = `/projects/${projectId}/agents/${agentId}/taxonomy/results`
+  const resultsUrl = `/projects/${projectId}/observability/${agentId}/taxonomy/results`
 
   useEffect(() => {
     if (!agentId) return
@@ -135,10 +135,10 @@ export function TaxonomyPage() {
 
   return (
     <div className="tax-page">
-      <button className="obs-back" onClick={() => navigate(`/projects/${projectId}/agents/${agentId}/observability`)}>&larr; Observability</button>
+      <button className="obs-back" onClick={() => navigate(`/projects/${projectId}/observability/${agentId}`)}>&larr; Observability</button>
       <div className="tax-header">
         <h2>Error taxonomy</h2>
-        <button className="tax-link" onClick={() => navigate(`/projects/${projectId}/agents/${agentId}/signals`)}>Signals &rarr;</button>
+        <button className="tax-link" onClick={() => navigate(`/projects/${projectId}/observability/${agentId}/signals`)}>Signals &rarr;</button>
       </div>
       <p className="tax-muted">
         Summarizes the context of each error note, then groups the errors into failure categories.

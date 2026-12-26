@@ -4,5 +4,7 @@
 !web_app/backend/package.json
 !web_app/backend/package-lock.json
 !observability_tool
+!observability
+!common
 !runtime
 **/node_modules

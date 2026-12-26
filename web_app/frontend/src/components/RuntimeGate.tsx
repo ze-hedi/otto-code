@@ -2,26 +2,28 @@ import { useEffect, useState } from 'react'
 import { Outlet, useParams } from 'react-router-dom'
 import { CircleAlert } from 'lucide-react'
 
-// Projects whose runtime pod answered ready, so moving between their pages doesn't wait again
+// "projectId:role" of the pods that answered ready, so moving between their pages doesn't wait again
 const ready = new Set<string>()
 
-// Starts the project's runtime pod (created if missing) and shows the project pages once it is ready
-export function RuntimeGate() {
+// Starts the project's pod for `role` (created if missing) and shows the pages behind it once it is
+// ready: main for chat and workflows, eval for observability.
+export function RuntimeGate({ role }: { role: 'main' | 'eval' }) {
   const { projectId = '' } = useParams()
-  const [status, setStatus] = useState<'starting' | 'running' | 'error'>(ready.has(projectId) ? 'running' : 'starting')
+  const key = `${projectId}:${role}`
+  const [status, setStatus] = useState<'starting' | 'running' | 'error'>(ready.has(key) ? 'running' : 'starting')
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
-    if (ready.has(projectId)) { setStatus('running'); return }
+    if (ready.has(key)) { setStatus('running'); return }
     let cancelled = false
     setStatus('starting')
     // The backend answers once the pod is ready (up to 2 min)
-    fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/runtime/start`, { method: 'POST' })
+    fetch(`http://${process.env.OTTO_NODE_ADDR}/projects/${projectId}/runtime/start?role=${role}`, { method: 'POST' })
       .then(async res => {
         const data = await res.json().catch(() => ({}))
         if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
-        ready.add(projectId)
+        ready.add(key)
         if (!cancelled) setStatus('running')
       })
       .catch(err => {
@@ -30,7 +32,9 @@ export function RuntimeGate() {
         setStatus('error')
       })
     return () => { cancelled = true }
-  }, [projectId, attempt])
+  }, [key, projectId, role, attempt])
+
+  const what = role === 'eval' ? 'observability runtime' : 'project runtime'
 
   if (status === 'running') return <Outlet />
 
@@ -40,7 +44,7 @@ export function RuntimeGate() {
         <div className="callout callout-danger" role="alert">
           <CircleAlert aria-hidden="true" />
           <span>
-            <strong>Couldn't start the project runtime.</strong> {error}
+            <strong>Couldn't start the {what}.</strong> {error}
           </span>
         </div>
         <button type="button" className="btn" onClick={() => setAttempt(a => a + 1)}>Retry</button>
@@ -52,7 +56,7 @@ export function RuntimeGate() {
     <div className="page">
       <p className="page-status" role="status">
         <span className="spinner" aria-hidden="true" />
-        Starting the project runtime…
+        Starting the {what}…
       </p>
     </div>
   )

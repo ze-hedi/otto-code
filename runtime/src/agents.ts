@@ -1,10 +1,11 @@
 import { EventEmitter } from "events";
 import { RawPiAgent } from "../../agents/raw-pi-agent.js";
 import type { RawPiAgentConfig } from "../../agents/pi-agent-configs.js";
-import { fetchAgentDoc, fetchAgentVersion } from "./control-plane.js";
+import { WORKSPACE } from "../../common/config.js";
+import { fetchAgentDoc, fetchAgentVersion } from "../../common/control-plane.js";
 import { remoteSubAgents } from "./subagents.js";
 
-export const WORKSPACE = process.env.WORKSPACE ?? "/workspace";
+export { WORKSPACE };
 
 /** A live agent built from one version of its config; null for agents saved before versioning. */
 interface LiveAgent {

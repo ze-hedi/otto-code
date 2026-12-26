@@ -35,16 +35,20 @@ function App() {
       <Routes>
         <Route path="/" element={<ProjectsPage />} />
         <Route path="/projects/new" element={<CreateProjectForm />} />
-        <Route path="/projects/:projectId" element={<RuntimeGate />}>
+        {/* Observability runs on the project's eval pod, everything else on its main pod */}
+        <Route path="/projects/:projectId/observability" element={<RuntimeGate role="eval" />}>
+          <Route index element={<AgentsListPage mode="observability" />} />
+          <Route path="/projects/:projectId/observability/:agentId" element={<ObservabilityPage />} />
+          <Route path="/projects/:projectId/observability/:agentId/taxonomy" element={<TaxonomyPage />} />
+          <Route path="/projects/:projectId/observability/:agentId/taxonomy/results" element={<TaxonomyResultsPage />} />
+          <Route path="/projects/:projectId/observability/:agentId/signals" element={<SignalsPage />} />
+          <Route path="/projects/:projectId/observability/:agentId/title-agent" element={<TitleAgentForm />} />
+        </Route>
+        <Route path="/projects/:projectId" element={<RuntimeGate role="main" />}>
           <Route index element={<ProjectHomePage />} />
-          <Route path="/projects/:projectId/agents" element={<AgentsListPage />} />
+          <Route path="/projects/:projectId/agents" element={<AgentsListPage mode="chat" />} />
           <Route path="/projects/:projectId/create" element={<CreateAgentForm />} />
           <Route path="/projects/:projectId/agents/:agentId/edit" element={<EditAgentForm />} />
-          <Route path="/projects/:projectId/agents/:agentId/observability" element={<ObservabilityPage />} />
-          <Route path="/projects/:projectId/agents/:agentId/taxonomy" element={<TaxonomyPage />} />
-          <Route path="/projects/:projectId/agents/:agentId/taxonomy/results" element={<TaxonomyResultsPage />} />
-          <Route path="/projects/:projectId/agents/:agentId/signals" element={<SignalsPage />} />
-          <Route path="/projects/:projectId/agents/:agentId/title-agent" element={<TitleAgentForm />} />
           <Route path="/projects/:projectId/chat/:agentId" element={<ChatPage />} />
           <Route path="/projects/:projectId/knowledge-graph" element={<KnowledgeGraphPage />} />
           <Route path="/projects/:projectId/benders" element={<BendersPage />} />

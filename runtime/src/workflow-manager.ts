@@ -9,7 +9,7 @@ import {
   AccumulateInterface,
   RouteInterface,
 } from "../../agents/workflow-interface.js";
-import { fetchProjectAgents } from "./control-plane.js";
+import { fetchProjectAgents } from "../../common/control-plane.js";
 import { WORKSPACE, apiKeyFor } from "./agents.js";
 import { remoteSubAgents } from "./subagents.js";
 

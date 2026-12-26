@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { CircleAlert, FolderGit2, Plus, Trash2 } from 'lucide-react'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { Modal } from '../components/Modal'
 import './ProjectsPage.css'
 
 interface ProjectDoc {
@@ -32,6 +33,8 @@ export function ProjectsPage() {
   const [toDelete, setToDelete] = useState<ProjectDoc | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
+  // The project being opened: chat and observability run on separate pods, so pick one first
+  const [toOpen, setToOpen] = useState<ProjectDoc | null>(null)
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -130,13 +133,14 @@ export function ProjectsPage() {
             <article key={project.project_id} className="card card-interactive pp-card">
               <div className="pp-card-head">
                 <FolderGit2 className="pp-card-icon" aria-hidden="true" />
-                <Link
-                  to={`/projects/${project.project_id}`}
-                  className="card-link pp-card-name truncate"
+                <button
+                  type="button"
+                  className="card-link pp-card-name pp-card-open truncate"
                   title={project.name}
+                  onClick={() => setToOpen(project)}
                 >
                   {project.name}
-                </Link>
+                </button>
                 <div className="card-actions">
                   <button
                     type="button"
@@ -159,6 +163,19 @@ export function ProjectsPage() {
             </article>
           ))}
         </section>
+      )}
+
+      {toOpen && (
+        <Modal title={toOpen.name} size="sm" onClose={() => setToOpen(null)} bodyClassName="pp-modes">
+          <button type="button" className="pp-mode" onClick={() => navigate(`/projects/${toOpen.project_id}`)}>
+            <span className="pp-mode-title">Chat</span>
+            <span className="pp-mode-desc">Chat with agents, run workflows, browse the knowledge graph</span>
+          </button>
+          <button type="button" className="pp-mode" onClick={() => navigate(`/projects/${toOpen.project_id}/observability`)}>
+            <span className="pp-mode-title">Observability</span>
+            <span className="pp-mode-desc">Inspect agents' past sessions: tool calls, thinking, tokens</span>
+          </button>
+        </Modal>
       )}
 
       {toDelete && (

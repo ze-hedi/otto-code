@@ -23,7 +23,7 @@ export function TitleAgentForm() {
       .catch(() => setLoading(false))
   }, [])
 
-  const back = () => navigate(`/projects/${projectId}/agents/${agentId}/observability`)
+  const back = () => navigate(`/projects/${projectId}/observability/${agentId}`)
 
   if (loading) return <div className="form-container"><p>Loading...</p></div>
   if (!initialData) return <div className="form-container"><p>Could not load the title agent.</p></div>

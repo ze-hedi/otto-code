@@ -185,7 +185,7 @@ export function SignalsPage() {
 
   return (
     <div className="tax-page">
-      <button className="obs-back" onClick={() => navigate(`/projects/${projectId}/agents/${agentId}/observability`)}>&larr; Observability</button>
+      <button className="obs-back" onClick={() => navigate(`/projects/${projectId}/observability/${agentId}`)}>&larr; Observability</button>
       <div className="tax-header">
         <h2>Signals</h2>
         {editing === null && data && <button className="tax-link" onClick={() => setEditing('new')}>+ New signal</button>}

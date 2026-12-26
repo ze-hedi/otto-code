@@ -1,4 +1,4 @@
-// Observability LLM jobs, served by the eval pod only (ROLE=eval).
+// Observability LLM jobs, served by the observability server (the project's eval pod).
 // Copied from web_app/backend/src/routes/agents.ts; sessions are read from WORKSPACE,
 // and Mongo reads/writes go through the control plane.
 import { Router } from "express";
@@ -9,8 +9,8 @@ import { loadErrors, notesPathFor } from "../../observability_tool/load-errors.j
 import { summariesPathFor, summarizeErrors, type SummarizedError } from "../../observability_tool/summarize-errors.js";
 import { runTaxonomyAgent } from "../../observability_tool/taxonomy_agent.js";
 import { firstExchange, runTitleAgent, TITLE_DEFAULT_MODEL, TITLE_SYSTEM_PROMPT, type TitleAgentConfig } from "../../observability_tool/title_agent.js";
-import { WORKSPACE } from "./agents.js";
-import { fetchObservabilityAgent, fetchSignal, putSessionTitle, putSignalResult } from "./control-plane.js";
+import { WORKSPACE } from "../../common/config.js";
+import { fetchObservabilityAgent, fetchSignal, putSessionTitle, putSignalResult } from "../../common/control-plane.js";
 
 const router = Router();
 const SESSION_DIR = path.join(WORKSPACE, ".otto-sessions");
