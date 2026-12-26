@@ -13,3 +13,8 @@ runtime/node_modules/
 .otto-eval/
 storage*/
 web_app/storage*/
+
+# Personal notes at the root, kept local only
+/TOOL_EXECUTION_GUIDE.md
+/k8s-notes.md
+/to-rethink.md
