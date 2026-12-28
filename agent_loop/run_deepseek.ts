@@ -1,5 +1,5 @@
 import { Agent } from "./agent.js";
-import { AgentRuntime } from "./runtime.js";
+import { AgentRuntime } from "./utils/runtime.js";
 import { Type } from "@sinclair/typebox";
 import type { ToolInput } from "./models/model.js";
 

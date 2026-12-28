@@ -1,5 +1,5 @@
-import type { Agent } from "./agent.js";
-import type { StreamEvent } from "./models/model.js";
+import type { Agent } from "../agent.js";
+import type { StreamEvent } from "../models/model.js";
 
 export interface ToolCall {
   id: string;
