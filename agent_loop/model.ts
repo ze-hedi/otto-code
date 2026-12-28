@@ -1,4 +1,5 @@
 import "dotenv/config";
+import type { TSchema } from "@sinclair/typebox";
 
 export function getApiKey(name: string): string {
   const key = process.env[name];
@@ -6,12 +7,45 @@ export function getApiKey(name: string): string {
   return key;
 }
 
-/** A tool described using JSON Schema, independent of any provider. */
-export interface Tool {
-  name: string;
-  description: string;
-  parameters: Record<string, unknown>;
+export interface ToolResult {
+  content: unknown[];
+  details?: unknown;
 }
+
+export interface ToolInput {
+  name: string;
+  label: string;
+  description: string;
+  parameters?: TSchema;
+  promptSnippet?: string;
+  promptGuidelines?: string[];
+  executionMode?: "sequential" | "parallel";
+  terminate?: boolean;
+  execute: (toolCallId: string, params: unknown, signal?: AbortSignal,
+    onUpdate?: (partialResult: ToolResult) => void) => Promise<ToolResult>;
+}
+
+export function toolParameters(tool: ToolInput): Record<string, unknown> {
+  const schema = tool.parameters ?? { type: "object", properties: {} };
+  if (schema.type !== "object") throw new Error(`Tool ${tool.name} parameters must be an object schema`);
+  return schema;
+}
+
+export function toolSystemPrompt(prompt: string, tools: Iterable<ToolInput>): string {
+  const entries = Array.from(tools, tool => [
+    tool.promptSnippet ?? `${tool.name}: ${tool.description}`,
+    ...(tool.promptGuidelines ?? []).map(guideline => `- ${guideline}`),
+  ].join("\n"));
+  return [prompt, ...(entries.length ? [`## Available tools ##\n${entries.join("\n\n")}`] : [])]
+    .filter(Boolean).join("\n\n");
+}
+
+export type StreamEvent =
+  | { type: "text"; text: string }
+  | { type: "thinking"; text: string }
+  | { type: "tool_call"; id: string; name: string; arguments: string }
+  | { type: "finish"; reason: string }
+  | { type: "provider_event"; provider: string; event: unknown };
 
 export interface ModelConfig {
   model: string;
@@ -29,6 +63,6 @@ export function validateModelConfig(config: ModelConfig): void {
 export interface ModelApi {
   set_config(config: ModelConfig): void;
   set_sys_prompt(prompt: string): void;
-  set_tool(tool: Tool): void;
-  stream(message: string): AsyncIterable<string>;
+  set_tool(tool: ToolInput): void;
+  stream(message: string): AsyncIterable<StreamEvent>;
 }

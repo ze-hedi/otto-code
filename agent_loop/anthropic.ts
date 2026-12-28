@@ -1,11 +1,12 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { getApiKey, validateModelConfig } from "./model.js";
-import type { ModelApi, ModelConfig, Tool } from "./model.js";
+import { getApiKey, toolParameters, toolSystemPrompt, validateModelConfig } from "./model.js";
+import type { ModelApi, ModelConfig, StreamEvent, ToolInput } from "./model.js";
 
 export class AnthropicModel implements ModelApi {
   readonly client: Anthropic;
   private config?: ModelConfig;
   systemPrompt = "";
+  private readonly toolInputs = new Map<string, ToolInput>();
   tools: Anthropic.Tool[] = [];
 
   constructor() {
@@ -21,31 +22,59 @@ export class AnthropicModel implements ModelApi {
     this.systemPrompt = prompt;
   }
 
-  set_tool(tool: Tool): void {
+  set_tool(tool: ToolInput): void {
     const providerTool: Anthropic.Tool = {
       name: tool.name,
       description: tool.description,
-      input_schema: { ...tool.parameters, type: "object" },
+      input_schema: { ...toolParameters(tool), type: "object" },
     };
     const index = this.tools.findIndex((existing) => existing.name === tool.name);
     if (index === -1) this.tools.push(providerTool);
     else this.tools[index] = providerTool;
+    this.toolInputs.set(tool.name, tool);
   }
 
-  async *stream(message: string): AsyncIterable<string> {
+  async *stream(message: string): AsyncIterable<StreamEvent> {
     if (!this.config) throw new Error("Model configuration is required");
     const { model, maxTokens } = this.config;
+    const systemPrompt = toolSystemPrompt(this.systemPrompt, this.toolInputs.values());
     const stream = this.client.messages.stream({
       model,
       max_tokens: maxTokens,
-      ...(this.systemPrompt ? { system: this.systemPrompt } : {}),
+      ...(systemPrompt ? { system: systemPrompt } : {}),
       messages: [{ role: "user", content: message }],
       ...(this.tools.length ? { tools: this.tools } : {}),
     });
+    const calls = new Map<number, { id: string; name: string; arguments: string }>();
+    let stopReason: string | null = null;
+    let finished = false;
     for await (const event of stream) {
-      if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
-        yield event.delta.text;
+      yield { type: "provider_event", provider: "anthropic", event };
+      if (event.type === "content_block_start" && event.content_block.type === "tool_use") {
+        calls.set(event.index, { id: event.content_block.id, name: event.content_block.name, arguments: "" });
+      } else if (event.type === "content_block_delta") {
+        if (event.delta.type === "text_delta") yield { type: "text", text: event.delta.text };
+        else if (event.delta.type === "thinking_delta") yield { type: "thinking", text: event.delta.thinking };
+        else if (event.delta.type === "input_json_delta") {
+          const call = calls.get(event.index);
+          if (!call) throw new Error("Tool arguments arrived without a tool call");
+          call.arguments += event.delta.partial_json;
+        }
+      } else if (event.type === "message_delta") {
+        stopReason = event.delta.stop_reason ?? stopReason;
+      } else if (event.type === "message_stop") {
+        if (!stopReason) throw new Error("Anthropic stream ended without a stop reason");
+        if (stopReason === "tool_use") {
+          for (const call of calls.values()) {
+            if (!call.arguments) call.arguments = "{}";
+            try { JSON.parse(call.arguments); } catch { throw new Error(`Invalid tool arguments for ${call.name}`); }
+            yield { type: "tool_call", ...call };
+          }
+        }
+        finished = true;
+        yield { type: "finish", reason: stopReason };
       }
     }
+    if (!finished) throw new Error("Anthropic stream ended without a message stop");
   }
 }

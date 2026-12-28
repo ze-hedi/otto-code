@@ -3,18 +3,19 @@ import { DeepSeekModel } from "./deepseek.js";
 import { OpenAIModel } from "./openai.js";
 import { OpenRouterModel } from "./openrouter.js";
 import { validateModelConfig } from "./model.js";
-import type { ModelApi, Tool } from "./model.js";
+import type { ModelApi, StreamEvent, ToolInput } from "./model.js";
 
 export interface AgentSettings {
   model: string;
   maxTokens: number;
   systemPrompt?: string;
-  tools?: Tool[];
+  tools?: ToolInput[];
 }
 
 /** Makes a single streaming model request per call. */
 export class Agent {
   private readonly model: ModelApi;
+  private readonly tools = new Map<string, ToolInput>();
 
   constructor(settings: AgentSettings) {
     const separator = settings.model.indexOf("/");
@@ -35,10 +36,15 @@ export class Agent {
 
     this.model.set_config({ model, maxTokens: settings.maxTokens });
     if (settings.systemPrompt !== undefined) this.model.set_sys_prompt(settings.systemPrompt);
-    for (const tool of settings.tools ?? []) this.model.set_tool(tool);
+    for (const tool of settings.tools ?? []) this.set_tool(tool);
   }
 
-  stream(message: string): AsyncIterable<string> {
+  set_tool(tool: ToolInput): void {
+    this.model.set_tool(tool);
+    this.tools.set(tool.name, tool);
+  }
+
+  stream(message: string): AsyncIterable<StreamEvent> {
     return this.model.stream(message);
   }
 }
