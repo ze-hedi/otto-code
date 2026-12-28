@@ -1,16 +1,12 @@
-import { AnthropicModel } from "./anthropic.js";
-import { DeepSeekModel } from "./deepseek.js";
-import { OpenAIModel } from "./openai.js";
-import { OpenRouterModel } from "./openrouter.js";
-import { validateModelConfig } from "./model.js";
-import type { ModelApi, StreamEvent, ToolInput } from "./model.js";
+import { AnthropicModel } from "./models/anthropic.js";
+import { DeepSeekModel } from "./models/deepseek.js";
+import { OpenAIModel } from "./models/openai.js";
+import { OpenRouterModel } from "./models/openrouter.js";
+import { validateModelConfig } from "./utils/configs.js";
+import type { AgentSettings } from "./utils/configs.js";
+import type { ModelApi, StreamEvent, ToolInput } from "./models/model.js";
 
-export interface AgentSettings {
-  model: string;
-  maxTokens: number;
-  systemPrompt?: string;
-  tools?: ToolInput[];
-}
+export type { AgentSettings } from "./utils/configs.js";
 
 /** Makes a single streaming model request per call. */
 export class Agent {
@@ -34,7 +30,7 @@ export class Agent {
       default: throw new Error(`Unknown model provider: ${provider}`);
     }
 
-    this.model.set_config({ model, maxTokens: settings.maxTokens });
+    this.model.set_config({ model, maxTokens: settings.maxTokens, generation: settings.generation });
     if (settings.systemPrompt !== undefined) this.model.set_sys_prompt(settings.systemPrompt);
     for (const tool of settings.tools ?? []) this.set_tool(tool);
   }

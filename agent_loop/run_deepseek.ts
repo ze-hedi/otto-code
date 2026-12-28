@@ -1,7 +1,7 @@
 import { Agent } from "./agent.js";
 import { AgentRuntime } from "./runtime.js";
 import { Type } from "@sinclair/typebox";
-import type { ToolInput } from "./model.js";
+import type { ToolInput } from "./models/model.js";
 
 const message = process.argv.slice(2).join(" ");
 if (!message) {

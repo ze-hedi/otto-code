@@ -1,3 +1,4 @@
+import type { ModelConfig } from "../utils/configs.js";
 import "dotenv/config";
 import type { TSchema } from "@sinclair/typebox";
 
@@ -46,18 +47,6 @@ export type StreamEvent =
   | { type: "tool_call"; id: string; name: string; arguments: string }
   | { type: "finish"; reason: string }
   | { type: "provider_event"; provider: string; event: unknown };
-
-export interface ModelConfig {
-  model: string;
-  maxTokens: number;
-}
-
-export function validateModelConfig(config: ModelConfig): void {
-  if (!config.model.trim()) throw new Error("A model name is required");
-  if (!Number.isInteger(config.maxTokens) || config.maxTokens <= 0) {
-    throw new Error("maxTokens must be a positive integer");
-  }
-}
 
 /** Configuration shared by model providers. */
 export interface ModelApi {

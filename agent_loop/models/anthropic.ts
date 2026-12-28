@@ -1,6 +1,8 @@
+import { validateGenerationSettings, validateModelConfig } from "../utils/configs.js";
+import type { ModelConfig } from "../utils/configs.js";
 import Anthropic from "@anthropic-ai/sdk";
-import { getApiKey, toolParameters, toolSystemPrompt, validateModelConfig } from "./model.js";
-import type { ModelApi, ModelConfig, StreamEvent, ToolInput } from "./model.js";
+import { getApiKey, toolParameters, toolSystemPrompt } from "./model.js";
+import type { ModelApi, StreamEvent, ToolInput } from "./model.js";
 
 export class AnthropicModel implements ModelApi {
   readonly client: Anthropic;
@@ -15,6 +17,10 @@ export class AnthropicModel implements ModelApi {
 
   set_config(config: ModelConfig): void {
     validateModelConfig(config);
+    validateGenerationSettings(config.generation, "anthropic");
+    if (config.generation?.thinking?.type === "enabled" && config.generation.thinking.budgetTokens! >= config.maxTokens) {
+      throw new Error("Anthropic thinking budgetTokens must be less than maxTokens");
+    }
     this.config = { ...config };
   }
 
@@ -36,11 +42,18 @@ export class AnthropicModel implements ModelApi {
 
   async *stream(message: string): AsyncIterable<StreamEvent> {
     if (!this.config) throw new Error("Model configuration is required");
-    const { model, maxTokens } = this.config;
+    const { model, maxTokens, generation: g = {} } = this.config;
     const systemPrompt = toolSystemPrompt(this.systemPrompt, this.toolInputs.values());
     const stream = this.client.messages.stream({
       model,
       max_tokens: maxTokens,
+      ...(g.temperature !== undefined && { temperature: g.temperature }),
+      ...(g.topP !== undefined && { top_p: g.topP }),
+      ...(g.topK !== undefined && { top_k: g.topK }),
+      ...(g.stop !== undefined && { stop_sequences: typeof g.stop === "string" ? [g.stop] : g.stop }),
+      ...(g.thinking !== undefined && { thinking: g.thinking.type === "enabled"
+        ? { type: "enabled" as const, budget_tokens: g.thinking.budgetTokens! }
+        : { type: "disabled" as const } }),
       ...(systemPrompt ? { system: systemPrompt } : {}),
       messages: [{ role: "user", content: message }],
       ...(this.tools.length ? { tools: this.tools } : {}),

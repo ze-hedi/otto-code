@@ -1,6 +1,8 @@
+import { validateGenerationSettings, validateModelConfig } from "../utils/configs.js";
+import type { ModelConfig } from "../utils/configs.js";
 import OpenAI from "openai";
-import { getApiKey, toolParameters, toolSystemPrompt, validateModelConfig } from "./model.js";
-import type { ModelApi, ModelConfig, StreamEvent, ToolInput } from "./model.js";
+import { getApiKey, toolParameters, toolSystemPrompt } from "./model.js";
+import type { ModelApi, StreamEvent, ToolInput } from "./model.js";
 
 /** OpenAI-compatible configuration, also used by OpenRouter. */
 export class OpenAIModel implements ModelApi {
@@ -18,6 +20,7 @@ export class OpenAIModel implements ModelApi {
 
   set_config(config: ModelConfig): void {
     validateModelConfig(config);
+    validateGenerationSettings(config.generation, this.provider);
     this.config = { ...config };
   }
 
@@ -42,11 +45,30 @@ export class OpenAIModel implements ModelApi {
 
   async *stream(message: string): AsyncIterable<StreamEvent> {
     if (!this.config) throw new Error("Model configuration is required");
-    const { model, maxTokens } = this.config;
+    const { model, maxTokens, generation: g = {} } = this.config;
+    const options = {
+      ...(g.temperature !== undefined && { temperature: g.temperature }),
+      ...(g.topP !== undefined && { top_p: g.topP }),
+      ...(g.topK !== undefined && { top_k: g.topK }),
+      ...(g.frequencyPenalty !== undefined && { frequency_penalty: g.frequencyPenalty }),
+      ...(g.presencePenalty !== undefined && { presence_penalty: g.presencePenalty }),
+      ...(g.repetitionPenalty !== undefined && { repetition_penalty: g.repetitionPenalty }),
+      ...(g.minP !== undefined && { min_p: g.minP }),
+      ...(g.topA !== undefined && { top_a: g.topA }),
+      ...(g.seed !== undefined && { seed: g.seed }),
+      ...(g.stop !== undefined && { stop: g.stop }),
+      ...(g.logprobs !== undefined && { logprobs: g.logprobs }),
+      ...(g.topLogprobs !== undefined && { top_logprobs: g.topLogprobs }),
+      ...(g.logitBias !== undefined && { logit_bias: g.logitBias }),
+      // The compatible providers support newer effort values than this SDK's types.
+      ...(g.reasoningEffort !== undefined && { reasoning_effort: g.reasoningEffort as OpenAI.ReasoningEffort }),
+      ...(g.thinking !== undefined && { thinking: { type: g.thinking.type } }),
+    };
     const systemPrompt = toolSystemPrompt(this.systemPrompt, this.toolInputs.values());
     const stream = await this.client.chat.completions.create({
       model,
-      max_tokens: maxTokens,
+      ...(this.provider === "openai" ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens }),
+      ...options,
       messages: [
         ...(systemPrompt ? [{ role: "system" as const, content: systemPrompt }] : []),
         { role: "user", content: message },
