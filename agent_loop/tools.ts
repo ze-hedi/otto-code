@@ -73,7 +73,7 @@ export function createCodingTools(cwd: string): ToolInput[] {
     name: "bash", label: "Bash", description: "Run a bash command in the working directory. Output is capped at 200 lines or 50 KB.",
     parameters: Type.Object({ command: Type.String(), timeout: Type.Optional(Type.Number({ minimum: 0 })) }),
     execute: (_, input, signal) => new Promise((done, reject) => {
-      const { command, timeout } = input as { command: string; timeout?: number };
+      const { command, timeout = 600 } = input as { command: string; timeout?: number };
       const child = spawn("bash", ["-c", command], { cwd, detached: true, stdio: ["ignore", "pipe", "pipe"] });
       let output = "";
       const collect = (chunk: Buffer) => { output += chunk.toString(); if (output.length > MAX_BYTES * 4) output = output.slice(-MAX_BYTES * 4); };
