@@ -134,7 +134,6 @@ export class OpenAIModel implements ModelApi {
           }
           for (const call of calls.values()) {
             if (!call.id || !call.name) throw new Error("Incomplete tool call");
-            try { JSON.parse(call.arguments); } catch { throw new Error(`Invalid tool arguments for ${call.name}`); }
             yield { type: "tool_call", ...call };
           }
         } else if (conversation) {

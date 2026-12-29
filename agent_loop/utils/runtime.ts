@@ -1,8 +1,8 @@
-import { Agent } from "../agent.js";
+import { Agent, ProviderError, Storage } from "../agent.js";
 import { readSession, type LoadOptions } from "./load.js";
 import type { Conversation, StreamEvent, ToolReply, ToolResult } from "../models/model.js";
 
-import { ChatExchange, type AgentMessage } from "./messages.js";
+import { ChatExchange, toolReply, type AgentMessage } from "./messages.js";
 export type { AgentMessage } from "./messages.js";
 
 export interface ToolCall {
@@ -26,7 +26,7 @@ export type AgentEvent = RunEvent
   | { type: "turn_end"; turn: number; reason: string }
   | { type: "tool_execution_start"; call: ToolCall }
   | { type: "tool_execution_update"; call: ToolCall; partialResult: ToolResult }
-  | { type: "agent_end"; reason: string };
+  | { type: "agent_end"; reason: string; error?: { code: string; status?: number } };
 
 export type EventCallback = (event: AgentEvent) => void | Promise<void>;
 
@@ -34,7 +34,7 @@ export class AgentRuntime {
   private history?: Conversation["history"];
   private readonly messages: AgentMessage[] = [];
   private chatting = false;
-  private active = 0;
+  private readonly active = new Set<AbortController>();
   private closed = false;
   private calls: ToolCall[] = [];
 
@@ -55,46 +55,51 @@ export class AgentRuntime {
   /** Flush the final partial batch once, after all runs have finished. */
   closeSession(): void {
     if (this.closed) return;
-    if (this.active || this.chatting) throw new Error("Cannot close an active session");
+    if (this.active.size || this.chatting) throw new Error("Cannot close an active session");
     this.flush();
     this.closed = true;
   }
 
-  private begin(): void {
+  /** Cancel all current operations on this runtime. Future runs start fresh. */
+  abort(reason?: unknown): void {
+    for (const controller of this.active) controller.abort(reason);
+  }
+
+  private begin(external?: AbortSignal) {
     if (this.closed) throw new Error("Session is closed");
-    this.active++;
+    external?.throwIfAborted();
+    const controller = new AbortController();
+    const signal = external ? AbortSignal.any([controller.signal, external]) : controller.signal;
+    this.active.add(controller);
+    return { controller, signal };
   }
 
   get toolCalls(): readonly ToolCall[] {
     return this.calls.slice();
   }
 
-  async executeTool(call: ToolCall, signal?: AbortSignal) {
-    this.begin();
+  async executeTool(call: ToolCall, external?: AbortSignal) {
+    const { controller, signal } = this.begin(external);
     try {
       return await this.agent.executeTool(call, signal);
     } finally {
-      this.active--;
+      this.active.delete(controller);
     }
   }
 
-  async *stream(message: string): AsyncIterable<RuntimeEvent> {
-    this.begin();
-    try {
-      yield* this.collect(this.agent.stream(message), []);
-    } finally {
-      this.active--;
-    }
+  stream(message: string, signal?: AbortSignal): AsyncIterable<RuntimeEvent> {
+    return this.withCancellation(signal, current =>
+      this.collect(this.agent.stream(message, undefined, current), [], current));
   }
 
   /** Run tool rounds until the provider returns a terminal finish reason. */
-  run(message: string): AsyncIterable<RunEvent> {
-    return this.loop(message);
+  run(message: string, signal?: AbortSignal): AsyncIterable<RunEvent> {
+    return this.withCancellation(signal, current => this.rounds(message, {}, current));
   }
 
   /** Start fresh without reading or changing the ongoing chat. */
-  async execute(message: string, onEvent?: EventCallback): Promise<void> {
-    await this.dispatch(message, {}, onEvent);
+  async execute(message: string, onEvent?: EventCallback, signal?: AbortSignal): Promise<void> {
+    await this.dispatch(message, undefined, onEvent, signal);
   }
 
   /** Snapshot of completed chat exchanges, excluding standalone executions. */
@@ -103,7 +108,7 @@ export class AgentRuntime {
   }
 
   /** Remember completed exchanges for the lifetime of this runtime. */
-  async chat(message: string, onEvent?: EventCallback): Promise<void> {
+  async chat(message: string, onEvent?: EventCallback, signal?: AbortSignal): Promise<void> {
     if (this.chatting) throw new Error("Wait for the current chat to finish");
     this.chatting = true;
     try {
@@ -112,7 +117,7 @@ export class AgentRuntime {
       await this.dispatch(message, conversation, event => {
         exchange.record(event);
         return onEvent?.(event);
-      });
+      }, signal);
       this.messages.push(...exchange.messages);
       this.history = conversation.history;
     } finally {
@@ -120,59 +125,117 @@ export class AgentRuntime {
     }
   }
 
-  private async dispatch(message: string, conversation: Conversation, onEvent?: EventCallback) {
-    for await (const event of this.loop(message, onEvent, conversation)) {
-      await onEvent?.(event);
-    }
-  }
-
-  private async *loop(message: string, emit?: EventCallback, conversation: Conversation = {}): AsyncIterable<RunEvent> {
-    this.begin();
+  private async dispatch(message: string, conversation: Conversation | undefined, onEvent?: EventCallback, signal?: AbortSignal) {
+    const run = this.beginRun(signal);
+    let turn: number | undefined;
+    let ended = false;
+    const emit: EventCallback = event => {
+      if (event.type === "turn_start") turn = event.turn;
+      if (event.type === "turn_end") turn = undefined;
+      if (event.type === "agent_end") ended = true;
+      return onEvent?.(event);
+    };
     try {
-      yield* this.rounds(message, conversation, emit);
+      for await (const event of this.rounds(message, conversation ?? {}, run.signal, emit)) {
+        run.signal.throwIfAborted();
+        await emit(event);
+        run.signal.throwIfAborted();
+      }
+      if (!conversation) run.detach();
+    } catch (error) {
+      const failure = run.fail(error);
+      if (!ended) {
+        const timeout = failure instanceof Error && failure.name === "TimeoutError";
+        const aborted = run.signal.aborted && !timeout;
+        const reason = aborted ? "aborted" : "error";
+        const info = failure instanceof ProviderError
+          ? { code: failure.code, status: failure.status }
+          : { code: timeout ? "timeout" : "runtime" };
+        // A failing listener must not hide the original error or prevent the final event.
+        if (turn !== undefined) {
+          try { await emit({ type: "turn_end", turn, reason }); } catch { /* preserve failure */ }
+        }
+        try {
+          await emit({ type: "agent_end", reason, ...(!aborted && { error: info }) });
+        } catch { /* preserve failure */ }
+      }
+      throw failure;
     } finally {
-      this.active--;
+      run.close();
     }
   }
 
-  private async *rounds(message: string, conversation: Conversation, emit?: EventCallback): AsyncIterable<RunEvent> {
-    await emit?.({ type: "agent_start", message });
+  private beginRun(external?: AbortSignal) {
+    if (this.active.size && this.agent.storage === Storage.Disk) {
+      throw new Error("Finish the current disk-backed run first");
+    }
+    const { controller, signal } = this.begin(external);
+    const rollback = this.agent.checkpoint();
+    return {
+      signal,
+      close: () => this.active.delete(controller),
+      detach: () => rollback?.("standalone"),
+      fail(error: unknown) {
+        rollback?.(signal.aborted && signal.reason?.name !== "TimeoutError" ? "aborted" : "failed");
+        return signal.aborted ? signal.reason : error;
+      },
+    };
+  }
+
+  private async *withCancellation<T>(external: AbortSignal | undefined, start: (signal: AbortSignal) => AsyncIterable<T>) {
+    const run = this.beginRun(external);
+    try {
+      for await (const event of start(run.signal)) {
+        run.signal.throwIfAborted();
+        yield event;
+        run.signal.throwIfAborted();
+      }
+      run.signal.throwIfAborted();
+    } catch (error) {
+      throw run.fail(error);
+    } finally {
+      run.close();
+    }
+  }
+
+  private async *rounds(message: string, conversation: Conversation, signal: AbortSignal, listener?: EventCallback): AsyncIterable<RunEvent> {
+    const emit: EventCallback = async event => {
+      signal.throwIfAborted();
+      await listener?.(event);
+      signal.throwIfAborted();
+    };
+    await emit({ type: "agent_start", message });
     let turn = 0;
-    let events = this.agent.stream(message, conversation);
+    let events = this.agent.stream(message, conversation, signal);
     while (true) {
       turn++;
-      await emit?.({ type: "turn_start", turn });
+      await emit({ type: "turn_start", turn });
       const calls: ToolCall[] = [];
       let reason: string | undefined;
-      for await (const event of this.collect(events, calls)) {
+      for await (const event of this.collect(events, calls, signal)) {
         if (event.type === "finish") reason = event.reason;
         else yield event;
       }
       if (!reason) throw new Error("Missing finish reason");
       if (reason !== "tool_calls" && reason !== "tool_use") {
-        await emit?.({ type: "turn_end", turn, reason });
+        await emit({ type: "turn_end", turn, reason });
         yield { type: "finish", reason };
-        await emit?.({ type: "agent_end", reason });
+        await emit({ type: "agent_end", reason });
         return;
       }
       if (!calls.length) throw new Error("Tool round ended without a call");
 
       const replies: ToolReply[] = [];
       for (const batch of this.batches(calls)) {
-        for (const call of batch) await emit?.({ type: "tool_execution_start", call });
-        const results = await this.executeWithUpdates(batch, emit);
+        for (const call of batch) await emit({ type: "tool_execution_start", call });
+        const results = await this.executeWithUpdates(batch, signal, listener && emit);
         for (const [index, result] of results.entries()) {
           const call = batch[index];
-          if (result.status === "blocked" || !result.injectIntoContext) {
-            const content = result.status === "blocked" ? "Tool execution refused." : "Tool result withheld.";
-            replies.push({ id: call.id, content, blocked: true });
-          } else {
-            replies.push({ id: call.id, content: JSON.stringify(result.result.content), blocked: false });
-          }
+          replies.push(toolReply(call.id, result));
           yield { type: "tool_result", call, result };
         }
       }
-      await emit?.({ type: "turn_end", turn, reason });
+      await emit({ type: "turn_end", turn, reason });
       events = this.agent.continueWithTools(conversation, replies);
     }
   }
@@ -192,14 +255,14 @@ export class AgentRuntime {
     if (parallel.length) yield parallel;
   }
 
-  private async executeWithUpdates(batch: ToolCall[], emit?: EventCallback) {
-    if (!emit) return this.agent.executeBatch(batch);
+  private async executeWithUpdates(batch: ToolCall[], signal: AbortSignal, emit?: EventCallback) {
+    if (!emit) return this.agent.executeBatch(batch, signal);
     // A tool may publish several updates without waiting for the listener.
     let updates = Promise.resolve();
     let active = true;
     try {
-      return await this.agent.executeBatch(batch, undefined, (call, partialResult) => {
-        if (!active) return;
+      return await this.agent.executeBatch(batch, signal, (call, partialResult) => {
+        if (!active || signal.aborted) return;
         updates = updates.then(() => emit({ type: "tool_execution_update", call, partialResult }));
         // Observe rejections immediately, then propagate them when the queue drains.
         updates.catch(() => {});
@@ -210,19 +273,19 @@ export class AgentRuntime {
     }
   }
 
-  private async *collect(events: AsyncIterable<StreamEvent>, calls: ToolCall[]): AsyncIterable<RuntimeEvent> {
+  private async *collect(events: AsyncIterable<StreamEvent>, calls: ToolCall[], signal: AbortSignal): AsyncIterable<RuntimeEvent> {
     this.calls = calls;
     for await (const event of events) {
+      signal.throwIfAborted();
       if (event.type !== "tool_call") {
         yield event;
         continue;
       }
       if (!event.id) throw new Error("Provider returned a tool call without an ID");
-      const call: ToolCall = {
-        id: event.id,
-        name: event.name,
-        arguments: JSON.parse(event.arguments),
-      };
+      // Preserve malformed input for diagnostics. invokeTool rejects non-object arguments.
+      let args: unknown;
+      try { args = JSON.parse(event.arguments); } catch { args = event.arguments; }
+      const call: ToolCall = { id: event.id, name: event.name, arguments: args };
       calls.push(call);
       yield { type: "tool_call", call };
     }

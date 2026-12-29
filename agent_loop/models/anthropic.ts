@@ -88,7 +88,6 @@ export class AnthropicModel implements ModelApi {
         if (stopReason === "tool_use") {
           for (const call of calls.values()) {
             if (!call.arguments) call.arguments = "{}";
-            try { JSON.parse(call.arguments); } catch { throw new Error(`Invalid tool arguments for ${call.name}`); }
             yield { type: "tool_call", ...call };
           }
         }

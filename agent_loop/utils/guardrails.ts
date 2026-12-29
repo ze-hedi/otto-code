@@ -45,6 +45,7 @@ export class Guardrails {
 
   async allowExecution(call: ToolCall, signal?: AbortSignal): Promise<boolean> {
     for (const strategy of this.tool_execution) {
+      signal?.throwIfAborted();
       if (!(await strategy.check(call, signal))) return false;
     }
     return true;
@@ -52,6 +53,7 @@ export class Guardrails {
 
   async allowContext(call: ToolCall, result: ToolResult, signal?: AbortSignal): Promise<boolean> {
     for (const strategy of this.tool_call) {
+      signal?.throwIfAborted();
       if (!(await strategy.check(call, result, signal))) return false;
     }
     return true;

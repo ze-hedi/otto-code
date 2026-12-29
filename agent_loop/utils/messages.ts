@@ -1,4 +1,5 @@
-import type { AgentEvent, ToolCall } from "./runtime.js";
+import type { ToolReply } from "../models/model.js";
+import type { AgentEvent, ToolCall, RunEvent } from "./runtime.js";
 
 type TextBlock = { type: "text"; text: string };
 type AssistantBlock = TextBlock | { type: "thinking"; thinking: string } | ({ type: "toolCall" } & ToolCall);
@@ -47,10 +48,19 @@ export class ChatExchange {
           : result.injectIntoContext ? result.result.content : ["Tool result withheld."];
         this.messages.push({
           role: "toolResult", toolCallId: call.id, toolName: call.name,
-          content: content.map(asText), isError: result.status === "blocked",
+          content: content.map(asText), isError: result.status !== "executed",
         });
         break;
       }
     }
   }
+}
+
+/** Use identical provider replies for live execution and JSONL replay. */
+export function toolReply(id: string, outcome: Extract<RunEvent, { type: "tool_result" }>["result"]): ToolReply {
+  if (outcome.status === "blocked") return { id, blocked: true, content: "Tool execution refused." };
+  if (!outcome.injectIntoContext) return { id, blocked: true, content: "Tool result withheld." };
+  const failed = outcome.status === "error";
+  const content = JSON.stringify(outcome.result.content);
+  return { id, blocked: failed, content: failed ? "Tool error: " + content : content };
 }

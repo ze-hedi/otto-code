@@ -1,3 +1,6 @@
+import { Value } from "@sinclair/typebox/value";
+import { ProviderError } from "./utils/errors.js";
+export { ProviderError } from "./utils/errors.js";
 import { SessionLog, Storage, type ResumePoint } from "./utils/storage.js";
 import { toolSystemPrompt } from "./models/model.js";
 export { Storage } from "./utils/storage.js";
@@ -58,16 +61,24 @@ export class Agent {
     this.tools.set(tool.name, tool);
   }
 
-  stream(message: string, conversation?: Conversation): AsyncIterable<StreamEvent> {
-    const events = this.model.stream(message, conversation);
+  stream(message: string, conversation?: Conversation, signal?: AbortSignal): AsyncIterable<StreamEvent> {
+    const events = this.providerStream(this.model.stream(message, conversation, signal));
     return this.log ? this.recordStream(events, this.log, message) : events;
   }
 
   continueWithTools(conversation: Conversation, results: ToolReply[]): AsyncIterable<StreamEvent> {
     if (!conversation.next) throw new Error("Missing tool continuation");
-    const events = conversation.next(results);
+    const events = this.providerStream(conversation.next(results));
     conversation.next = undefined;
     return this.log ? this.recordStream(events, this.log) : events;
+  }
+
+  private async *providerStream(events: AsyncIterable<StreamEvent>): AsyncIterable<StreamEvent> {
+    try {
+      yield* events;
+    } catch (error) {
+      throw new ProviderError(error);
+    }
   }
 
   private async *recordStream(events: AsyncIterable<StreamEvent>, log: SessionLog, message?: string): AsyncIterable<StreamEvent> {
@@ -90,6 +101,10 @@ export class Agent {
     }
   }
 
+  checkpoint() {
+    return this.log?.checkpoint();
+  }
+
   flush(): void {
     this.log?.flush();
   }
@@ -110,11 +125,11 @@ export class Agent {
     // Drain every started tool before releasing the session, even on failure.
     const settled = await Promise.allSettled(calls.map(call =>
       this.invokeTool(call, signal, onUpdate && (partial => onUpdate(call, partial)))));
+    signal?.throwIfAborted();
     for (const [index, outcome] of settled.entries()) {
       if (outcome.status === "rejected") continue;
       const result = outcome.value;
-      if (result.status === "blocked") this.log?.toolResult(calls[index]);
-      else this.log?.toolResult(calls[index], result.result, result.injectIntoContext);
+      this.log?.toolResult(calls[index], result);
     }
     return settled.map(outcome => {
       if (outcome.status === "rejected") throw outcome.reason;
@@ -123,18 +138,34 @@ export class Agent {
   }
 
   private async invokeTool(call: ToolCall, signal?: AbortSignal, onUpdate?: (partial: ToolResult) => void): Promise<
-    { status: "blocked" } | { status: "executed"; result: ToolResult; injectIntoContext: boolean }
+    { status: "blocked" } | { status: "executed" | "error"; result: ToolResult; injectIntoContext: boolean }
   > {
+    signal?.throwIfAborted();
     const tool = this.tools.get(call.name);
-    if (!tool) throw new Error(`Unknown tool: ${call.name}`);
-    if (signal?.aborted) throw signal.reason;
-    if (!(await this.guardrails.allowExecution(call, signal))) {
-      return { status: "blocked" };
+    let status: "error" | "executed" = "error";
+    let result: ToolResult;
+    const args = call.arguments;
+    if (!tool) {
+      result = { content: [`Unknown tool: ${call.name}`] };
+    } else if (!args || typeof args !== "object" || Array.isArray(args)) {
+      result = { content: ["Invalid tool arguments. Expected a JSON object."] };
+    } else if (tool.parameters && !Value.Check(tool.parameters, args)) {
+      const issue = Value.Errors(tool.parameters, args).First();
+      result = { content: [`Invalid tool arguments at ${issue?.path || "/"}: ${issue?.message}`] };
+    } else {
+      if (!(await this.guardrails.allowExecution(call, signal))) return { status: "blocked" };
+      signal?.throwIfAborted();
+      try {
+        result = await tool.execute(call.id, args, signal, onUpdate);
+        status = "executed";
+      } catch (error) {
+        result = { content: [error instanceof Error ? error.message : "Tool execution failed."] };
+      }
     }
-    if (signal?.aborted) throw signal.reason;
-    const result = await tool.execute(call.id, call.arguments, signal, onUpdate);
-    if (signal?.aborted) throw signal.reason;
+    // Apply the same disclosure policy to errors as to successful tool output.
+    signal?.throwIfAborted();
     const injectIntoContext = await this.guardrails.allowContext(call, result, signal);
-    return { status: "executed", result, injectIntoContext };
+    signal?.throwIfAborted();
+    return { status, result, injectIntoContext };
   }
 }

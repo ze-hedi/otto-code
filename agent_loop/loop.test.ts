@@ -323,3 +323,80 @@ test("parallel calls overlap, respect sequential barriers and retain request ord
   assert.deepEqual(results, ids);
   assert.deepEqual(await AgentRuntime.loadSession(storagePath).getMessages(), await runtime.getMessages());
 });
+
+test("abort interrupts a provider, preserves completed history on disk and allows reuse", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "otto-abort-"));
+  const storagePath = join(dir, "run.jsonl");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const key = process.env.DEEPSEEK_API_KEY;
+  process.env.DEEPSEEK_API_KEY = "test";
+  t.after(() => {
+    if (key === undefined) delete process.env.DEEPSEEK_API_KEY;
+    else process.env.DEEPSEEK_API_KEY = key;
+  });
+  const model = new Agent({ model: "deepseek/test", maxTokens: 100, storage: Storage.Disk, storagePath });
+  const runtime = new AgentRuntime(model);
+  let markStarted!: () => void;
+  const started = new Promise<void>(resolve => { markStarted = resolve; });
+  let requests = 0;
+  const original = DeepSeekModel.prototype.stream;
+  t.mock.method(DeepSeekModel.prototype, "stream", function(this: DeepSeekModel, ...args: Parameters<typeof original>) {
+    t.mock.method(this.client.chat.completions, "create", async function* (_: unknown, { signal }: { signal: AbortSignal }) {
+      assert.equal(signal.aborted, false);
+      if (++requests === 2) {
+        yield { choices: [{ delta: { content: "partial" }, finish_reason: null }] };
+        markStarted();
+        await new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("SDK stopped"))));
+      }
+      yield { choices: [{ delta: { content: "done" }, finish_reason: "stop" }] };
+    });
+    return original.apply(this, args);
+  });
+  await runtime.chat("first");
+  const saved = await runtime.getMessages();
+  const pending = runtime.chat("cancel");
+  await started;
+  runtime.abort();
+  await assert.rejects(pending, { name: "AbortError" });
+  assert.deepEqual(await runtime.getMessages(), saved);
+  runtime.flush();
+  assert.deepEqual(await AgentRuntime.loadSession(storagePath).getMessages(), saved);
+  await runtime.chat("again");
+  runtime.closeSession();
+  assert.deepEqual(await AgentRuntime.loadSession(storagePath).getMessages(), await runtime.getMessages());
+});
+
+test("external cancellation reaches guardrails and tools and stops the next batch", async t => {
+  const key = process.env.DEEPSEEK_API_KEY;
+  process.env.DEEPSEEK_API_KEY = "test";
+  t.after(() => {
+    if (key === undefined) delete process.env.DEEPSEEK_API_KEY;
+    else process.env.DEEPSEEK_API_KEY = key;
+  });
+  const controller = new AbortController();
+  const reason = new Error("cancelled");
+  let current: AbortSignal | undefined;
+  t.mock.method(DeepSeekModel.prototype, "stream", async function* (_: string, __: Conversation, signal: AbortSignal) {
+    current = signal;
+    for (const id of ["one", "two"]) yield { type: "tool_call", id, name: "echo", arguments: "{}" };
+    yield { type: "finish", reason: "tool_calls" };
+  });
+  const calls: string[] = [];
+  const runtime = new AgentRuntime(new Agent({
+    model: "deepseek/test", maxTokens: 100,
+    guardrails: { tool_execution: [{ check: async (_, signal) => {
+      assert.ok(signal && signal === current);
+      return true;
+    } }] },
+    tools: [{ ...echo, execute: async (id, _, signal) => {
+      assert.equal(signal, current);
+      calls.push(id);
+      controller.abort(reason);
+      return { content: [] };
+    } }],
+  }));
+  await assert.rejects(runtime.execute("go", undefined, controller.signal), error => error === reason);
+  await assert.rejects(runtime.chat("skip", undefined, controller.signal), error => error === reason);
+  assert.deepEqual(calls, ["one"]);
+  runtime.closeSession();
+});

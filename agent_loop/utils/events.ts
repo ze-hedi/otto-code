@@ -57,8 +57,10 @@ export function handleEventWithClient(event: AgentEvent, send: (payload: object)
     case "tool_result":
       return send({ type: "tool_end", name: event.call.name, toolCallId: event.call.id,
         result: event.result.status === "blocked" ? { status: "blocked" } : event.result.result,
-        isError: event.result.status === "blocked" });
+        isError: event.result.status !== "executed" });
     case "agent_end":
+      if (event.error) return send({ type: "error", ...event.error });
+      if (event.reason === "aborted") return send({ type: "done", reason: "aborted" });
       return send({ type: "done" });
   }
 }

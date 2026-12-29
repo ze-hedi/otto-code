@@ -3,6 +3,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import type { StreamEvent, ToolResult } from "../models/model.js";
 import type { AgentSettings } from "./configs.js";
+import type { Agent } from "../agent.js";
 import type { ToolCall } from "./runtime.js";
 
 export enum Storage {
@@ -11,10 +12,11 @@ export enum Storage {
 }
 
 export type NodeData =
+  | { type: "aborted" | "failed" | "standalone" }
   | { type: "message"; role: "user" | "assistant"; text: string }
   | { type: "thinking"; text: string }
   | { type: "tool_call"; tool_name: string; tool_call_id: string; arguments: unknown }
-  | { type: "tool_result"; tool_name: string; tool_call_id: string; status: "blocked" | "executed"; injectIntoContext?: boolean; result?: ToolResult };
+  | { type: "tool_result"; tool_name: string; tool_call_id: string; status: "blocked" | "executed" | "error"; injectIntoContext?: boolean; result?: ToolResult };
 
 export interface ResumePoint { tip: string; needsNewline: boolean }
 
@@ -58,6 +60,18 @@ export class SessionLog {
     this.pending = undefined;
   }
 
+  // Keep the audit trail, but resume from the last completed exchange.
+  checkpoint(): (type: "aborted" | "failed" | "standalone") => void {
+    this.finishText();
+    const parent = this.parent;
+    return type => {
+      this.finishText();
+      if (this.parent === parent) return;
+      this.parent = parent;
+      this.append({ type });
+    };
+  }
+
   user(text: string): void {
     this.finishText();
     this.append({ type: "message", role: "user", text });
@@ -87,10 +101,10 @@ export class SessionLog {
     }
   }
 
-  toolResult(call: ToolCall, result?: ToolResult, injectIntoContext?: boolean): void {
+  toolResult(call: ToolCall, outcome: Awaited<ReturnType<Agent["executeTool"]>>): void {
     this.finishText();
     this.append({ type: "tool_result", tool_name: call.name, tool_call_id: call.id,
-      status: result ? "executed" : "blocked", result, injectIntoContext });
+      ...outcome });
   }
 
   completeTurn(): void {

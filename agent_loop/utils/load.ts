@@ -3,7 +3,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type OpenAI from "openai";
 import type { AgentSettings } from "./configs.js";
 import type { Conversation, ToolReply } from "../models/model.js";
-import { ChatExchange, type AgentMessage } from "./messages.js";
+import { ChatExchange, toolReply, type AgentMessage } from "./messages.js";
 import { Storage, type NodeData } from "./storage.js";
 
 export type LoadOptions = Pick<AgentSettings, "tools" | "guardrails" | "maxRetries" | "timeoutMs"> & { maxTokens?: number };
@@ -47,23 +47,19 @@ function replay(branch: Node[]) {
   let assistant = false;
   let turn = 0;
   for (const node of branch) {
+    if (node.type === "aborted" || node.type === "failed" || node.type === "standalone") continue;
     if (node.type === "message" && node.role === "user") {
       assistant = false;
       exchange.record({ type: "agent_start", message: node.text });
     } else if (node.type === "tool_result") {
       assistant = false;
       const call = { id: node.tool_call_id, name: node.tool_name, arguments: {} };
-      if (node.status === "blocked") {
-        exchange.record({ type: "tool_result", call, result: { status: "blocked" } });
-        replies.push({ id: call.id, blocked: true, content: "Tool execution refused." });
-      } else {
-        if (!Array.isArray(node.result?.content)) throw new Error("Invalid recorded tool result");
-        // Legacy logs did not record whether the context guardrail approved this result.
-        const injectIntoContext = node.injectIntoContext === true;
-        exchange.record({ type: "tool_result", call, result: { status: "executed", result: node.result, injectIntoContext } });
-        replies.push({ id: call.id, blocked: !injectIntoContext,
-          content: injectIntoContext ? JSON.stringify(node.result.content) : "Tool result withheld." });
-      }
+      if (node.status !== "blocked" && !Array.isArray(node.result?.content)) throw new Error("Invalid recorded tool result");
+      // Legacy logs did not record whether the context guardrail approved this result.
+      const result = node.status === "blocked" ? { status: node.status } :
+        { status: node.status, result: node.result!, injectIntoContext: node.injectIntoContext === true };
+      exchange.record({ type: "tool_result", call, result });
+      replies.push(toolReply(call.id, result));
     } else {
       if (!assistant) exchange.record({ type: "turn_start", turn: ++turn });
       assistant = true;
