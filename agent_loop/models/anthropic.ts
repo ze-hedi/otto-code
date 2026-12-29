@@ -1,4 +1,4 @@
-import { validateGenerationSettings, validateModelConfig } from "../utils/configs.js";
+import { requestOptions, validateGenerationSettings, validateModelConfig } from "../utils/configs.js";
 import type { ModelConfig } from "../utils/configs.js";
 import Anthropic from "@anthropic-ai/sdk";
 import { getApiKey, toolParameters, toolSystemPrompt } from "./model.js";
@@ -42,13 +42,13 @@ export class AnthropicModel implements ModelApi {
     this.toolInputs.set(tool.name, tool);
   }
 
-  stream(message: string, conversation?: Conversation): AsyncIterable<StreamEvent> {
+  stream(message: string, conversation?: Conversation, signal?: AbortSignal): AsyncIterable<StreamEvent> {
     const history = conversation?.history;
     const previous = history?.format === "anthropic" ? history.messages : [];
-    return this.request([...previous, { role: "user", content: message }], conversation);
+    return this.request([...previous, { role: "user", content: message }], conversation, signal);
   }
 
-  private async *request(messages: Anthropic.MessageParam[], conversation?: Conversation): AsyncIterable<StreamEvent> {
+  private async *request(messages: Anthropic.MessageParam[], conversation?: Conversation, signal?: AbortSignal): AsyncIterable<StreamEvent> {
     if (!this.config) throw new Error("Model configuration is required");
     const { model, maxTokens, generation: g = {} } = this.config;
     const systemPrompt = this.assembled ? this.systemPrompt : toolSystemPrompt(this.systemPrompt, this.toolInputs.values());
@@ -65,7 +65,7 @@ export class AnthropicModel implements ModelApi {
       ...(systemPrompt ? { system: systemPrompt } : {}),
       messages: [...messages],
       ...(this.tools.length ? { tools: this.tools } : {}),
-    });
+    }, requestOptions(this.config, signal));
     const calls = new Map<number, { id: string; name: string; arguments: string }>();
     let stopReason: string | null = null;
     let finished = false;
@@ -110,7 +110,7 @@ export class AnthropicModel implements ModelApi {
           type: "tool_result" as const, tool_use_id: result.id,
           content: result.content, is_error: result.blocked,
         })) });
-        return this.request(messages, conversation);
+        return this.request(messages, conversation, signal);
       };
     }
   }

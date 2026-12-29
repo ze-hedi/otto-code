@@ -1,4 +1,4 @@
-import { validateGenerationSettings, validateModelConfig } from "../utils/configs.js";
+import { requestOptions, validateGenerationSettings, validateModelConfig } from "../utils/configs.js";
 import type { ModelConfig } from "../utils/configs.js";
 import OpenAI from "openai";
 import { getApiKey, toolParameters, toolSystemPrompt } from "./model.js";
@@ -45,13 +45,13 @@ export class OpenAIModel implements ModelApi {
     return [];
   }
 
-  stream(message: string, conversation?: Conversation): AsyncIterable<StreamEvent> {
+  stream(message: string, conversation?: Conversation, signal?: AbortSignal): AsyncIterable<StreamEvent> {
     const history = conversation?.history;
     const previous = history?.format === "openai" ? history.messages : [];
-    return this.request([...previous, { role: "user", content: message }], conversation);
+    return this.request([...previous, { role: "user", content: message }], conversation, signal);
   }
 
-  private async *request(messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[], conversation?: Conversation): AsyncIterable<StreamEvent> {
+  private async *request(messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[], conversation?: Conversation, signal?: AbortSignal): AsyncIterable<StreamEvent> {
     if (!this.config) throw new Error("Model configuration is required");
     const { model, maxTokens, generation: g = {} } = this.config;
     const options = {
@@ -83,7 +83,7 @@ export class OpenAIModel implements ModelApi {
       ],
       ...(this.tools.length ? { tools: this.tools } : {}),
       stream: true,
-    });
+    }, requestOptions(this.config, signal));
     const calls = new Map<number, { id: string; name: string; arguments: string }>();
     let text = "";
     let reasoning = "";
@@ -129,7 +129,7 @@ export class OpenAIModel implements ModelApi {
               for (const result of results) {
                 messages.push({ role: "tool", tool_call_id: result.id, content: result.content });
               }
-              return this.request(messages, conversation);
+              return this.request(messages, conversation, signal);
             };
           }
           for (const call of calls.values()) {

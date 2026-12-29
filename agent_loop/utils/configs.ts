@@ -2,7 +2,22 @@ import type { Storage } from "./storage.js";
 import type { ToolInput } from "../models/model.js";
 import type { GuardrailSettings } from "./guardrails.js";
 
-export type AgentSettings = (
+interface RequestSettings {
+  /** Retry count per provider request. Omit to use the SDK default. */
+  maxRetries?: number;
+  /** SDK timeout per request attempt, in milliseconds. */
+  timeoutMs?: number;
+}
+
+export function requestOptions({ maxRetries, timeoutMs }: RequestSettings, signal?: AbortSignal) {
+  return {
+    signal,
+    ...(maxRetries !== undefined && { maxRetries }),
+    ...(timeoutMs !== undefined && { timeout: timeoutMs }),
+  };
+}
+
+export type AgentSettings = RequestSettings & (
   | { storage?: Storage.None; storagePath?: never }
   | { storage: Storage.Disk; storagePath: string }
 ) & {
@@ -14,7 +29,7 @@ export type AgentSettings = (
   guardrails?: GuardrailSettings;
 };
 
-export interface ModelConfig {
+export interface ModelConfig extends RequestSettings {
   model: string;
   maxTokens: number;
   generation?: GenerationSettings;
@@ -73,6 +88,12 @@ export function validateGenerationSettings(settings: GenerationSettings | undefi
 }
 
 export function validateModelConfig(config: ModelConfig): void {
+  if (config.maxRetries !== undefined && (!Number.isSafeInteger(config.maxRetries) || config.maxRetries < 0)) {
+    throw new Error("maxRetries must be a non-negative integer");
+  }
+  if (config.timeoutMs !== undefined && (!Number.isSafeInteger(config.timeoutMs) || config.timeoutMs <= 0 || config.timeoutMs > 2147483647)) {
+    throw new Error("timeoutMs must be a positive 32-bit integer");
+  }
   if (!config.model.trim()) throw new Error("A model name is required");
   if (!Number.isInteger(config.maxTokens) || config.maxTokens <= 0) {
     throw new Error("maxTokens must be a positive integer");

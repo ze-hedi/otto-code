@@ -31,7 +31,9 @@ export class Agent {
     if (separator <= 0 || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]*(\/[a-zA-Z0-9][a-zA-Z0-9._:-]*)*$/.test(model)) {
       throw new Error('Model must use the format "provider/model"');
     }
-    validateModelConfig({ model, maxTokens: settings.maxTokens });
+    const config = { model, maxTokens: settings.maxTokens, generation: settings.generation,
+      maxRetries: settings.maxRetries, timeoutMs: settings.timeoutMs };
+    validateModelConfig(config);
 
     switch (provider) {
       case "openai": this.model = new OpenAIModel(); break;
@@ -41,7 +43,7 @@ export class Agent {
       default: throw new Error(`Unknown model provider: ${provider}`);
     }
 
-    this.model.set_config({ model, maxTokens: settings.maxTokens, generation: settings.generation });
+    this.model.set_config(config);
     if (settings.systemPrompt !== undefined) this.model.set_sys_prompt(settings.systemPrompt, !!resume);
     for (const tool of settings.tools ?? []) this.set_tool(tool);
     this.storage = settings.storage ?? Storage.None;

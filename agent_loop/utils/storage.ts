@@ -37,7 +37,7 @@ export class SessionLog {
     mkdirSync(dirname(this.path), { recursive: true });
     const header = {
       type: "session", model: settings.model, system_prompt: systemPrompt,
-      max_tokens: settings.maxTokens, generation: settings.generation,
+      max_tokens: settings.maxTokens, maxRetries: settings.maxRetries, timeoutMs: settings.timeoutMs, generation: settings.generation,
       effort: settings.generation?.reasoningEffort ?? null,
     };
     const root = { type: "root", node_id: this.parent, parent_id: null };

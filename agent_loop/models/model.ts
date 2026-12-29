@@ -55,7 +55,7 @@ export interface ModelApi {
   set_config(config: ModelConfig): void;
   set_sys_prompt(prompt: string, assembled?: boolean): void;
   set_tool(tool: ToolInput): void;
-  stream(message: string, conversation?: Conversation): AsyncIterable<StreamEvent>;
+  stream(message: string, conversation?: Conversation, signal?: AbortSignal): AsyncIterable<StreamEvent>;
 }
 
 export interface ToolReply {

@@ -6,7 +6,7 @@ import type { Conversation, ToolReply } from "../models/model.js";
 import { ChatExchange, type AgentMessage } from "./messages.js";
 import { Storage, type NodeData } from "./storage.js";
 
-export type LoadOptions = Pick<AgentSettings, "tools" | "guardrails"> & { maxTokens?: number };
+export type LoadOptions = Pick<AgentSettings, "tools" | "guardrails" | "maxRetries" | "timeoutMs"> & { maxTokens?: number };
 
 type Node = NodeData & { node_id: string; parent_id: string };
 
@@ -31,6 +31,7 @@ export function readSession(path: string, options: LoadOptions) {
   for (let node = nodes.get(tip); node; node = nodes.get(node.parent_id)) branch.push(node);
   const settings: AgentSettings = {
     storage: Storage.Disk, storagePath: path, model: header.model, systemPrompt: header.system_prompt,
+    maxRetries: options.maxRetries ?? header.maxRetries, timeoutMs: options.timeoutMs ?? header.timeoutMs,
     maxTokens: options.maxTokens ?? header.max_tokens ?? 1024,
     generation: header.generation ?? (header.effort ? { reasoningEffort: header.effort } : undefined),
     tools: options.tools, guardrails: options.guardrails,
