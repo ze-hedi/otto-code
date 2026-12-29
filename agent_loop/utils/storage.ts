@@ -28,7 +28,6 @@ export class SessionLog {
   private parent: string = randomUUID();
   private readonly lines: string[] = [];
   private pending?: { type: "text" | "thinking"; text: string };
-  private turns = 0;
 
   constructor(path: string, settings: AgentSettings, systemPrompt: string, resume?: ResumePoint) {
     if (!path?.trim()) throw new Error("Storage.Disk requires a storagePath");
@@ -118,14 +117,12 @@ export class SessionLog {
   }
 
   completeTurn(): void {
-    this.finishText();
-    if (++this.turns >= 3) this.flush();
+    this.flush();
   }
 
   flush(): void {
     this.finishText();
     if (this.lines.length) appendFileSync(this.path, this.lines.join("\n") + "\n");
     this.lines.length = 0;
-    this.turns = 0;
   }
 }
