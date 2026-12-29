@@ -2,7 +2,7 @@ import { validateGenerationSettings, validateModelConfig } from "../utils/config
 import type { ModelConfig } from "../utils/configs.js";
 import OpenAI from "openai";
 import { getApiKey, toolParameters, toolSystemPrompt } from "./model.js";
-import type { ModelApi, StreamEvent, ToolInput } from "./model.js";
+import type { Conversation, ModelApi, StreamEvent, ToolInput } from "./model.js";
 
 /** OpenAI-compatible configuration, also used by OpenRouter. */
 export class OpenAIModel implements ModelApi {
@@ -43,7 +43,11 @@ export class OpenAIModel implements ModelApi {
     return [];
   }
 
-  async *stream(message: string): AsyncIterable<StreamEvent> {
+  stream(message: string, conversation?: Conversation): AsyncIterable<StreamEvent> {
+    return this.request([{ role: "user", content: message }], conversation);
+  }
+
+  private async *request(messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[], conversation?: Conversation): AsyncIterable<StreamEvent> {
     if (!this.config) throw new Error("Model configuration is required");
     const { model, maxTokens, generation: g = {} } = this.config;
     const options = {
@@ -71,12 +75,15 @@ export class OpenAIModel implements ModelApi {
       ...options,
       messages: [
         ...(systemPrompt ? [{ role: "system" as const, content: systemPrompt }] : []),
-        { role: "user", content: message },
+        ...messages,
       ],
       ...(this.tools.length ? { tools: this.tools } : {}),
       stream: true,
     });
     const calls = new Map<number, { id: string; name: string; arguments: string }>();
+    let text = "";
+    let reasoning = "";
+    const details: unknown[] = [];
     let finished = false;
     for await (const chunk of stream) {
       yield { type: "provider_event", provider: this.provider, event: chunk };
@@ -85,6 +92,12 @@ export class OpenAIModel implements ModelApi {
       const choice = chunk.choices[0];
       if (!choice) continue;
       const delta = choice.delta;
+      if (conversation) {
+        text += delta.content ?? "";
+        const extra = delta as { reasoning_content?: string; reasoning_details?: unknown[] };
+        reasoning += extra.reasoning_content ?? "";
+        if (extra.reasoning_details) details.push(...extra.reasoning_details);
+      }
       yield* this.reasoningEvents(delta);
       if (delta.content) yield { type: "text", text: delta.content };
       for (const call of delta.tool_calls ?? []) {
@@ -99,6 +112,22 @@ export class OpenAIModel implements ModelApi {
         const reason: string = choice.finish_reason;
         if (reason === "error") throw new Error(`${this.provider} stream failed`);
         if (choice.finish_reason === "tool_calls") {
+          if (conversation) {
+            messages.push({
+              role: "assistant", content: text || null,
+              ...(reasoning && { reasoning_content: reasoning }),
+              ...(details.length && { reasoning_details: details }),
+              tool_calls: Array.from(calls.values(), ({ id, name, arguments: args }) => ({
+                id, type: "function" as const, function: { name, arguments: args },
+              })),
+            });
+            conversation.next = results => {
+              for (const result of results) {
+                messages.push({ role: "tool", tool_call_id: result.id, content: result.content });
+              }
+              return this.request(messages, conversation);
+            };
+          }
           for (const call of calls.values()) {
             if (!call.id || !call.name) throw new Error("Incomplete tool call");
             try { JSON.parse(call.arguments); } catch { throw new Error(`Invalid tool arguments for ${call.name}`); }

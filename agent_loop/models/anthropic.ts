@@ -2,7 +2,7 @@ import { validateGenerationSettings, validateModelConfig } from "../utils/config
 import type { ModelConfig } from "../utils/configs.js";
 import Anthropic from "@anthropic-ai/sdk";
 import { getApiKey, toolParameters, toolSystemPrompt } from "./model.js";
-import type { ModelApi, StreamEvent, ToolInput } from "./model.js";
+import type { Conversation, ModelApi, StreamEvent, ToolInput } from "./model.js";
 
 export class AnthropicModel implements ModelApi {
   readonly client: Anthropic;
@@ -40,7 +40,11 @@ export class AnthropicModel implements ModelApi {
     this.toolInputs.set(tool.name, tool);
   }
 
-  async *stream(message: string): AsyncIterable<StreamEvent> {
+  stream(message: string, conversation?: Conversation): AsyncIterable<StreamEvent> {
+    return this.request([{ role: "user", content: message }], conversation);
+  }
+
+  private async *request(messages: Anthropic.MessageParam[], conversation?: Conversation): AsyncIterable<StreamEvent> {
     if (!this.config) throw new Error("Model configuration is required");
     const { model, maxTokens, generation: g = {} } = this.config;
     const systemPrompt = toolSystemPrompt(this.systemPrompt, this.toolInputs.values());
@@ -55,7 +59,7 @@ export class AnthropicModel implements ModelApi {
         ? { type: "enabled" as const, budget_tokens: g.thinking.budgetTokens! }
         : { type: "disabled" as const } }),
       ...(systemPrompt ? { system: systemPrompt } : {}),
-      messages: [{ role: "user", content: message }],
+      messages: [...messages],
       ...(this.tools.length ? { tools: this.tools } : {}),
     });
     const calls = new Map<number, { id: string; name: string; arguments: string }>();
@@ -87,6 +91,18 @@ export class AnthropicModel implements ModelApi {
         finished = true;
         yield { type: "finish", reason: stopReason };
       }
+    }
+    if (conversation && stopReason === "tool_use") {
+      // Preserve the original content blocks, including signed thinking blocks.
+      const assistant = await stream.finalMessage();
+      messages.push({ role: "assistant", content: assistant.content });
+      conversation.next = results => {
+        messages.push({ role: "user", content: results.map(result => ({
+          type: "tool_result" as const, tool_use_id: result.id,
+          content: result.content, is_error: result.blocked,
+        })) });
+        return this.request(messages, conversation);
+      };
     }
     if (!finished) throw new Error("Anthropic stream ended without a message stop");
   }

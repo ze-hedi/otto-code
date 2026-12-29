@@ -7,7 +7,7 @@ import { OpenAIModel } from "./models/openai.js";
 import { OpenRouterModel } from "./models/openrouter.js";
 import { validateModelConfig } from "./utils/configs.js";
 import type { AgentSettings } from "./utils/configs.js";
-import type { ModelApi, StreamEvent, ToolInput } from "./models/model.js";
+import type { Conversation, ModelApi, ToolReply, StreamEvent, ToolInput } from "./models/model.js";
 import type { ToolResult } from "./models/model.js";
 import type { ToolCall } from "./utils/runtime.js";
 import { Guardrails } from "./utils/guardrails.js";
@@ -56,18 +56,25 @@ export class Agent {
     this.tools.set(tool.name, tool);
   }
 
-  stream(message: string): AsyncIterable<StreamEvent> {
-    if (!this.log) return this.model.stream(message);
-    return this.recordStream(message, this.log);
+  stream(message: string, conversation?: Conversation): AsyncIterable<StreamEvent> {
+    const events = this.model.stream(message, conversation);
+    return this.log ? this.recordStream(events, this.log, message) : events;
   }
 
-  private async *recordStream(message: string, log: SessionLog): AsyncIterable<StreamEvent> {
+  continueWithTools(conversation: Conversation, results: ToolReply[]): AsyncIterable<StreamEvent> {
+    if (!conversation.next) throw new Error("Missing tool continuation");
+    const events = conversation.next(results);
+    conversation.next = undefined;
+    return this.log ? this.recordStream(events, this.log) : events;
+  }
+
+  private async *recordStream(events: AsyncIterable<StreamEvent>, log: SessionLog, message?: string): AsyncIterable<StreamEvent> {
     if (this.streaming) throw new Error("Finish the current stream before starting another disk-backed turn");
     this.streaming = true;
     try {
       let finished = false;
-      log.user(message);
-      for await (const event of this.model.stream(message)) {
+      if (message !== undefined) log.user(message);
+      for await (const event of events) {
         log.event(event);
         if (event.type === "finish" && !finished) {
           finished = true;

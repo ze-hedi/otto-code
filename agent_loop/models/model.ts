@@ -53,5 +53,16 @@ export interface ModelApi {
   set_config(config: ModelConfig): void;
   set_sys_prompt(prompt: string): void;
   set_tool(tool: ToolInput): void;
-  stream(message: string): AsyncIterable<StreamEvent>;
+  stream(message: string, conversation?: Conversation): AsyncIterable<StreamEvent>;
+}
+
+export interface ToolReply {
+  id: string;
+  content: string;
+  blocked: boolean;
+}
+
+/** Provider-owned continuation for a single run, including native assistant messages. */
+export interface Conversation {
+  next?: (results: ToolReply[]) => AsyncIterable<StreamEvent>;
 }

@@ -45,7 +45,7 @@ const runtime = new AgentRuntime(agent);
 
 try {
   let currentType: "text" | "thinking" | undefined;
-  for await (const event of runtime.stream(message)) {
+  for await (const event of runtime.run(message)) {
     if (event.type === "text" || event.type === "thinking") {
       if (event.type !== currentType) {
         if (currentType) process.stdout.write("\n");
@@ -55,11 +55,11 @@ try {
       process.stdout.write(event.text);
     } else if (event.type === "tool_call") {
       console.log("\nTool call:", JSON.stringify(event.call, null, 2));
-      if (event.call.name === weatherTool.name) {
-        const result = await runtime.executeTool(event.call);
-        console.log("Tool result:", JSON.stringify(result, null, 2));
-      }
       currentType = undefined;
+    } else if (event.type === "tool_result") {
+      console.log("Tool result:", JSON.stringify(event.result, null, 2));
+    } else if (event.type === "finish") {
+      console.log("\nFinished:", event.reason);
     }
   }
   process.stdout.write("\n");
