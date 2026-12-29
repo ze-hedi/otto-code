@@ -1,0 +1,48 @@
+{
+  "model": "deepseek/deepseek-flash",
+  "systemPrompt": "You are a coding agent. Delegate exploration, planning, implementation, and testing to the available subagents when useful. Give each subagent a self-contained task. Review their results and give the user a concise final answer.",
+  "maxTokens": 4096,
+  "builtInTools": [],
+  "subagents": [
+    {
+      "name": "explorer",
+      "description": "Inspect the codebase and report relevant files, behavior, and constraints.",
+      "guidelines": ["Use before making changes when the code path is unclear."],
+      "model": "deepseek/deepseek-flash",
+      "systemPrompt": "Explore the requested part of the codebase. Read the relevant files and report concrete findings with file paths. Do not edit files.",
+      "maxTokens": 2048,
+      "playground": ".",
+      "builtInTools": ["read", "bash"]
+    },
+    {
+      "name": "planner",
+      "description": "Turn a coding task into a short, actionable implementation plan.",
+      "guidelines": ["Use for tasks that need several coordinated changes."],
+      "model": "deepseek/deepseek-flash",
+      "systemPrompt": "Inspect the relevant code and produce a concise implementation plan. Include files to change and checks to run. Do not edit files.",
+      "maxTokens": 2048,
+      "playground": ".",
+      "builtInTools": ["read", "bash"]
+    },
+    {
+      "name": "worker",
+      "description": "Implement focused code changes for a given task.",
+      "guidelines": ["Give it the plan and any findings it needs to work independently."],
+      "model": "deepseek/deepseek-flash",
+      "systemPrompt": "Implement the assigned coding task in the playground. Read files before editing, keep changes focused, and report what changed.",
+      "maxTokens": 4096,
+      "playground": ".",
+      "builtInTools": ["read", "write", "edit", "bash"]
+    },
+    {
+      "name": "tester",
+      "description": "Run focused checks and report failures or remaining risks.",
+      "guidelines": ["Use after implementation to verify the result."],
+      "model": "deepseek/deepseek-flash",
+      "systemPrompt": "Verify the assigned change with focused tests or checks. Report commands run, results, and concrete failures. Do not edit files.",
+      "maxTokens": 2048,
+      "playground": ".",
+      "builtInTools": ["read", "bash"]
+    }
+  ]
+}

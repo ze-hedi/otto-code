@@ -23,4 +23,28 @@ To load a custom agent, run `otto --agent ./agent.json`. The working directory r
 
 Optional fields are `contextWindow`, `generation`, and `skills` (folder paths relative to the JSON file). Omit `builtInTools` to enable all four coding tools.
 
+Add stateless subagents with `subagents`. Each subagent call starts a fresh agent in its own playground. Its live thinking, messages, and tool activity appear in a compact scrollable panel in the parent chat; the panel collapses when the call finishes. Scroll inside the panel with the mouse wheel, or select its header with Tab and use Up/Down or Page Up/Page Down.
+
+```json
+{
+  "model": "deepseek/deepseek-flash",
+  "systemPrompt": "Delegate code reviews when useful.",
+  "maxTokens": 4096,
+  "subagents": [{
+    "name": "reviewer",
+    "description": "Review source files and report issues",
+    "guidelines": ["Use for code review tasks"],
+    "model": "deepseek/deepseek-flash",
+    "systemPrompt": "Review the requested code and report concrete issues.",
+    "maxTokens": 2048,
+    "playground": ".",
+    "builtInTools": ["read", "bash"]
+  }]
+}
+```
+
+Subagent `playground` and `skills` paths are relative to the JSON file. Optional subagent fields are `guidelines`, `reasoningEffort`, `builtInTools`, and `skills`. Omit `builtInTools` for a subagent with no built-in coding tools.
+
+Disk sessions save each completed, failed, or cancelled child run as a `subagent_call` JSONL node. Its `tool_call_node_id` links to the parent tool call; its `session.events` contains the child transcript. These nodes are retained for inspection and excluded when restoring the main agent's context.
+
 The full-screen chat keeps the message input at the bottom. Scroll with the mouse wheel, Up/Down, or Page Up/Page Down. Ctrl+Home jumps to the top and Ctrl+End returns to the latest message. Tool calls start collapsed; click a tool row to expand or collapse its arguments and output. Tab selects a tool and Enter toggles it. During a turn, press Escape or Ctrl+C to cancel. Enter `/exit` to leave. For development, run `npm start` in `tui/`.
