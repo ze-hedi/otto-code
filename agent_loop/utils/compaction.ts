@@ -1,3 +1,4 @@
+import type { TokenUsage } from "../models/usage.js";
 import type { Conversation } from "../models/model.js";
 
 type History = NonNullable<Conversation["history"]>;
@@ -15,12 +16,14 @@ export interface SummaryRequest {
   prompt: string;
   maxTokens: number;
   signal: AbortSignal;
+  reportUsage?: (usage: TokenUsage) => void;
 }
 
 export interface CompactionResult {
   summary: string;
   tokensBefore: number;
   tokensAfter: number;
+  summaryUsage?: TokenUsage;
 }
 
 // From Mario Zechner's pi-coding-agent 0.70.6, core/compaction/utils.ts (MIT).
@@ -54,7 +57,7 @@ export class Compactor {
   constructor(window: number | undefined, private readonly settings: CompactionSettings = {}) {
     this.reserve = settings.reserveTokens ?? 16384;
     this.keep = settings.keepRecentTokens ?? 20000;
-    const threshold = settings.thresholdTokens ?? (window === undefined ? undefined : window - this.reserve);
+    const threshold = settings.thresholdTokens ?? (window === undefined || settings.enabled === false ? undefined : window - this.reserve);
     if (!Number.isSafeInteger(this.keep) || this.keep < 0) throw new Error("Invalid keepRecentTokens");
     if (!Number.isSafeInteger(this.reserve) || this.reserve < 2) throw new Error("Invalid reserveTokens");
     if (threshold !== undefined && (!Number.isSafeInteger(threshold) || threshold <= 0)) {
@@ -87,8 +90,10 @@ export class Compactor {
       ...[this.settings.instructions, instructions].filter(Boolean).map(text => "Additional focus: " + text),
     ].filter(Boolean).join("\n\n");
     let summary: string;
+    let summaryUsage: TokenUsage | undefined;
     try {
       summary = (await (this.settings.summarizer ?? fallback)({
+        reportUsage: usage => { summaryUsage = { ...usage }; },
         systemPrompt: SUMMARIZATION_SYSTEM_PROMPT, prompt, maxTokens: Math.floor(this.reserve * 0.8), signal,
       })).trim();
     } catch (cause) {
@@ -101,6 +106,6 @@ export class Compactor {
     const retained: History = history.format === "openai"
       ? { format: history.format, messages: [prefix, ...history.messages.slice(cut)] }
       : { format: history.format, messages: [prefix, ...history.messages.slice(cut)] };
-    return { history: retained, summary, tokensBefore, tokensAfter: estimateTokens(retained.messages) };
+    return { history: retained, summary, ...(summaryUsage && { summaryUsage }), tokensBefore, tokensAfter: estimateTokens(retained.messages) };
   }
 }

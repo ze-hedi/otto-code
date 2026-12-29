@@ -81,9 +81,9 @@ export class SessionLog {
     this.flush();
   }
 
-  user(text: string): void {
+  user(text: string, standalone = false): void {
     this.finishText();
-    this.append({ type: "message", role: "user", text });
+    this.append({ type: "message", role: "user", text, ...(standalone && { standalone }) });
   }
 
   event(event: StreamEvent): void {

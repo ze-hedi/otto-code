@@ -22,6 +22,7 @@ export type { AgentSettings } from "./utils/configs.js";
 
 /** Makes a single streaming model request per call. */
 export class Agent {
+  readonly contextWindow?: number;
   readonly compactor: Compactor;
   private readonly summarize: (request: SummaryRequest) => Promise<string>;
   readonly storage: Storage;
@@ -32,12 +33,17 @@ export class Agent {
   private readonly tools = new Map<string, ToolInput>();
 
   constructor(settings: AgentSettings, resume?: ResumePoint) {
+    if (settings.contextWindow !== undefined && (!Number.isSafeInteger(settings.contextWindow) || settings.contextWindow <= 0)) {
+      throw new Error("contextWindow must be a positive integer");
+    }
+    this.contextWindow = settings.contextWindow;
     this.compactor = new Compactor(settings.contextWindow, settings.compaction);
-    this.summarize = async ({ systemPrompt, prompt, maxTokens, signal }) => {
+    this.summarize = async ({ systemPrompt, prompt, maxTokens, signal, reportUsage }) => {
       const agent = new Agent({ model: settings.model, maxTokens, systemPrompt,
         maxRetries: settings.maxRetries, timeoutMs: settings.timeoutMs });
       let text = "";
       for await (const event of agent.stream(prompt, undefined, signal)) {
+        if (event.type === "usage") reportUsage?.(event.usage);
         if (event.type === "text") text += event.text;
         if (event.type === "finish" && !["stop", "end_turn"].includes(event.reason)) {
           throw new Error("Incomplete summary: " + event.reason);
@@ -93,9 +99,9 @@ export class Agent {
     return result;
   }
 
-  stream(message: string, conversation?: Conversation, signal?: AbortSignal): AsyncIterable<StreamEvent> {
+  stream(message: string, conversation?: Conversation, signal?: AbortSignal, standalone = false): AsyncIterable<StreamEvent> {
     const events = this.providerStream(this.model.stream(message, conversation, signal));
-    return this.log ? this.recordStream(events, this.log, message) : events;
+    return this.log ? this.recordStream(events, this.log, message, standalone) : events;
   }
 
   continueWithTools(conversation: Conversation, results: ToolReply[]): AsyncIterable<StreamEvent> {
@@ -113,13 +119,17 @@ export class Agent {
     }
   }
 
-  private async *recordStream(events: AsyncIterable<StreamEvent>, log: SessionLog, message?: string): AsyncIterable<StreamEvent> {
+  private async *recordStream(events: AsyncIterable<StreamEvent>, log: SessionLog, message?: string, standalone = false): AsyncIterable<StreamEvent> {
     if (this.streaming) throw new Error("Finish the current stream before starting another disk-backed turn");
     this.streaming = true;
     try {
       let finished = false;
-      if (message !== undefined) log.user(message);
+      let recorded = false;
+      if (message !== undefined) log.user(message, standalone);
       for await (const event of events) {
+        // Preserve a round boundary even when the SDK returns neither text nor usage.
+        if (event.type === "finish" && !recorded) log.event({ type: "text", text: "" });
+        if (event.type !== "provider_event") recorded = true;
         log.event(event);
         if (event.type === "finish" && !finished) {
           finished = true;

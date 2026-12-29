@@ -1,3 +1,5 @@
+import { SessionMetrics } from "./stats.js";
+import type { AgentEvent } from "./runtime.js";
 import { readFileSync } from "node:fs";
 import type Anthropic from "@anthropic-ai/sdk";
 import type OpenAI from "openai";
@@ -38,11 +40,10 @@ export function readSession(path: string, options: LoadOptions) {
     compaction: { ...header.compaction, ...options.compaction },
     tools: options.tools, guardrails: options.guardrails,
   };
-  const latest = branch.find(node => node.type !== "aborted" && node.type !== "failed" && node.type !== "standalone");
-  const usage = latest?.type === "usage" ? latest.usage : undefined;
+  const metrics = new SessionMetrics();
   const checkpoint = branch.find(node => node.type === "compaction");
   const ordered = branch.reverse();
-  const transcript = replay(ordered);
+  const transcript = replay(ordered, metrics);
   const suffix = checkpoint ? replay(ordered.slice(ordered.indexOf(checkpoint) + 1)) : transcript;
   const history = nativeHistory(settings.model, suffix.messages, suffix.replies);
   if (checkpoint) {
@@ -54,21 +55,39 @@ export function readSession(path: string, options: LoadOptions) {
     else if (history.format === "anthropic" && saved.format === "anthropic") history.messages.unshift(...saved.messages);
     else throw new Error("Invalid compaction provider");
   }
-  return { settings, usage, resume: { tip, needsNewline: !file.endsWith("\n") },
+  return { settings, metrics, usage: metrics.usage, resume: { tip, needsNewline: !file.endsWith("\n") },
     messages: transcript.messages, history, summary: checkpoint?.summary };
 }
 
 // Rebuild visible messages without executing any recorded calls.
-function replay(branch: Node[]) {
+function replay(branch: Node[], metrics?: SessionMetrics) {
   const exchange = new ChatExchange();
+  function record(event: AgentEvent) {
+    exchange.record(event);
+    metrics?.record(event);
+  }
   const replies: ToolReply[] = [];
   let assistant = false;
+  let standalone = false;
   let turn = 0;
   for (const node of branch) {
-    if (node.type === "compaction" || node.type === "usage" || node.type === "aborted" || node.type === "failed" || node.type === "standalone") continue;
+    // Low-level run/stream calls share the audit log but have no chat history.
+    if (node.type === "message" && node.role === "user") standalone = !!node.standalone;
+    if (standalone && node.type !== "compaction") continue;
+    if (node.type === "compaction") {
+      metrics?.record({ type: "compaction", result: node });
+      continue;
+    }
+    if (node.type === "usage") {
+      if (!assistant) record({ type: "turn_start", turn: ++turn });
+      assistant = true;
+      metrics?.record(node);
+      continue;
+    }
+    if (node.type === "aborted" || node.type === "failed" || node.type === "standalone") continue;
     if (node.type === "message" && node.role === "user") {
       assistant = false;
-      exchange.record({ type: "agent_start", message: node.text });
+      record({ type: "agent_start", message: node.text });
     } else if (node.type === "tool_result") {
       assistant = false;
       const call = { id: node.tool_call_id, name: node.tool_name, arguments: {} };
@@ -76,15 +95,16 @@ function replay(branch: Node[]) {
       // Legacy logs did not record whether the context guardrail approved this result.
       const result = node.status === "blocked" ? { status: node.status } :
         { status: node.status, result: node.result!, injectIntoContext: node.injectIntoContext === true };
-      exchange.record({ type: "tool_result", call, result });
+      record({ type: "tool_result", call, result });
       replies.push(toolReply(call.id, result));
     } else {
-      if (!assistant) exchange.record({ type: "turn_start", turn: ++turn });
+      if (!assistant) record({ type: "turn_start", turn: ++turn });
       assistant = true;
       if (node.type === "tool_call") {
-        exchange.record({ type: "tool_call", call: { id: node.tool_call_id, name: node.tool_name, arguments: node.arguments } });
+        record({ type: "tool_call", call: { id: node.tool_call_id, name: node.tool_name, arguments: node.arguments } });
       } else if (node.type === "thinking" || node.type === "message") {
-        exchange.record({ type: node.type === "thinking" ? "thinking" : "text", text: node.text });
+        if (node.type === "message" && !node.text) continue;
+        record({ type: node.type === "thinking" ? "thinking" : "text", text: node.text });
       } else throw new Error("Unknown session node type");
     }
   }
@@ -124,7 +144,7 @@ function nativeHistory(model: string, messages: AgentMessage[], replies: ToolRep
     } else {
       const text = message.content.filter(b => b.type === "text").map(b => b.text).join("");
       const reasoning = message.content.filter(b => b.type === "thinking").map(b => b.thinking).join("");
-      openai.push({ role: "assistant", content: text || null,
+      openai.push({ role: "assistant", content: calls.length ? text || null : text,
         ...(calls.length && model.startsWith("deepseek/") && reasoning && { reasoning_content: reasoning }),
         ...(calls.length && { tool_calls: calls.map(call => ({ id: call.id, type: "function" as const,
           function: { name: call.name, arguments: JSON.stringify(call.arguments) } })) }),

@@ -1,3 +1,5 @@
+import { SessionMetrics, type ContextWindow, type SessionStats } from "./stats.js";
+export type { ContextWindow, SessionStats } from "./stats.js";
 import { SummaryError, estimateTokens, type CompactionResult } from "./compaction.js";
 import { Agent, ProviderError, Storage } from "../agent.js";
 import { readSession, type LoadOptions } from "./load.js";
@@ -35,7 +37,7 @@ export type AgentEvent = RunEvent
 export type EventCallback = (event: AgentEvent) => void | Promise<void>;
 
 export class AgentRuntime {
-  private contextUsage?: TokenUsage;
+  private metrics = new SessionMetrics();
   private summary?: string;
   private history?: Conversation["history"];
   private readonly messages: AgentMessage[] = [];
@@ -51,7 +53,7 @@ export class AgentRuntime {
     const runtime = new AgentRuntime(new Agent(saved.settings, saved.resume));
     runtime.summary = saved.summary;
     runtime.history = saved.history;
-    runtime.contextUsage = saved.usage;
+    runtime.metrics = saved.metrics;
     runtime.messages.push(...saved.messages);
     return runtime;
   }
@@ -97,7 +99,7 @@ export class AgentRuntime {
 
   stream(message: string, signal?: AbortSignal): AsyncIterable<RuntimeEvent> {
     return this.withCancellation(signal, current =>
-      this.collect(this.agent.stream(message, undefined, current), [], current));
+      this.collect(this.agent.stream(message, undefined, current, true), [], current));
   }
 
   /** Run tool rounds until the provider returns a terminal finish reason. */
@@ -112,7 +114,15 @@ export class AgentRuntime {
 
   /** Latest completed chat round only. Standalone executions report usage via events. */
   getContextUsage(): TokenUsage | undefined {
-    return this.contextUsage && { ...this.contextUsage };
+    return this.metrics.usage && { ...this.metrics.usage };
+  }
+
+  getContextWindow(): ContextWindow {
+    return this.metrics.window(this.agent.contextWindow, this.history);
+  }
+
+  getSessionStats(): SessionStats {
+    return this.metrics.snapshot();
   }
 
   /** Snapshot of completed chat exchanges, excluding standalone executions. */
@@ -127,11 +137,11 @@ export class AgentRuntime {
     this.chatting = true;
     try {
       const conversation = { history: this.history, summary: this.summary };
-      const result = await this.agent.compact(conversation, run.signal, this.contextUsage?.context, instructions);
+      const result = await this.agent.compact(conversation, run.signal, this.getContextWindow().used, instructions);
       if (result) {
         this.history = conversation.history;
         this.summary = conversation.summary;
-        this.contextUsage = undefined;
+        this.metrics.record({ type: "compaction", result });
       }
       return result;
     } catch (error) {
@@ -149,17 +159,16 @@ export class AgentRuntime {
     try {
       const conversation: Conversation = { history: this.history, summary: this.summary };
       const exchange = new ChatExchange();
-      let usage: TokenUsage | undefined;
+      const metrics = this.metrics.fork();
       await this.dispatch(message, conversation, event => {
-        if (event.type === "turn_start" || event.type === "compaction") usage = undefined;
-        if (event.type === "usage") usage = { ...event.usage };
+        metrics.record(event);
         exchange.record(event);
         return onEvent?.(event);
       }, signal);
       this.messages.push(...exchange.messages);
       this.history = conversation.history;
       this.summary = conversation.summary;
-      this.contextUsage = usage;
+      this.metrics = metrics;
     } finally {
       this.chatting = false;
     }
@@ -246,7 +255,7 @@ export class AgentRuntime {
     };
     await emit({ type: "agent_start", message });
     let turn = 0;
-    let events = this.agent.stream(message, conversation, signal);
+    let events = this.agent.stream(message, conversation, signal, !chat);
     while (true) {
       turn++;
       await emit({ type: "turn_start", turn });
