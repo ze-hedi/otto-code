@@ -122,8 +122,10 @@ test("loadSession restores the last branch, original settings and linked append 
   const pending = runtime.chat("next");
   assert.throws(() => runtime.closeSession(), /active session/);
   await pending;
-  assert.equal(readFileSync(path, "utf8"), file);
+  const afterChat = readFileSync(path, "utf8");
+  assert.ok(afterChat.startsWith(file + "\n"));
   runtime.closeSession();
+  assert.equal(readFileSync(path, "utf8"), afterChat);
   runtime.closeSession();
   await assert.rejects(runtime.chat("closed"), /Session is closed/);
   await assert.rejects(runtime.execute("closed"), /Session is closed/);
@@ -134,4 +136,41 @@ test("loadSession restores the last branch, original settings and linked append 
   assert.deepEqual(await AgentRuntime.loadSession(path).getMessages(), await runtime.getMessages());
   writeFileSync(path, file.replace('"parent_id":"result"', '"parent_id":"missing"'));
   assert.throws(() => AgentRuntime.loadSession(path), /parent/);
+});
+
+test("subagent snapshot nodes remain invisible across a compaction checkpoint", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "otto-child-checkpoint-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "session.jsonl");
+  const key = process.env.DEEPSEEK_API_KEY;
+  process.env.DEEPSEEK_API_KEY = "test";
+  t.after(() => { if (key === undefined) delete process.env.DEEPSEEK_API_KEY; else process.env.DEEPSEEK_API_KEY = key; });
+  const rows = [
+    { type: "session", model: "deepseek/test", system_prompt: "Parent", max_tokens: 100 },
+    { type: "root", node_id: "root", parent_id: null },
+    { type: "message", node_id: "user", parent_id: "root", role: "user", text: "delegate" },
+    { type: "tool_call", node_id: "call", parent_id: "user", tool_name: "helper", tool_call_id: "a", arguments: { task: "go" } },
+    { type: "subagent_call", node_id: "child", parent_id: "call", tool_call_node_id: "call", tool_call_id: "a",
+      subagent_name: "helper", session: { model: "deepseek/test", system_prompt: "Child", task: "go", status: "completed",
+        events: [{ type: "agent_start", message: "go" }, { type: "text", text: "child only" }] } },
+    { type: "tool_result", node_id: "result", parent_id: "child", tool_name: "helper", tool_call_id: "a",
+      status: "executed", injectIntoContext: true, result: { content: [{ type: "text", text: "answer" }] } },
+    { type: "message", node_id: "answer", parent_id: "result", role: "assistant", text: "parent answer" },
+    { type: "compaction", node_id: "checkpoint", parent_id: "answer", summary: "delegated",
+      tokensBefore: 100, tokensAfter: 20,
+      history: { format: "openai", messages: [{ role: "user", content: "Summary of earlier conversation:\ndelegated" }] } },
+    { type: "message", node_id: "next", parent_id: "checkpoint", role: "user", text: "next" },
+    { type: "message", node_id: "final", parent_id: "next", role: "assistant", text: "continued" },
+  ];
+  writeFileSync(path, rows.map(row => JSON.stringify(row)).join("\n") + "\n");
+  const runtime = AgentRuntime.loadSession(path);
+  const messages = await runtime.getMessages();
+  assert.equal(messages.filter(message => message.role === "toolResult").length, 1);
+  assert.doesNotMatch(JSON.stringify(messages), /child only/);
+  assert.equal(runtime.getSessionStats().compactions, 1);
+  assert.equal(runtime.getSessionStats().chats, 2);
+  runtime.closeSession();
+  (rows[4] as { tool_call_node_id: string }).tool_call_node_id = "user";
+  writeFileSync(path, rows.map(row => JSON.stringify(row)).join("\n") + "\n");
+  assert.throws(() => AgentRuntime.loadSession(path), /Invalid subagent call node/);
 });

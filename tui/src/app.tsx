@@ -2,28 +2,66 @@ import React, { useEffect, useRef, useState } from "react";
 import { Box, Text, measureElement, useApp, useBoxMetrics, useInput, useWindowSize, type DOMElement } from "ink";
 import TextInput from "ink-text-input";
 import type { AgentRuntime } from "../../agent_loop/utils/runtime.js";
-import { applyEvent, type Block, type Exchange } from "./session.js";
+import { applyEvent, failRunningTools, type Block, type Exchange } from "./session.js";
 import { Markdown } from "./markdown.js";
 
 type ToolBlock = Extract<Block, { kind: "tool" }>;
+type ScrollPanel = { node: DOMElement; move: (delta: number) => void; pageSize: number };
 
 function toolSummary(block: ToolBlock): string {
   const args = block.args && typeof block.args === "object" ? block.args as Record<string, unknown> : {};
-  const detail = args.path ?? args.command ?? "";
+  const detail = args.task ?? args.path ?? args.command ?? "";
   const line = String(detail).split("\n")[0];
   return line.length > 72 ? `${line.slice(0, 72)}…` : line;
 }
 
-function ToolBox({ block, expanded, selected, register }: {
+function SubagentPanel({ block, register }: { block: ToolBlock; register: (panel: ScrollPanel | null) => void }) {
+  const { rows } = useWindowSize();
+  const viewportRef = useRef<DOMElement | null>(null);
+  const contentRef = useRef<DOMElement | null>(null);
+  const viewport = useBoxMetrics(viewportRef);
+  const content = useBoxMetrics(contentRef);
+  const [requestedTop, setRequestedTop] = useState<number | null>(null);
+  const maxScroll = Math.max(0, content.height - viewport.clientHeight);
+  const scrollTop = requestedTop === null ? maxScroll : Math.min(requestedTop, maxScroll);
+  const move = (delta: number) => {
+    setRequestedTop(previous => {
+      const current = previous === null ? maxScroll : Math.min(previous, maxScroll);
+      const next = Math.max(0, Math.min(maxScroll, current + delta));
+      return next >= maxScroll ? null : next;
+    });
+  };
+  const panelHeight = Math.max(4, Math.min(7, Math.floor(rows / 3)));
+
+  return <Box ref={node => { viewportRef.current = node; register(node ? { node, move, pageSize: Math.max(1, viewport.clientHeight - 1) } : null); }}
+    flexDirection="column" borderStyle="single" borderColor="gray" marginLeft={2} height={panelHeight}
+    flexShrink={0} overflow="hidden" contentOffsetY={scrollTop}>
+    <Box ref={contentRef} flexDirection="column" flexShrink={0} paddingX={1}>
+      {block.child?.length === 0 && <Text color="gray">Starting…</Text>}
+      {block.child?.map((child, index) => child.kind === "tool"
+        ? <Box key={`${child.id}:${index}`} flexDirection="column" marginBottom={1}>
+            <Text color={child.status === "error" ? "red" : "magenta"}>▸ {child.name} <Text dimColor>{toolSummary(child)} · {child.status}</Text></Text>
+            {child.output !== undefined && <Text color="gray">{child.output}</Text>}
+          </Box>
+        : <ResultBlock key={index} block={child} />)}
+      {block.status === "error" && block.output !== undefined && <Text color="red">{block.output}</Text>}
+    </Box>
+  </Box>;
+}
+
+function ToolBox({ block, expanded, selected, register, registerPanel }: {
   block: ToolBlock;
   expanded: boolean;
   selected: boolean;
   register: (node: DOMElement | null) => void;
+  registerPanel: (panel: ScrollPanel | null) => void;
 }) {
   const color = block.status === "error" ? "red" : block.status === "done" ? "green" : "magenta";
-  return <Box ref={register} flexDirection="column" paddingLeft={1} marginBottom={1}>
-    <Text color={selected ? "cyan" : color}>{expanded ? "▾" : "▸"} {block.name} <Text color="gray">{toolSummary(block)}</Text> <Text dimColor>{block.status}</Text></Text>
-    {expanded && <Box flexDirection="column" paddingLeft={2}>
+  const showDetails = expanded;
+  return <Box flexDirection="column" paddingLeft={1} marginBottom={1}>
+    <Box ref={register}><Text color={selected ? "cyan" : color}>{showDetails ? "▾" : "▸"} {block.name} <Text color="gray">{toolSummary(block)}</Text> <Text dimColor>{block.status}</Text></Text></Box>
+    {showDetails && block.child !== undefined && <SubagentPanel block={block} register={registerPanel} />}
+    {showDetails && block.child === undefined && <Box flexDirection="column" paddingLeft={2}>
       <Text color="gray">Arguments</Text>
       <Text>{JSON.stringify(block.args, null, 2) ?? String(block.args)}</Text>
       {block.output !== undefined && <><Text color="gray">Output</Text><Text color={block.status === "error" ? "red" : undefined}>{block.output || "(empty)"}</Text></>}
@@ -37,18 +75,20 @@ function ResultBlock({ block }: { block: Exclude<Block, ToolBlock> }) {
   return <Text color="yellow">{block.text}</Text>;
 }
 
-function Transcript({ exchange, expanded, selected, register }: {
+function Transcript({ exchange, expanded, selected, register, registerPanel }: {
   exchange: Exchange;
   expanded: Set<string>;
   selected: string | null;
   register: (key: string, node: DOMElement | null) => void;
+  registerPanel: (key: string, panel: ScrollPanel | null) => void;
 }) {
   return <Box flexDirection="column" marginBottom={1}>
     <Text color="green" bold>❯ {exchange.prompt}</Text>
     {exchange.blocks.map((block, index) => {
       if (block.kind !== "tool") return <ResultBlock key={index} block={block} />;
       const key = `${exchange.id}:${block.id}`;
-      return <ToolBox key={key} block={block} expanded={expanded.has(key)} selected={selected === key} register={node => register(key, node)} />;
+      return <ToolBox key={key} block={block} expanded={expanded.has(key)} selected={selected === key}
+        register={node => register(key, node)} registerPanel={panel => registerPanel(key, panel)} />;
     })}
   </Box>;
 }
@@ -57,18 +97,37 @@ function ChatSpace({ exchanges, onToolFocus }: { exchanges: Exchange[]; onToolFo
   const viewportRef = useRef(null);
   const contentRef = useRef(null);
   const toolRefs = useRef(new Map<string, DOMElement>());
+  const panelRefs = useRef(new Map<string, ScrollPanel>());
   const viewport = useBoxMetrics(viewportRef);
   const content = useBoxMetrics(contentRef);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const [collapsedRunning, setCollapsedRunning] = useState<Set<string>>(() => new Set());
   const [selected, setSelected] = useState<string | null>(null);
-  const toolKeys = exchanges.flatMap(exchange => exchange.blocks.filter((block): block is ToolBlock => block.kind === "tool")
-    .map(block => `${exchange.id}:${block.id}`));
-  const toggle = (key: string) => setExpanded(previous => {
-    const next = new Set(previous);
-    if (next.has(key)) next.delete(key);
-    else next.add(key);
-    return next;
-  });
+  const toolBlocks: Map<string, ToolBlock> = new Map(exchanges.flatMap(exchange => exchange.blocks.filter((block): block is ToolBlock => block.kind === "tool")
+    .map(block => [`${exchange.id}:${block.id}`, block] as const)));
+  const toolKeys = [...toolBlocks.keys()];
+  const visible = new Set(expanded);
+  for (const [key, block] of toolBlocks) {
+    if (block.child !== undefined && block.status === "running" && !collapsedRunning.has(key)) visible.add(key);
+  }
+  const toggle = (key: string) => {
+    const block = toolBlocks.get(key);
+    if (block?.child !== undefined && block.status === "running") {
+      setCollapsedRunning(previous => {
+        const next = new Set(previous);
+        if (next.has(key)) next.delete(key);
+        else next.add(key);
+        return next;
+      });
+    } else {
+      setExpanded(previous => {
+        const next = new Set(previous);
+        if (next.has(key)) next.delete(key);
+        else next.add(key);
+        return next;
+      });
+    }
+  };
   const select = (key: string | null) => {
     setSelected(key);
     onToolFocus(key !== null);
@@ -89,10 +148,13 @@ function ChatSpace({ exchanges, onToolFocus }: { exchanges: Exchange[]; onToolFo
   moveRef.current = move;
 
   useInput((_, key) => {
-    if (key.pageUp) move(-Math.max(1, viewport.clientHeight - 2));
-    else if (key.pageDown) move(Math.max(1, viewport.clientHeight - 2));
-    else if (key.upArrow) move(-3);
-    else if (key.downArrow) move(3);
+    const panel = selected ? panelRefs.current.get(selected) : undefined;
+    const scroll = panel?.move ?? move;
+    const pageSize = panel?.pageSize ?? Math.max(1, viewport.clientHeight - 2);
+    if (key.pageUp) scroll(-pageSize);
+    else if (key.pageDown) scroll(pageSize);
+    else if (key.upArrow) scroll(-3);
+    else if (key.downArrow) scroll(3);
     else if (key.home && key.ctrl) setRequestedTop(0);
     else if (key.end && key.ctrl) setRequestedTop(null);
     else if (key.tab && toolKeys.length) {
@@ -110,7 +172,7 @@ function ChatSpace({ exchanges, onToolFocus }: { exchanges: Exchange[]; onToolFo
     const area = measureElement(viewportNode);
     const row = y - 1;
     const column = x - 1;
-    if (row < area.y || row >= area.y + area.height) return;
+    if (row < area.y || row >= area.y + area.height || column < area.x || column >= area.x + area.width) return;
     for (const [key, node] of toolRefs.current) {
       const box = measureElement(node);
       const top = box.y - scrollTop;
@@ -121,6 +183,25 @@ function ChatSpace({ exchanges, onToolFocus }: { exchanges: Exchange[]; onToolFo
     }
   };
 
+  const wheelRef = useRef((_x: number, _y: number, _delta: number) => {});
+  wheelRef.current = (x, y, delta) => {
+    const viewportNode = viewportRef.current;
+    if (!viewportNode) return;
+    const area = measureElement(viewportNode);
+    const row = y - 1;
+    const column = x - 1;
+    if (row < area.y || row >= area.y + area.height || column < area.x || column >= area.x + area.width) return;
+    for (const panel of panelRefs.current.values()) {
+      const box = measureElement(panel.node);
+      const top = box.y - scrollTop;
+      if (row >= top && row < top + box.height && column >= box.x && column < box.x + box.width) {
+        panel.move(delta);
+        return;
+      }
+    }
+    moveRef.current(delta);
+  };
+
   useEffect(() => {
     // SGR mouse mode reports wheel events without stealing keyboard focus.
     let pending = "";
@@ -129,7 +210,7 @@ function ChatSpace({ exchanges, onToolFocus }: { exchanges: Exchange[]; onToolFo
       const pattern = /\x1b\[<(\d+);(\d+);(\d+)([mM])/g;
       for (const match of input.matchAll(pattern)) {
         const button = Number(match[1]);
-        if (button === 64 || button === 65) moveRef.current(button === 64 ? -3 : 3);
+        if (button === 64 || button === 65) wheelRef.current(Number(match[2]), Number(match[3]), button === 64 ? -3 : 3);
         else if (button === 0 && match[4] === "M") clickRef.current(Number(match[2]), Number(match[3]));
       }
       const remainder = input.replace(pattern, "");
@@ -148,8 +229,9 @@ function ChatSpace({ exchanges, onToolFocus }: { exchanges: Exchange[]; onToolFo
     <Box ref={contentRef} flexDirection="column" flexShrink={0} paddingX={1} paddingTop={1}>
       {exchanges.length === 0
         ? <Text color="gray">Start a conversation. The agent can read, write, edit, and run bash in this directory.</Text>
-        : exchanges.map(exchange => <Transcript key={exchange.id} exchange={exchange} expanded={expanded} selected={selected}
-            register={(key, node) => { if (node) toolRefs.current.set(key, node); else toolRefs.current.delete(key); }} />)}
+        : exchanges.map(exchange => <Transcript key={exchange.id} exchange={exchange} expanded={visible} selected={selected}
+            register={(key, node) => { if (node) toolRefs.current.set(key, node); else toolRefs.current.delete(key); }}
+            registerPanel={(key, panel) => { if (panel) panelRefs.current.set(key, panel); else panelRefs.current.delete(key); }} />)}
     </Box>
   </Box>;
 }
@@ -216,7 +298,9 @@ export function App({ runtime, cwd, model }: { runtime: AgentRuntime; cwd: strin
       } catch (error) {
         const current = activeRef.current;
         if (current) {
-          activeRef.current = { ...current, blocks: [...current.blocks, { kind: "notice", text: error instanceof Error ? error.message : String(error) }] };
+          const reason = error instanceof Error ? error.message : String(error);
+          const failed = failRunningTools(current, reason);
+          activeRef.current = { ...failed, blocks: [...failed.blocks, { kind: "notice", text: reason }] };
           setActive(activeRef.current);
         }
       } finally {

@@ -26,6 +26,13 @@ export function readSession(path: string, options: LoadOptions) {
       || (row.parent_id !== root.node_id && !nodes.has(row.parent_id))) {
       throw new Error("Invalid session node or parent");
     }
+    if (row.type === "subagent_call") {
+      const call = nodes.get(row.tool_call_node_id);
+      if (call?.type !== "tool_call" || call.tool_call_id !== row.tool_call_id || call.tool_name !== row.subagent_name
+        || !row.session || !Array.isArray(row.session.events)) {
+        throw new Error("Invalid subagent call node");
+      }
+    }
     nodes.set(row.node_id, row);
     tip = row.node_id;
   }
@@ -78,6 +85,7 @@ function replay(branch: Node[], metrics?: SessionMetrics) {
       metrics?.record({ type: "compaction", result: node });
       continue;
     }
+    if (node.type === "subagent_call") continue;
     if (node.type === "usage") {
       if (!assistant) record({ type: "turn_start", turn: ++turn });
       assistant = true;

@@ -20,7 +20,7 @@ test("custom agent config loads tool selection and skill paths", () => {
   assert.deepEqual(loadAgentConfig(path), {
     model: "deepseek/deepseek-flash", systemPrompt: "Review code", maxTokens: 2000,
     contextWindow: undefined, generation: undefined,
-    builtInTools: ["read", "bash"], skills: [join(dir, "skills/reviewer")],
+    builtInTools: ["read", "bash"], skills: [join(dir, "skills/reviewer")], subagents: undefined,
   });
 });
 
@@ -30,4 +30,18 @@ test("invalid agent config reports the bad field", () => {
   writeFileSync(path, JSON.stringify({ model: "deepseek/deepseek-flash", systemPrompt: "Review code", maxTokens: 2000,
     builtInTools: ["unknown"] }));
   assert.throws(() => loadAgentConfig(path), /builtInTools/);
+});
+
+test("subagent config resolves its playground and skills beside the JSON file", () => {
+  const dir = mkdtempSync(join(tmpdir(), "otto-agent-config-"));
+  const path = join(dir, "agent.json");
+  writeFileSync(path, JSON.stringify({ model: "deepseek/deepseek-flash", systemPrompt: "Lead", maxTokens: 2000,
+    subagents: [{ name: "reviewer", description: "Review code", guidelines: ["Inspect first"],
+      model: "deepseek/deepseek-flash", systemPrompt: "Review the task", maxTokens: 1000,
+      playground: "./review", builtInTools: ["read"], skills: ["./skills/reviewer"] }] }));
+  assert.deepEqual(loadAgentConfig(path).subagents, [{
+    name: "reviewer", description: "Review code", guidelines: ["Inspect first"], model: "deepseek/deepseek-flash",
+    systemPrompt: "Review the task", reasoningEffort: undefined, maxTokens: 1000,
+    playground: join(dir, "review"), builtInTools: ["read"], skills: [join(dir, "skills/reviewer")],
+  }]);
 });

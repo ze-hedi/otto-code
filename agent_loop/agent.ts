@@ -73,7 +73,8 @@ export class Agent {
       default: throw new Error(`Unknown model provider: ${provider}`);
     }
 
-    const subagentTools = createSubagentTools(settings.subagents ?? []);
+    const subagentTools = createSubagentTools(settings.subagents ?? [], settings.storage === Storage.Disk
+      ? (name, toolCallId, session) => this.log?.subagentCall(name, toolCallId, session) : undefined);
     const configuredTools = settings.tools ?? [];
     const names = new Set(configuredTools.map(tool => tool.name));
     for (const tool of subagentTools) {

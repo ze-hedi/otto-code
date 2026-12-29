@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import type { AgentSettings } from "../../agent_loop/agent.js";
+import type { SubagentConfig } from "../../agent_loop/patterns/subagents.js";
 
 const codingTools = ["read", "write", "edit", "bash"] as const;
 type CodingTool = typeof codingTools[number];
@@ -13,6 +14,48 @@ export interface CliAgentConfig {
   generation?: AgentSettings["generation"];
   skills?: string[];
   builtInTools: CodingTool[];
+  subagents?: SubagentConfig[];
+}
+
+function parseSubagents(value: unknown, file: string): SubagentConfig[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new Error("subagents must be an array");
+  return value.map((entry, index) => {
+    const label = `subagents[${index}]`;
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error(`${label} must be an object`);
+    const item = entry as Record<string, unknown>;
+    const allowed = new Set(["name", "description", "guidelines", "model", "systemPrompt", "reasoningEffort", "maxTokens", "playground", "builtInTools", "skills"]);
+    for (const key of Object.keys(item)) if (!allowed.has(key)) throw new Error(`Unknown ${label} field: ${key}`);
+    for (const key of ["name", "description", "model", "systemPrompt", "playground"] as const) {
+      if (typeof item[key] !== "string" || !item[key].trim()) throw new Error(`${label} requires ${key}`);
+    }
+    if (!Number.isSafeInteger(item.maxTokens) || (item.maxTokens as number) <= 0) throw new Error(`${label} requires positive maxTokens`);
+    if (item.guidelines !== undefined && (!Array.isArray(item.guidelines) || item.guidelines.some(guideline => typeof guideline !== "string" || !guideline.trim()))) {
+      throw new Error(`${label}.guidelines must be an array of non-empty strings`);
+    }
+    if (item.skills !== undefined && (!Array.isArray(item.skills) || item.skills.some(skill => typeof skill !== "string" || !skill.trim()))) {
+      throw new Error(`${label}.skills must be an array of folder paths`);
+    }
+    if (item.builtInTools !== undefined && (!Array.isArray(item.builtInTools) || item.builtInTools.some(tool => !codingTools.includes(tool)))) {
+      throw new Error(`${label}.builtInTools must contain only ${codingTools.join(", ")}`);
+    }
+    const efforts = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+    if (item.reasoningEffort !== undefined && !efforts.includes(item.reasoningEffort as string)) {
+      throw new Error(`${label}.reasoningEffort is invalid`);
+    }
+    return {
+      name: item.name as string,
+      description: item.description as string,
+      guidelines: item.guidelines as string[] | undefined,
+      model: item.model as string,
+      systemPrompt: item.systemPrompt as string,
+      reasoningEffort: item.reasoningEffort as SubagentConfig["reasoningEffort"],
+      maxTokens: item.maxTokens as number,
+      playground: resolve(dirname(file), item.playground as string),
+      builtInTools: item.builtInTools as CodingTool[] | undefined,
+      skills: (item.skills as string[] | undefined)?.map(skill => resolve(dirname(file), skill)),
+    };
+  });
 }
 
 export function agentPathFromArgs(args: string[]): string | undefined {
@@ -36,7 +79,7 @@ export function loadAgentConfig(path: string): CliAgentConfig {
   }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Agent config must be a JSON object");
   const config = raw as Record<string, unknown>;
-  const allowed = new Set(["model", "systemPrompt", "maxTokens", "contextWindow", "generation", "skills", "builtInTools"]);
+  const allowed = new Set(["model", "systemPrompt", "maxTokens", "contextWindow", "generation", "skills", "builtInTools", "subagents"]);
   for (const key of Object.keys(config)) if (!allowed.has(key)) throw new Error(`Unknown agent config field: ${key}`);
   if (typeof config.model !== "string" || !config.model.trim()) throw new Error("Agent config requires model");
   if (typeof config.systemPrompt !== "string" || !config.systemPrompt.trim()) throw new Error("Agent config requires systemPrompt");
@@ -61,5 +104,6 @@ export function loadAgentConfig(path: string): CliAgentConfig {
     generation: config.generation as AgentSettings["generation"],
     skills: (config.skills as string[] | undefined)?.map(skill => resolve(dirname(file), skill)),
     builtInTools: (config.builtInTools as CodingTool[] | undefined) ?? [...codingTools],
+    subagents: parseSubagents(config.subagents, file),
   };
 }

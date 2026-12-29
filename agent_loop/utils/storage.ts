@@ -5,6 +5,7 @@ import type { TokenUsage } from "../models/usage.js";
 import type { StreamEvent, ToolResult } from "../models/model.js";
 import type { AgentSettings } from "./configs.js";
 import type { RunEvent, ToolCall } from "./runtime.js";
+import type { SubagentSession } from "../patterns/subagents.js";
 
 export enum Storage {
   None = "none",
@@ -18,6 +19,7 @@ export type NodeData =
   | { type: "message"; role: "user" | "assistant"; text: string; standalone?: boolean }
   | { type: "thinking"; text: string }
   | { type: "tool_call"; tool_name: string; tool_call_id: string; arguments: unknown }
+  | { type: "subagent_call"; tool_call_node_id: string; tool_call_id: string; subagent_name: string; session: SubagentSession }
   | { type: "tool_result"; tool_name: string; tool_call_id: string; status: "blocked" | "executed" | "error" | "skipped"; injectIntoContext?: boolean; result?: ToolResult };
 
 export interface ResumePoint { tip: string; needsNewline: boolean }
@@ -28,6 +30,7 @@ export class SessionLog {
   private parent: string = randomUUID();
   private readonly lines: string[] = [];
   private pending?: { type: "text" | "thinking"; text: string };
+  private readonly callNodes = new Map<string, string>();
 
   constructor(path: string, settings: AgentSettings, systemPrompt: string, resume?: ResumePoint) {
     if (!path?.trim()) throw new Error("Storage.Disk requires a storagePath");
@@ -49,10 +52,11 @@ export class SessionLog {
       { flag: "wx", mode: 0o600 });
   }
 
-  private append(data: NodeData): void {
+  private append(data: NodeData): string {
     const node_id = randomUUID();
     this.lines.push(JSON.stringify({ node_id, parent_id: this.parent, ...data }));
     this.parent = node_id;
+    return node_id;
   }
 
   private finishText(): void {
@@ -66,10 +70,13 @@ export class SessionLog {
   checkpoint(): (type: "aborted" | "failed" | "standalone") => void {
     this.finishText();
     const parent = this.parent;
+    const callNodes = new Map(this.callNodes);
     return type => {
       this.finishText();
       if (this.parent === parent) return;
       this.parent = parent;
+      this.callNodes.clear();
+      for (const [id, nodeId] of callNodes) this.callNodes.set(id, nodeId);
       this.append({ type });
     };
   }
@@ -105,15 +112,27 @@ export class SessionLog {
       } catch {
         args = event.arguments;
       }
-      this.append({ type: "tool_call", tool_name: event.name, tool_call_id: event.id,
+      const nodeId = this.append({ type: "tool_call", tool_name: event.name, tool_call_id: event.id,
         arguments: args });
+      this.callNodes.set(event.id, nodeId);
     }
+  }
+
+  subagentCall(name: string, toolCallId: string, session: SubagentSession): void {
+    const toolCallNodeId = this.callNodes.get(toolCallId);
+    // Direct executeTool calls have no recorded parent call to link to.
+    if (!toolCallNodeId) return;
+    this.finishText();
+    this.append({ type: "subagent_call", tool_call_node_id: toolCallNodeId,
+      tool_call_id: toolCallId, subagent_name: name, session });
+    this.flush();
   }
 
   toolResult(call: ToolCall, outcome: Extract<RunEvent, { type: "tool_result" }>["result"]): void {
     this.finishText();
     this.append({ type: "tool_result", tool_name: call.name, tool_call_id: call.id,
       ...outcome });
+    this.callNodes.delete(call.id);
   }
 
   completeTurn(): void {

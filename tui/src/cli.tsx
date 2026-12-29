@@ -23,6 +23,7 @@ try {
     contextWindow: custom?.contextWindow,
     generation: custom?.generation,
     skills: custom?.skills,
+    subagents: custom?.subagents,
     systemPrompt: custom?.systemPrompt ?? `You are a coding agent working in ${cwd}. Read files before changing them. Make focused changes and report what you did.`,
     tools: createCodingTools(cwd).filter(tool => !custom || custom.builtInTools.includes(tool.name as "read" | "write" | "edit" | "bash")),
   }));
