@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Agent, Storage } from "../agent.js";
@@ -124,7 +124,7 @@ test("subagent forwards child stream as tool updates and returns only final answ
   assert.deepEqual(result.content, [{ type: "text", text: "Done" }]);
 });
 
-test("disk session stores complete child runs linked to parent tool-call nodes without replaying them", async t => {
+test("disk session stores child runs in files named after parent tool-call nodes", async t => {
   const dir = mkdtempSync(join(tmpdir(), "otto-child-log-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, "child.txt"), "child workspace");
@@ -170,23 +170,27 @@ test("disk session stores complete child runs linked to parent tool-call nodes w
   runtime.closeSession();
   const rows = readFileSync(storagePath, "utf8").trimEnd().split("\n").map(line => JSON.parse(line));
   const calls = rows.filter(row => row.type === "tool_call");
-  const children = rows.filter(row => row.type === "subagent_call");
-  assert.equal(children.length, 2);
-  for (const child of children) {
-    const call = calls.find(row => row.node_id === child.tool_call_node_id);
-    assert.equal(call.tool_call_id, child.tool_call_id);
-    assert.equal(call.tool_name, child.subagent_name);
-    assert.notEqual(child.node_id, call.node_id);
-    assert.equal(child.session.status, "completed");
-    assert.equal(child.session.task, child.subagent_name === "explorer" ? "inspect" : "plan");
-    assert.ok(child.session.events.some((event: { type: string }) => event.type === "agent_end"));
+  assert.equal(calls.length, 2);
+  assert.equal(rows.filter(row => row.type === "subagent_call").length, 0);
+  assert.deepEqual(readdirSync(join(dir, "sub-agents")).sort(), calls.map(call => `${call.node_id}.jsonl`).sort());
+  for (const call of calls) {
+    const path = join(dir, "sub-agents", `${call.node_id}.jsonl`);
+    const childRows = readFileSync(path, "utf8").trimEnd().split("\n").map(line => JSON.parse(line));
+    assert.equal(childRows[0].type, "session");
+    assert.equal(childRows[0].model, "deepseek/test");
+    assert.equal(childRows[2].role, "user");
+    assert.equal(childRows[2].text, call.tool_name === "explorer" ? "inspect" : "plan");
+    const child = AgentRuntime.loadSession(path);
+    const childMessages = await child.getMessages();
+    assert.equal(childMessages[0]?.role, "user");
+    assert.ok(childMessages.some(message => message.role === "assistant"));
+    child.closeSession();
   }
-  const explorer = children.find(node => node.subagent_name === "explorer");
-  assert.match(explorer.session.system_prompt, /Inspect/);
-  assert.deepEqual(explorer.session.events.filter((event: { type: string }) =>
-    ["thinking", "tool_call", "tool_execution_start", "tool_result", "text"].includes(event.type))
-    .map((event: { type: string }) => event.type), ["thinking", "tool_call", "tool_execution_start", "tool_result", "text"]);
-  assert.match(JSON.stringify(explorer.session), /child workspace/);
+  const explorer = calls.find(call => call.tool_name === "explorer");
+  const explorerRows = readFileSync(join(dir, "sub-agents", `${explorer.node_id}.jsonl`), "utf8");
+  assert.match(explorerRows, /child workspace/);
+  assert.match(explorerRows, /"type":"thinking"/);
+  assert.match(explorerRows, /"type":"tool_result"/);
   const resumed = AgentRuntime.loadSession(storagePath, { subagents });
   assert.deepEqual(await resumed.getMessages(), messages);
   assert.deepEqual(resumed.getSessionStats(), stats);
@@ -194,7 +198,7 @@ test("disk session stores complete child runs linked to parent tool-call nodes w
   resumed.closeSession();
 });
 
-test("failed child session is recorded while the parent can continue", async t => {
+test("failed child has a separate audit file while the parent can continue", async t => {
   const dir = mkdtempSync(join(tmpdir(), "otto-child-failed-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const storagePath = join(dir, "session.jsonl");
@@ -221,16 +225,20 @@ test("failed child session is recorded while the parent can continue", async t =
   const messages = await runtime.getMessages();
   runtime.closeSession();
   const rows = readFileSync(storagePath, "utf8").trimEnd().split("\n").map(line => JSON.parse(line));
-  const child = rows.find(row => row.type === "subagent_call");
-  assert.equal(child.session.status, "failed");
-  assert.match(child.session.error, /no final answer/);
+  const call = rows.find(row => row.type === "tool_call");
+  assert.equal(rows.filter(row => row.type === "subagent_call").length, 0);
+  const childPath = join(dir, "sub-agents", `${call.node_id}.jsonl`);
+  const childRows = readFileSync(childPath, "utf8").trimEnd().split("\n").map(line => JSON.parse(line));
+  assert.equal(childRows[2].text, "empty");
+  assert.equal(childRows.at(-1)?.type, "message");
   assert.equal(rows.find(row => row.type === "tool_result")?.status, "error");
+  assert.match(JSON.stringify(rows.find(row => row.type === "tool_result")), /no final answer/);
   const resumed = AgentRuntime.loadSession(storagePath, { subagents });
   assert.deepEqual(await resumed.getMessages(), messages);
   resumed.closeSession();
 });
 
-test("cancelled child snapshot remains in audit log but outside the resumed branch", async t => {
+test("cancelled child keeps its own audit file outside the resumed parent branch", async t => {
   const dir = mkdtempSync(join(tmpdir(), "otto-child-aborted-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const storagePath = join(dir, "session.jsonl");
@@ -253,9 +261,14 @@ test("cancelled child snapshot remains in audit log but outside the resumed bran
   await assert.rejects(runtime.chat("delegate", undefined, controller.signal), /Cancelled/);
   runtime.closeSession();
   const rows = readFileSync(storagePath, "utf8").trimEnd().split("\n").map(line => JSON.parse(line));
-  const child = rows.find(row => row.type === "subagent_call");
-  assert.equal(child.session.status, "aborted");
-  assert.match(child.session.error, /Cancelled/);
+  const call = rows.find(row => row.type === "tool_call");
+  assert.equal(rows.filter(row => row.type === "subagent_call").length, 0);
+  const childPath = join(dir, "sub-agents", `${call.node_id}.jsonl`);
+  assert.ok(existsSync(childPath));
+  const childRows = readFileSync(childPath, "utf8").trimEnd().split("\n").map(line => JSON.parse(line));
+  assert.equal(childRows[2].text, "cancel");
+  assert.equal(childRows.at(-1)?.type, "aborted");
+  assert.match(JSON.stringify(childRows), /Working/);
   assert.equal(rows.at(-1)?.type, "aborted");
   const resumed = AgentRuntime.loadSession(storagePath);
   assert.deepEqual(await resumed.getMessages(), []);

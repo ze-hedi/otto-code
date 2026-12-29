@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { TokenUsage } from "../models/usage.js";
 import type { StreamEvent, ToolResult } from "../models/model.js";
 import type { AgentSettings } from "./configs.js";
 import type { RunEvent, ToolCall } from "./runtime.js";
-import type { SubagentSession } from "../patterns/subagents.js";
 
 export enum Storage {
   None = "none",
@@ -19,7 +18,8 @@ export type NodeData =
   | { type: "message"; role: "user" | "assistant"; text: string; standalone?: boolean }
   | { type: "thinking"; text: string }
   | { type: "tool_call"; tool_name: string; tool_call_id: string; arguments: unknown }
-  | { type: "subagent_call"; tool_call_node_id: string; tool_call_id: string; subagent_name: string; session: SubagentSession }
+  /** Legacy embedded child runs; new sessions use a separate file named after the tool-call node. */
+  | { type: "subagent_call"; tool_call_node_id: string; tool_call_id: string; subagent_name: string; session: { events: unknown[] } }
   | { type: "tool_result"; tool_name: string; tool_call_id: string; status: "blocked" | "executed" | "error" | "skipped"; injectIntoContext?: boolean; result?: ToolResult };
 
 export interface ResumePoint { tip: string; needsNewline: boolean }
@@ -118,14 +118,10 @@ export class SessionLog {
     }
   }
 
-  subagentCall(name: string, toolCallId: string, session: SubagentSession): void {
+  subagentPath(toolCallId: string): string | undefined {
     const toolCallNodeId = this.callNodes.get(toolCallId);
-    // Direct executeTool calls have no recorded parent call to link to.
-    if (!toolCallNodeId) return;
-    this.finishText();
-    this.append({ type: "subagent_call", tool_call_node_id: toolCallNodeId,
-      tool_call_id: toolCallId, subagent_name: name, session });
-    this.flush();
+    // Direct executeTool calls have no recorded parent call to name the child file.
+    return toolCallNodeId ? join(dirname(this.path), "sub-agents", `${toolCallNodeId}.jsonl`) : undefined;
   }
 
   toolResult(call: ToolCall, outcome: Extract<RunEvent, { type: "tool_result" }>["result"]): void {

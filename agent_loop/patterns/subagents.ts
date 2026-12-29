@@ -1,9 +1,9 @@
 import { resolve } from "node:path";
 import { Type } from "@sinclair/typebox";
 import type { ToolInput } from "../models/model.js";
-import { toolSystemPrompt } from "../models/model.js";
 import type { GenerationSettings } from "../utils/configs.js";
 import type { AgentEvent } from "../utils/runtime.js";
+import { Storage } from "../utils/storage.js";
 import { createCodingTools } from "../utils/tools.js";
 
 export interface SubagentConfig {
@@ -26,19 +26,6 @@ export interface SubagentUpdate {
   event: AgentEvent;
 }
 
-/** Complete child run, including failed and cancelled runs. Raw provider chunks are excluded. */
-export interface SubagentSession {
-  model: string;
-  system_prompt: string;
-  max_tokens: number;
-  playground: string;
-  reasoning_effort?: GenerationSettings["reasoningEffort"];
-  task: string;
-  status: "completed" | "failed" | "aborted";
-  error?: string;
-  events: AgentEvent[];
-}
-
 export function subagentSystemPrompt(prompt: string, subagents: SubagentConfig[]): string {
   if (!subagents.length) return prompt;
   const entries = subagents.map(agent => [
@@ -50,7 +37,7 @@ export function subagentSystemPrompt(prompt: string, subagents: SubagentConfig[]
 }
 
 /** Each tool call creates a fresh child runtime; no history is shared between calls. */
-export function createSubagentTools(configs: SubagentConfig[], onSession?: (name: string, toolCallId: string, session: SubagentSession) => void): ToolInput[] {
+export function createSubagentTools(configs: SubagentConfig[], sessionPath?: (toolCallId: string) => string | undefined): ToolInput[] {
   const names = new Set<string>();
   return configs.map(config => {
     if (!/^[a-zA-Z][a-zA-Z0-9_]*$/.test(config.name)) throw new Error(`Invalid subagent name: ${config.name}`);
@@ -76,29 +63,17 @@ export function createSubagentTools(configs: SubagentConfig[], onSession?: (name
         signal?.throwIfAborted();
         const { Agent } = await import("../agent.js");
         const { AgentRuntime } = await import("../utils/runtime.js");
+        const path = sessionPath?.(toolCallId);
+        const storage = path ? { storage: Storage.Disk as const, storagePath: path } : { storage: Storage.None as const };
         const childAgent = new Agent({
           model: config.model, maxTokens: config.maxTokens, systemPrompt: config.systemPrompt,
           generation: config.reasoningEffort ? { reasoningEffort: config.reasoningEffort } : undefined,
           skills: config.skills, tools: childTools,
+          ...storage,
         });
         const child = new AgentRuntime(childAgent);
-        const session: SubagentSession | undefined = onSession && {
-          model: config.model, system_prompt: toolSystemPrompt(childAgent.systemPrompt, childTools),
-          max_tokens: config.maxTokens, playground, reasoning_effort: config.reasoningEffort,
-          task: (params as { task: string }).task,
-          status: "failed", events: [],
-        };
         try {
           await child.chat((params as { task: string }).task, event => {
-            if (session && event.type !== "provider_event") {
-              const previous = session.events.at(-1);
-              if ((event.type === "text" || event.type === "thinking") && previous?.type === event.type) {
-                previous.text += event.text;
-              } else {
-                session.events.push(event.type === "text" || event.type === "thinking"
-                  ? { type: event.type, text: event.text } : event);
-              }
-            }
             if (onUpdate && ["agent_start", "thinking", "text", "tool_call", "tool_execution_start", "tool_execution_update", "tool_result", "compaction", "compaction_error"].includes(event.type)) {
               onUpdate({ content: [], details: { type: "subagent_event", event } satisfies SubagentUpdate });
             }
@@ -108,17 +83,9 @@ export function createSubagentTools(configs: SubagentConfig[], onSession?: (name
           const answer = last?.role === "assistant" ? last.content
             .filter(block => block.type === "text").map(block => block.text).join("").trim() : "";
           if (!answer) throw new Error(`Subagent ${config.name} returned no final answer`);
-          if (session) session.status = "completed";
           return { content: [{ type: "text" as const, text: answer }] };
-        } catch (error) {
-          if (session) {
-            session.status = signal?.aborted ? "aborted" : "failed";
-            session.error = error instanceof Error ? error.message : String(error);
-          }
-          throw error;
         } finally {
-          try { if (session) onSession?.(config.name, toolCallId, session); }
-          finally { child.closeSession(); }
+          child.closeSession();
         }
       },
     } satisfies ToolInput;

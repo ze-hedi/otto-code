@@ -74,7 +74,7 @@ export class Agent {
     }
 
     const subagentTools = createSubagentTools(settings.subagents ?? [], settings.storage === Storage.Disk
-      ? (name, toolCallId, session) => this.log?.subagentCall(name, toolCallId, session) : undefined);
+      ? toolCallId => this.log?.subagentPath(toolCallId) : undefined);
     const configuredTools = settings.tools ?? [];
     const names = new Set(configuredTools.map(tool => tool.name));
     for (const tool of subagentTools) {
