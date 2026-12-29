@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { Agent, Storage } from "./agent.js";
 import { UserApprovalStrategy } from "./utils/guardrails.js";
@@ -30,10 +32,10 @@ const approval = new UserApprovalStrategy([weatherTool.name], async (call) => {
   return !answer.done && answer.value === "yes";
 });
 
+const storagePath = resolve(process.env.OTTO_SESSION_PATH || `.otto-sessions/deepseek-${randomUUID()}.jsonl`);
 const agent = new Agent({
-  ...(process.env.OTTO_SESSION_PATH
-    ? { storage: Storage.Disk, storagePath: process.env.OTTO_SESSION_PATH }
-    : { storage: Storage.None }),
+  storage: Storage.Disk,
+  storagePath,
   model: "deepseek/deepseek-flash",
   maxTokens: 1024,
   tools: [weatherTool],
@@ -67,4 +69,5 @@ try {
 } finally {
   input.close();
   agent.flush();
+  console.error(`Session saved to ${storagePath}`);
 }
