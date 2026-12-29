@@ -44,7 +44,9 @@ export class OpenAIModel implements ModelApi {
   }
 
   stream(message: string, conversation?: Conversation): AsyncIterable<StreamEvent> {
-    return this.request([{ role: "user", content: message }], conversation);
+    const history = conversation?.history;
+    const previous = history?.format === "openai" ? history.messages : [];
+    return this.request([...previous, { role: "user", content: message }], conversation);
   }
 
   private async *request(messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[], conversation?: Conversation): AsyncIterable<StreamEvent> {
@@ -133,6 +135,9 @@ export class OpenAIModel implements ModelApi {
             try { JSON.parse(call.arguments); } catch { throw new Error(`Invalid tool arguments for ${call.name}`); }
             yield { type: "tool_call", ...call };
           }
+        } else if (conversation) {
+          messages.push({ role: "assistant", content: text });
+          conversation.history = { format: "openai", messages };
         }
         yield { type: "finish", reason: choice.finish_reason };
       }

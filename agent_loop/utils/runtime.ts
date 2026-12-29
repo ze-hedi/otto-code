@@ -1,6 +1,9 @@
 import type { Agent } from "../agent.js";
 import type { Conversation, StreamEvent, ToolReply, ToolResult } from "../models/model.js";
 
+import { ChatExchange, type AgentMessage } from "./messages.js";
+export type { AgentMessage } from "./messages.js";
+
 export interface ToolCall {
   id: string;
   name: string;
@@ -27,6 +30,9 @@ export type AgentEvent = RunEvent
 export type EventCallback = (event: AgentEvent) => void | Promise<void>;
 
 export class AgentRuntime {
+  private history?: Conversation["history"];
+  private readonly messages: AgentMessage[] = [];
+  private chatting = false;
   private calls: ToolCall[] = [];
 
   constructor(private readonly agent: Agent) {}
@@ -48,17 +54,43 @@ export class AgentRuntime {
     return this.loop(message);
   }
 
-  /** Deliver events in order to this invocation's listener only. */
+  /** Start fresh without reading or changing the ongoing chat. */
   async execute(message: string, onEvent?: EventCallback): Promise<void> {
-    for await (const event of this.loop(message, onEvent)) {
+    await this.dispatch(message, {}, onEvent);
+  }
+
+  /** Snapshot of completed chat exchanges, excluding standalone executions. */
+  async getMessages(): Promise<AgentMessage[]> {
+    return structuredClone(this.messages);
+  }
+
+  /** Remember completed exchanges for the lifetime of this runtime. */
+  async chat(message: string, onEvent?: EventCallback): Promise<void> {
+    if (this.chatting) throw new Error("Wait for the current chat to finish");
+    this.chatting = true;
+    try {
+      const conversation: Conversation = { history: this.history };
+      const exchange = new ChatExchange();
+      await this.dispatch(message, conversation, event => {
+        exchange.record(event);
+        return onEvent?.(event);
+      });
+      this.messages.push(...exchange.messages);
+      this.history = conversation.history;
+    } finally {
+      this.chatting = false;
+    }
+  }
+
+  private async dispatch(message: string, conversation: Conversation, onEvent?: EventCallback) {
+    for await (const event of this.loop(message, onEvent, conversation)) {
       await onEvent?.(event);
     }
   }
 
-  private async *loop(message: string, emit?: EventCallback): AsyncIterable<RunEvent> {
+  private async *loop(message: string, emit?: EventCallback, conversation: Conversation = {}): AsyncIterable<RunEvent> {
     await emit?.({ type: "agent_start", message });
     let turn = 0;
-    const conversation: Conversation = {};
     let events = this.agent.stream(message, conversation);
     while (true) {
       turn++;

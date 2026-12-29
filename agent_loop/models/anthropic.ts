@@ -41,7 +41,9 @@ export class AnthropicModel implements ModelApi {
   }
 
   stream(message: string, conversation?: Conversation): AsyncIterable<StreamEvent> {
-    return this.request([{ role: "user", content: message }], conversation);
+    const history = conversation?.history;
+    const previous = history?.format === "anthropic" ? history.messages : [];
+    return this.request([...previous, { role: "user", content: message }], conversation);
   }
 
   private async *request(messages: Anthropic.MessageParam[], conversation?: Conversation): AsyncIterable<StreamEvent> {
@@ -92,10 +94,15 @@ export class AnthropicModel implements ModelApi {
         yield { type: "finish", reason: stopReason };
       }
     }
-    if (conversation && stopReason === "tool_use") {
+    if (!finished) throw new Error("Anthropic stream ended without a message stop");
+    if (conversation) {
       // Preserve the original content blocks, including signed thinking blocks.
       const assistant = await stream.finalMessage();
       messages.push({ role: "assistant", content: assistant.content });
+      if (stopReason !== "tool_use") {
+        conversation.history = { format: "anthropic", messages };
+        return;
+      }
       conversation.next = results => {
         messages.push({ role: "user", content: results.map(result => ({
           type: "tool_result" as const, tool_use_id: result.id,
@@ -104,6 +111,5 @@ export class AnthropicModel implements ModelApi {
         return this.request(messages, conversation);
       };
     }
-    if (!finished) throw new Error("Anthropic stream ended without a message stop");
   }
 }

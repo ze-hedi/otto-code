@@ -1,4 +1,6 @@
 import type { ModelConfig } from "../utils/configs.js";
+import type OpenAI from "openai";
+import type Anthropic from "@anthropic-ai/sdk";
 import "dotenv/config";
 import type { TSchema } from "@sinclair/typebox";
 
@@ -62,7 +64,10 @@ export interface ToolReply {
   blocked: boolean;
 }
 
-/** Provider-owned continuation for a single run, including native assistant messages. */
+/** Completed native history plus the pending tool continuation for this run. */
 export interface Conversation {
+  history?:
+    | { format: "openai"; messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] }
+    | { format: "anthropic"; messages: Anthropic.MessageParam[] };
   next?: (results: ToolReply[]) => AsyncIterable<StreamEvent>;
 }

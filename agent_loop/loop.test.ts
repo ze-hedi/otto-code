@@ -167,3 +167,94 @@ test("callbacks await live tool updates and isolate client events per run", asyn
   assert.equal(failures, 1);
   assert.equal(events.length, 15);
 });
+
+test("chat retains completed tool exchanges and execute stays isolated", async t => {
+  const key = process.env.DEEPSEEK_API_KEY;
+  process.env.DEEPSEEK_API_KEY = "test";
+  t.after(() => {
+    if (key === undefined) delete process.env.DEEPSEEK_API_KEY;
+    else process.env.DEEPSEEK_API_KEY = key;
+  });
+  const requests: OpenAI.Chat.Completions.ChatCompletionMessageParam[][] = [];
+  const original = DeepSeekModel.prototype.stream;
+  t.mock.method(DeepSeekModel.prototype, "stream", function(this: DeepSeekModel, ...args: Parameters<typeof original>) {
+    t.mock.method(this.client.chat.completions, "create", async function* ({ messages }: OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming) {
+      requests.push(messages);
+      if (requests.length === 1) {
+        const tool_calls = [{ index: 0, id: "blue", function: { name: "echo", arguments: "{}" } }];
+        yield { choices: [{ delta: { tool_calls }, finish_reason: "tool_calls" }] };
+      } else {
+        yield { choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] };
+      }
+    });
+    return original.apply(this, args);
+  });
+  const runtime = new AgentRuntime(new Agent({ model: "deepseek/test", maxTokens: 100, tools: [echo] }));
+  assert.deepEqual(await runtime.getMessages(), []);
+  const first = runtime.chat("remember blue");
+  await assert.rejects(runtime.chat("overlap"), /current chat/);
+  await first;
+  await runtime.execute("isolated");
+  assert.deepEqual(requests[2], [requests[0][0], { role: "user", content: "isolated" }]);
+  await assert.rejects(runtime.chat("discard", event => {
+    if (event.type === "agent_end") throw new Error("listener failed");
+  }), /listener failed/);
+  await runtime.chat("which color?");
+  assert.deepEqual(requests[4], [
+    ...requests[1],
+    { role: "assistant", content: "ok" },
+    { role: "user", content: "which color?" },
+  ]);
+  assert.equal(requests[4].at(-3)?.content, '["blue"]');
+  const messages = await runtime.getMessages();
+  assert.deepEqual(messages, [
+    { role: "user", content: "remember blue" },
+    { role: "assistant", content: [{ type: "toolCall", id: "blue", name: "echo", arguments: {} }] },
+    { role: "toolResult", toolCallId: "blue", toolName: "echo", content: [{ type: "text", text: "blue" }], isError: false },
+    { role: "assistant", content: [{ type: "text", text: "ok" }] },
+    { role: "user", content: "which color?" },
+    { role: "assistant", content: [{ type: "text", text: "ok" }] },
+  ]);
+  const result = messages[2];
+  assert.ok(result.role === "toolResult");
+  result.content[0].text = "changed";
+  assert.notDeepEqual(await runtime.getMessages(), messages);
+});
+
+test("getMessages merges streamed blocks and respects tool guardrails", async t => {
+  t.mock.method(Agent.prototype, "stream", async function* (_: string, conversation: Conversation) {
+    yield { type: "thinking", text: "check" };
+    yield { type: "thinking", text: "ing" };
+    for (const id of ["blocked", "hidden"]) yield { type: "tool_call", id, name: "echo", arguments: "{}" };
+    conversation.next = async function* () {
+      yield { type: "text", text: "do" };
+      yield { type: "text", text: "ne" };
+      yield { type: "finish", reason: "stop" };
+    };
+    yield { type: "finish", reason: "tool_calls" };
+  });
+  const key = process.env.DEEPSEEK_API_KEY;
+  process.env.DEEPSEEK_API_KEY = "test";
+  t.after(() => {
+    if (key === undefined) delete process.env.DEEPSEEK_API_KEY;
+    else process.env.DEEPSEEK_API_KEY = key;
+  });
+  const runtime = new AgentRuntime(new Agent({
+    model: "deepseek/test", maxTokens: 100, tools: [echo],
+    guardrails: {
+      tool_execution: [{ check: async call => call.id !== "blocked" }],
+      tool_call: [{ check: async () => false }],
+    },
+  }));
+  await runtime.chat("go");
+  const messages = await runtime.getMessages();
+  assert.deepEqual(messages[1], { role: "assistant", content: [
+    { type: "thinking", thinking: "checking" },
+    ...["blocked", "hidden"].map(id => ({ type: "toolCall", id, name: "echo", arguments: {} })),
+  ] });
+  assert.deepEqual(messages.slice(2), [
+    { role: "toolResult", toolCallId: "blocked", toolName: "echo", content: [{ type: "text", text: "Tool execution refused." }], isError: true },
+    { role: "toolResult", toolCallId: "hidden", toolName: "echo", content: [{ type: "text", text: "Tool result withheld." }], isError: false },
+    { role: "assistant", content: [{ type: "text", text: "done" }] },
+  ]);
+});
