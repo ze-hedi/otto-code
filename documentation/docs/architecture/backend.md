@@ -48,7 +48,7 @@ Each project gets **two pods and one Service**:
 ![otto runtime architecture: the backend reaches each project's main and eval pods through one NodePort Service, and the project folder is mounted into both pods](../img/otto-runtime-architecture.png)
 
 All of this lives in the `otto` namespace and is managed by the backend's `Orchestrator`
-(`web_app/backend/src/services/orchestrator.ts`).
+(`otto-backend/src/services/orchestrator.ts`).
 
 ### Two pods per project
 
@@ -113,7 +113,7 @@ Not covered (acceptable for a local setup):
 
 The MCP servers agents use run in the same cluster, one pod each, shared by every project. The
 **Settings** page lists them; its switch starts or stops a server, and shows the URLs to give an
-agent. The backend's `McpServers` (`web_app/backend/src/services/mcp-servers.ts`) holds the list
+agent. The backend's `McpServers` (`otto-backend/src/services/mcp-servers.ts`) holds the list
 and creates, for each server, a Deployment and a Service named `otto-mcp-<id>`.
 
 ### One fixed NodePort per server

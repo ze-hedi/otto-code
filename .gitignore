@@ -8,11 +8,10 @@ build/
 .env.swp
 .otto-sessions/
 database/
-web_app/storage/
 runtime/node_modules/
 .otto-eval/
+# The local mongod's dbpath (storage/) and its backups
 storage*/
-web_app/storage*/
 
 # Personal notes at the root, kept local only
 /TOOL_EXECUTION_GUIDE.md

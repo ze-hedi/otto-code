@@ -1,8 +1,8 @@
 *
 !/agents 
-!web_app/backend 
-!web_app/backend/package.json
-!web_app/backend/package-lock.json
+!otto-backend
+!otto-backend/package.json
+!otto-backend/package-lock.json
 !observability_tool
 !observability
 !common

@@ -1,5 +1,5 @@
 // Agent routes that need a live agent or the playground on disk.
-// Copied from web_app/backend/src/routes/agents.ts; the playground is always WORKSPACE here.
+// Copied from otto-backend/src/routes/agents.ts; the playground is always WORKSPACE here.
 import { Router } from "express";
 import fs from "fs";
 import path from "path";

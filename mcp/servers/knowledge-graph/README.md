@@ -97,7 +97,7 @@ otto web app, or update it if it already exists.
 ```bash
 uv run python agent/register.py      # defaults: Benders_decomposition, graph benders_decomposition, cpp
 uv run python agent/register.py --lang typescript --repo /home/bouchehdahed/code/otto_code \
-  --graph otto_agents --src "agents web_app/backend/src web_app/frontend/src observability_tool"
+  --graph otto_agents --src "agents otto-backend/src otto-frontend/src observability_tool"
 ```
 
 The prompts are language-neutral. `--lang` attaches a skill (`agent/skills/<lang>/SKILL.md`) to

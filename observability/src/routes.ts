@@ -1,5 +1,5 @@
 // Observability LLM jobs, served by the observability server (the project's eval pod).
-// Copied from web_app/backend/src/routes/agents.ts; sessions are read from WORKSPACE,
+// Copied from otto-backend/src/routes/agents.ts; sessions are read from WORKSPACE,
 // and Mongo reads/writes go through the control plane.
 import { Router } from "express";
 import fs from "fs";

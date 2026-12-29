@@ -4,7 +4,7 @@ import { defineConfig, loadEnv } from 'vite'
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   // nodeIP:nodePort of the otto-backend Service, from the shell or the repo-root .env
-  const env = loadEnv(mode, '../..', '')
+  const env = loadEnv(mode, '..', '')
   return {
     plugins: [react()],
     // The browser has no process: Vite replaces this expression with the value at build time

@@ -20,6 +20,10 @@ export class AgentRuntime {
     return this.calls.slice();
   }
 
+  executeTool(call: ToolCall, signal?: AbortSignal) {
+    return this.agent.executeTool(call, signal);
+  }
+
   async *stream(message: string): AsyncIterable<RuntimeEvent> {
     this.calls = [];
     for await (const event of this.agent.stream(message)) {

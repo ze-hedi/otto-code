@@ -1,10 +1,10 @@
 ---
 title: Backend
 sources:
-  - web_app/backend/src/index.ts
-  - web_app/backend/src/db/mongo.ts
-  - web_app/backend/src/types.ts
-  - web_app/backend/src/services/agent-manager.ts
+  - otto-backend/src/index.ts
+  - otto-backend/src/db/mongo.ts
+  - otto-backend/src/types.ts
+  - otto-backend/src/services/agent-manager.ts
 ---
 
 # Backend
@@ -21,15 +21,15 @@ The backend is an Express server (default port 4000) that is the persistence and
 
 ## Key code
 
-- `web_app/backend/src/index.ts` — server bootstrap. Loads `.env`, sets up CORS/JSON parsing, mounts the six routers, connects to Mongo, listens on port 4000.
+- `otto-backend/src/index.ts` — server bootstrap. Loads `.env`, sets up CORS/JSON parsing, mounts the six routers, connects to Mongo, listens on port 4000.
   - `main()` — connects to the database, then starts listening.
-- `web_app/backend/src/db/mongo.ts` — Mongo connection and workflow-document CRUD.
+- `otto-backend/src/db/mongo.ts` — Mongo connection and workflow-document CRUD.
   - `connectDb(uri, dbName)` / `getDb()` — open and return the `otto_web` database.
   - `saveWorkflow`, `getWorkflow`, `getAllWorkflows`, `updateWorkflow`, `deleteWorkflow` — helpers for the `workflows` collection.
-- `web_app/backend/src/types.ts` — shared TypeScript interfaces for documents and configs.
+- `otto-backend/src/types.ts` — shared TypeScript interfaces for documents and configs.
   - `SerializableAgentConfig` — the JSON-serializable agent config stored in the DB (model, systemPrompt, builtInTools, mcpServers, subAgents, compaction, thinkingLevel, and so on).
   - `AgentDocument`, `WorkflowDocument`, `ProjectDocument` — the Mongo document shapes. `WorkflowDocument.schema` holds the graph components/connections; `lastCompiledSchema` and `compiled` track compile state.
-- `web_app/backend/src/services/agent-manager.ts` — the agent lifecycle service.
+- `otto-backend/src/services/agent-manager.ts` — the agent lifecycle service.
   - `createAgent` / `updateAgent` / `deleteAgent` — persist agents to Mongo and keep the in-memory map in sync. `updateAgent` disconnects MCP and re-hydrates the agent.
   - `getActiveAgent` / `getOrActivateAgent` — fetch the running agent or rebuild it from the DB document.
   - `resolveApiKey` — maps a model's provider prefix (`anthropic/`, `deepseek/`, `openai/`, `google/`, `openrouter/`) to an environment variable.

@@ -1,8 +1,8 @@
 ---
 title: Dashboards
 sources:
-  - web_app/frontend/src/pages/DashboardsPage.tsx
-  - web_app/frontend/src/pages/DashboardDetailPage.tsx
+  - otto-frontend/src/pages/DashboardsPage.tsx
+  - otto-frontend/src/pages/DashboardDetailPage.tsx
 ---
 
 # Dashboards
@@ -18,8 +18,8 @@ The dashboard pages show plans and tasks that agents have produced (via the proj
 
 ## Key code
 
-- `web_app/frontend/src/pages/DashboardsPage.tsx` — dashboard list. `taskCounts` computes counts per task state; the card shows the active plan (or the last plan) badge.
-- `web_app/frontend/src/pages/DashboardDetailPage.tsx` — a single dashboard. Groups tasks by `STATE_ORDER` and sorts plans by status.
+- `otto-frontend/src/pages/DashboardsPage.tsx` — dashboard list. `taskCounts` computes counts per task state; the card shows the active plan (or the last plan) badge.
+- `otto-frontend/src/pages/DashboardDetailPage.tsx` — a single dashboard. Groups tasks by `STATE_ORDER` and sorts plans by status.
 
 ## Data & config
 

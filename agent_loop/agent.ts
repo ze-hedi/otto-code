@@ -5,15 +5,20 @@ import { OpenRouterModel } from "./models/openrouter.js";
 import { validateModelConfig } from "./utils/configs.js";
 import type { AgentSettings } from "./utils/configs.js";
 import type { ModelApi, StreamEvent, ToolInput } from "./models/model.js";
+import type { ToolResult } from "./models/model.js";
+import type { ToolCall } from "./utils/runtime.js";
+import { Guardrails } from "./utils/guardrails.js";
 
 export type { AgentSettings } from "./utils/configs.js";
 
 /** Makes a single streaming model request per call. */
 export class Agent {
+  readonly guardrails: Guardrails;
   private readonly model: ModelApi;
   private readonly tools = new Map<string, ToolInput>();
 
   constructor(settings: AgentSettings) {
+    this.guardrails = new Guardrails(settings.guardrails);
     const separator = settings.model.indexOf("/");
     const provider = settings.model.slice(0, separator);
     const model = settings.model.slice(separator + 1);
@@ -42,5 +47,19 @@ export class Agent {
 
   stream(message: string): AsyncIterable<StreamEvent> {
     return this.model.stream(message);
+  }
+
+  async executeTool(call: ToolCall, signal?: AbortSignal): Promise<
+    { status: "blocked" } | { status: "executed"; result: ToolResult; injectIntoContext: boolean }
+  > {
+    const tool = this.tools.get(call.name);
+    if (!tool) throw new Error(`Unknown tool: ${call.name}`);
+    if (signal?.aborted) throw signal.reason;
+    if (!(await this.guardrails.allowExecution(call, signal))) return { status: "blocked" };
+    if (signal?.aborted) throw signal.reason;
+    const result = await tool.execute(call.id, call.arguments, signal);
+    if (signal?.aborted) throw signal.reason;
+    const injectIntoContext = await this.guardrails.allowContext(call, result, signal);
+    return { status: "executed", result, injectIntoContext };
   }
 }

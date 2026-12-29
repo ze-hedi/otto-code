@@ -40,7 +40,7 @@ try {
     } else if (event.type === "tool_call") {
       console.log("\nTool call:", JSON.stringify(event.call, null, 2));
       if (event.call.name === weatherTool.name) {
-        const result = await weatherTool.execute(event.call.id, event.call.arguments);
+        const result = await runtime.executeTool(event.call);
         console.log("Tool result:", JSON.stringify(result, null, 2));
       }
       currentType = undefined;

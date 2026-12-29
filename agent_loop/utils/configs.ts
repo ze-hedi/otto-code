@@ -1,4 +1,5 @@
 import type { ToolInput } from "../models/model.js";
+import type { GuardrailSettings } from "./guardrails.js";
 
 export interface AgentSettings {
   model: string;
@@ -6,6 +7,7 @@ export interface AgentSettings {
   generation?: GenerationSettings;
   systemPrompt?: string;
   tools?: ToolInput[];
+  guardrails?: GuardrailSettings;
 }
 
 export interface ModelConfig {

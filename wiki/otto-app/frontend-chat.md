@@ -1,9 +1,9 @@
 ---
 title: Frontend chat
 sources:
-  - web_app/frontend/src/pages/ChatPage.tsx
-  - web_app/frontend/src/pages/WorkflowChatPanel.tsx
-  - web_app/frontend/src/components/SessionStatsPanel.tsx
+  - otto-frontend/src/pages/ChatPage.tsx
+  - otto-frontend/src/pages/WorkflowChatPanel.tsx
+  - otto-frontend/src/components/SessionStatsPanel.tsx
 ---
 
 # Frontend chat
@@ -21,16 +21,16 @@ These components render streaming agent conversations. `ChatPage` is the one-on-
 
 ## Key code
 
-- `web_app/frontend/src/pages/ChatPage.tsx` — the one-on-one chat page.
+- `otto-frontend/src/pages/ChatPage.tsx` — the one-on-one chat page.
   - `processSSEStream` — reads the SSE stream and appends/updates parts. Handles sub-agent events (promoting a tool call to a `subagent` part) and truncates long results.
   - `send()` — posts the message, streams the response, and special-cases the `/compact` command (plain JSON, no SSE).
   - `handleToolApproval` / `submitClarification` — POST approvals, rejections, and clarification answers.
   - `stop()` — aborts the client fetch and POSTs `/agents/:id/stop`.
-- `web_app/frontend/src/pages/WorkflowChatPanel.tsx` — the workflow chat panel.
+- `otto-frontend/src/pages/WorkflowChatPanel.tsx` — the workflow chat panel.
   - Keeps `agentMessages` keyed by agent id, so each workflow agent has its own message history, with an agent tab bar.
   - `applyEvent(ev)` — routes each SSE event to the agent named by `ev.agentId`.
   - `send()` — posts to `/workflows/chat-agent` and streams the whole workflow; a `workflow_done` event marks the run complete.
-- `web_app/frontend/src/components/SessionStatsPanel.tsx` — a slide-out panel that fetches `/agents/:id/stats` and displays token counts, cost, message counts, and context usage.
+- `otto-frontend/src/components/SessionStatsPanel.tsx` — a slide-out panel that fetches `/agents/:id/stats` and displays token counts, cost, message counts, and context usage.
 
 ## Data & config
 

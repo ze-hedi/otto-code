@@ -1,8 +1,8 @@
 ---
 title: Backend workflows
 sources:
-  - web_app/backend/src/services/workflow-manager.ts
-  - web_app/backend/src/routes/workflows.ts
+  - otto-backend/src/services/workflow-manager.ts
+  - otto-backend/src/routes/workflows.ts
 ---
 
 # Backend workflows
@@ -20,14 +20,14 @@ This is the server-side half of the workflow feature. It compiles the visual wor
 
 ## Key code
 
-### `web_app/backend/src/services/workflow-manager.ts`
+### `otto-backend/src/services/workflow-manager.ts`
 - `interfaceTools` — a map of the four hardcoded interface tools: `delegate`, `forward`, `accumulate`, `route`. Each is a `ToolInput` that returns its params as JSON and sets `terminate: true`.
 - `buildAgentsStorage(playground?)` — builds an `AgentsStorage` from all agents in the DB.
 - `validateInterfaceRules(schema)` — returns error strings when interface wiring is wrong (e.g. delegate must be 1→many, forward 1→1, accumulate many→1, route 1→1*).
 - `buildInterfaceStorage(schema, agentsStorage, interfaceConfigs?)` — maps each interface node to the matching `DelegationInterface`/`ForwardInterface`/`AccumulateInterface`/`RouteInterface`, merging any user overrides from `interfaceConfigs`.
 - `runWorkflow(message, workflow, sendEvent, startAgentId?)` — runs the starting level, then each subsequent level, gathering predecessor interface results and skipping agents with no input.
 
-### `web_app/backend/src/routes/workflows.ts` (mounted at `/workflows`)
+### `otto-backend/src/routes/workflows.ts` (mounted at `/workflows`)
 - `POST /agents` — builds the global `AgentsStorage` and returns the agent list for the sidebar.
 - `POST /compile` — validates and compiles a schema, handles session create/resume, and builds the execution queue. Stores `lastCompiledSchema` and `compiled` on the workflow document.
 - `GET /interface-defaults` — the default description/prompt/param texts for each interface type.

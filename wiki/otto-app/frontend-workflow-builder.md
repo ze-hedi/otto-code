@@ -1,9 +1,9 @@
 ---
 title: Workflow builder
 sources:
-  - web_app/frontend/src/pages/WorkflowsListPage.tsx
-  - web_app/frontend/src/pages/WorkflowPage.tsx
-  - web_app/frontend/src/components/InterfaceFormContent.tsx
+  - otto-frontend/src/pages/WorkflowsListPage.tsx
+  - otto-frontend/src/pages/WorkflowPage.tsx
+  - otto-frontend/src/components/InterfaceFormContent.tsx
 ---
 
 # Workflow builder
@@ -21,15 +21,15 @@ These components let you create, edit, and run workflows visually. `WorkflowsLis
 
 ## Key code
 
-- `web_app/frontend/src/pages/WorkflowsListPage.tsx` — lists workflow cards (node count, last update), with create/delete modals and a sessions popup. `createWorkflow` POSTs an empty schema to `/workflow-store`.
-- `web_app/frontend/src/pages/WorkflowPage.tsx` — the canvas editor.
+- `otto-frontend/src/pages/WorkflowsListPage.tsx` — lists workflow cards (node count, last update), with create/delete modals and a sessions popup. `createWorkflow` POSTs an empty schema to `/workflow-store`.
+- `otto-frontend/src/pages/WorkflowPage.tsx` — the canvas editor.
   - `INTERFACES` — the four interface node types (`delegate`, `forward`, `accumulate`, `route`) with their link-type labels.
   - `getHandlePos` / `bezierPath` — compute connection endpoints and SVG bezier curves.
   - `onCanvasDrop` — places a dragged agent or interface node at the drop position.
   - `onHandleMouseDown` — starts a drag-to-connect interaction, drawing a temporary dashed line.
   - `buildSchema` — serializes the canvas back into `components` + `connections`.
   - `compileWorkflow` — POSTs to `/workflows/compile`, then syncs the schema back to `/workflow-store/:id` and opens the chat panel.
-- `web_app/frontend/src/components/InterfaceFormContent.tsx` — edits an interface node's description, prompt snippet, guidelines, and per-parameter descriptions. Empty fields fall back to the defaults from `/workflows/interface-defaults`.
+- `otto-frontend/src/components/InterfaceFormContent.tsx` — edits an interface node's description, prompt snippet, guidelines, and per-parameter descriptions. Empty fields fall back to the defaults from `/workflows/interface-defaults`.
 
 ## Data & config
 

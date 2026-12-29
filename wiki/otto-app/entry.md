@@ -1,17 +1,18 @@
 ---
 title: Web App
 sources:
-  - web_app/**
+  - otto-backend/**
+  - otto-frontend/**
 ---
 
 # Web App
 
-The web app is the browser-based front end for the Otto agentic platform. It has two halves: an Express + MongoDB backend (`web_app/backend`) and a React + Vite frontend (`web_app/frontend`). The backend persists projects, agents, and workflows in MongoDB and drives `RawPiAgent` instances (from the `agents/` package) over Server-Sent Events (SSE). The frontend is the UI for creating projects and agents, chatting with agents, and designing workflow graphs.
+The web app is the browser-based front end for the Otto agentic platform. It has two halves: an Express + MongoDB backend (`otto-backend`) and a React + Vite frontend (`otto-frontend`). The backend persists projects, agents, and workflows in MongoDB and drives `RawPiAgent` instances (from the `agents/` package) over Server-Sent Events (SSE). The frontend is the UI for creating projects and agents, chatting with agents, and designing workflow graphs.
 
 ## How to run
 
-- **Backend:** `cd web_app/backend && npm install && npm run dev` — starts Express on port 4000. Requires MongoDB at `mongodb://localhost:27017` and a `.env` at the repo root with the API keys for the models you use (`DEEPSEEK_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY`, `OPENROUTER_API_KEY`).
-- **Frontend:** `cd web_app/frontend && npm install && npm run dev` — starts the Vite dev server. It talks to the backend at `http://localhost:4000` (this URL is hardcoded throughout the frontend).
+- **Backend:** `cd otto-backend && npm install && npm run dev` — starts Express on port 4000. Requires MongoDB at `mongodb://localhost:27017` and a `.env` at the repo root with the API keys for the models you use (`DEEPSEEK_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY`, `OPENROUTER_API_KEY`).
+- **Frontend:** `cd otto-frontend && npm install && npm run dev` — starts the Vite dev server. It talks to the backend at `http://localhost:4000` (this URL is hardcoded throughout the frontend).
 
 ## Parts
 

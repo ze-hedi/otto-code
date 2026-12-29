@@ -6,7 +6,7 @@ coding agent SDK (`@mariozechner/pi-coding-agent` and `@mariozechner/pi-ai`) and
 - **`agents/`** is a small library of building blocks: one configurable agent class, sub-agents
   exposed as tools, MCP tool bridging, human approval of tool calls, context compaction, and
   graph workflows of agents.
-- **`web_app/`** is an Express + MongoDB backend and a React frontend that turn those blocks into
+- **`otto-backend/`** and **`otto-frontend/`** are an Express + MongoDB backend and a React frontend that turn those blocks into
   a product. You create agents per project, chat with them over Server-Sent Events, draw and run
   workflows on a canvas, and review and grade their sessions.
 
@@ -27,8 +27,8 @@ The npm packages come from three `package.json` files:
 
 - **repo root** (`agents/`): `@mariozechner/pi-coding-agent`, `@mariozechner/pi-ai`,
   `@modelcontextprotocol/sdk`, `undici`, `dotenv`, `zod`, `tsx`;
-- **`web_app/backend`**: `express` 5, `mongodb`, `cors`, `diff-match-patch`, `dotenv`, `tsx`;
-- **`web_app/frontend`**: `react` 19, `react-router-dom` 7, `react-markdown`, `elkjs`, `vite` 8.
+- **`otto-backend`**: `express` 5, `mongodb`, `cors`, `diff-match-patch`, `dotenv`, `tsx`;
+- **`otto-frontend`**: `react` 19, `react-router-dom` 7, `react-markdown`, `elkjs`, `vite` 8.
 
 Optional services (knowledge graph, MCP gateway, dashboards) are listed in
 [2.2 Running it](#22-running-it).
@@ -37,8 +37,8 @@ Optional services (knowledge graph, MCP gateway, dashboards) are listed in
 
 ```bash
 npm install                                  # repo root: the backend imports agents/ from here
-(cd web_app/backend  && npm install)
-(cd web_app/frontend && npm install)
+(cd otto-backend  && npm install)
+(cd otto-frontend && npm install)
 cp .env.example .env                         # then add your API keys
 ```
 
@@ -47,9 +47,9 @@ cp .env.example .env                         # then add your API keys
 Start the three servers, each in its own terminal, from the repo root:
 
 ```bash
-mongod --dbpath web_app/storage              # 1. MongoDB on localhost:27017
-cd web_app/backend  && npm run dev           # 2. API on http://localhost:4000
-cd web_app/frontend && npm run dev           # 3. UI on http://localhost:5173
+mongod --dbpath storage              # 1. MongoDB on localhost:27017
+cd otto-backend  && npm run dev           # 2. API on http://localhost:4000
+cd otto-frontend && npm run dev           # 3. UI on http://localhost:5173
 ```
 
 Open http://localhost:5173. Start MongoDB first: the backend connects to it on startup. Stop
@@ -82,8 +82,7 @@ MongoDB with Ctrl+C (not `kill -9`) so its files stay consistent.
   - [2.9 Frontend](#29-frontend)
   - [2.10 Observability](#210-observability)
   - [2.11 Knowledge graph and dashboards](#211-knowledge-graph-and-dashboards)
-  - [2.12 Letting an agent build workflows](#212-letting-an-agent-build-workflows)
-  - [2.13 What lands on disk](#213-what-lands-on-disk)
+  - [2.12 What lands on disk](#212-what-lands-on-disk)
 - [Part 3: Around the core](#part-3-around-the-core)
 - [Known limitations](#known-limitations)
 - [Further reading](#further-reading)
@@ -103,14 +102,11 @@ otto_code/
 │   ├── workflow.ts              Workflow: DAG of agents, execution levels, run loop
 │   ├── workflow-interface.ts    Delegate, Forward, Accumulate and Route interfaces
 │   └── workflow-types.ts        AgentsStorage, InterfaceStorage, graph types
-├── web_app/
-│   ├── backend/                 Express 5 + MongoDB API on port 4000
-│   ├── frontend/                React 19 + Vite UI
-│   └── skills/build-workflow/   Skill that lets an agent build workflows through the API
+├── otto-backend/                Express 5 + MongoDB API on port 4000
+├── otto-frontend/               React 19 + Vite UI
 ├── observability_tool/          Agents that review sessions: titles, summaries, taxonomy, judges
 ├── mcp/                         MCP gateway (nginx + FastMCP) and MCP servers
 ├── examples/                    Runnable scripts, one or more per building block
-├── tui/                         Python (Textual) terminal client for the backend
 ├── docs/                        Notes on the Pi SDK internals
 └── wiki/                        File-by-file documentation
 ```
@@ -155,12 +151,12 @@ in [2.2 Running it](#22-running-it).
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────┐
-│ web_app/frontend  React 19 + Vite                                                    │
+│ otto-frontend  React 19 + Vite                                                    │
 │ Projects · Agents · Chat · Workflow builder · Observability · Knowledge graph        │
 └──────────────┬────────────────────────────────────────────────────────▲──────────────┘
                │ REST (JSON)                                            │ SSE (data: {...})
 ┌──────────────▼────────────────────────────────────────────────────────┴──────────────┐
-│ web_app/backend  Express 5 on :4000                                                  │
+│ otto-backend  Express 5 on :4000                                                  │
 │ routes/    agents · workflows · workflow-store · projects · dashboards ·             │
 │            knowledge-graphs                                                          │
 │ services/  agent-manager (live agents, busy state) · workflow-manager (compile, run) │
@@ -731,10 +727,10 @@ The full version is `examples/workflow-interface-test.ts`.
 
 The web app has two processes and a database:
 
-- **Backend** (`web_app/backend`): Express 5, TypeScript run by `tsx`, port 4000. It imports the
+- **Backend** (`otto-backend`): Express 5, TypeScript run by `tsx`, port 4000. It imports the
   `agents/` and `observability_tool/` code directly from the repository, keeps live
   agents in memory, and streams their events over SSE.
-- **Frontend** (`web_app/frontend`): React 19, React Router 7 and Vite. Markdown rendering with
+- **Frontend** (`otto-frontend`): React 19, React Router 7 and Vite. Markdown rendering with
   `react-markdown`; graph layout with `elkjs`. It calls the backend at `http://localhost:4000`.
 - **MongoDB** (database `otto_web`): projects, agent configs, workflows and observability
   metadata. Conversations are not stored there: they are JSONL files in each project folder.
@@ -747,12 +743,12 @@ server (dashboards).
 
 ```bash
 npm install                                          # repo root: Pi SDK and the agents/ dependencies
-cd web_app/backend  && npm install && npm run dev    # tsx watch, http://localhost:4000
-cd web_app/frontend && npm install && npm run dev    # Vite dev server
+cd otto-backend  && npm install && npm run dev    # tsx watch, http://localhost:4000
+cd otto-frontend && npm install && npm run dev    # Vite dev server
 ```
 
 MongoDB must be reachable at `mongodb://localhost:27017` (hardcoded in
-`web_app/backend/src/db/mongo.ts`). The backend reads `.env` at the repository root.
+`otto-backend/src/db/mongo.ts`). The backend reads `.env` at the repository root.
 
 | Variable | Used for |
 | --- | --- |
@@ -794,7 +790,7 @@ Project { name, path }                 path is the "playground" of everything be
 ### 2.4 Backend internals
 
 ```
-web_app/backend/src/
+otto-backend/src/
 ├── index.ts                 loads <repo>/.env, connects MongoDB, mounts the routers, JSON limit 25 MB
 ├── types.ts                 SerializableAgentConfig, AgentDocument, WorkflowDocument, ...
 ├── db/mongo.ts              connection + workflows, session titles, observability agents, signals
@@ -955,8 +951,7 @@ tokensBefore }`.
    other, with one tab per agent. Sending a message calls `POST /workflows/chat-agent` with the
    selected agent (by default the first agent of the first level), which runs it and everything
    downstream. Events arrive tagged with `agentId`. Approvals go to `/workflows/tool-approve` and
-   `/workflows/tool-reject`. `POST /workflows/run` runs from the first level; the build-workflow
-   skill uses it ([2.12](#212-letting-an-agent-build-workflows)).
+   `/workflows/tool-reject`. `POST /workflows/run` runs from the first level.
 5. **Come back later.** `GET /workflows/status` and `GET /workflows/events` reattach to a running
    workflow; `GET /workflows/agent-messages?agentId=` restores each agent's history.
 
@@ -1067,7 +1062,7 @@ Observability:
 ### 2.9 Frontend
 
 ```
-web_app/frontend/src/
+otto-frontend/src/
 ├── App.tsx                  routes + app shell
 ├── models.ts                models offered in the model pickers
 ├── components/              Sidebar, AgentFormContent, InterfaceFormContent, McpCheckButton,
@@ -1152,25 +1147,7 @@ their members and `USES` edges, and shows source code in a details panel.
 through the project-dashboard MCP server, which stores them in the MongoDB database
 `project_dashboard`.
 
-### 2.12 Letting an agent build workflows
-
-`web_app/skills/build-workflow/` is a skill that teaches an agent to turn a plan into a workflow
-through the backend API. Its `scripts/wf.sh` wraps the calls:
-
-| Command | Calls |
-| --- | --- |
-| `wf.sh agents` | `GET /agents` |
-| `wf.sh create-agent <file.json>` | `POST /agents` |
-| `wf.sh validate <schema.json>` | Local checks of the schema |
-| `wf.sh save "<name>" "<description>" <schema.json> [playground]` | `POST /workflow-store` |
-| `wf.sh compile <workflow_id> <schema.json>` | `POST /workflows/compile` |
-| `wf.sh run "<message>"` | `POST /workflows/run` (streams the events) |
-
-The skill's references explain the schema, the interfaces and how to describe agents. Add the
-folder to an agent's skills (or copy it into `<playground>/.skills/`) to let that agent split a
-task across other agents.
-
-### 2.13 What lands on disk
+### 2.12 What lands on disk
 
 ```
 <project path>/.otto-sessions/
@@ -1201,7 +1178,6 @@ tool results, compaction summaries. The format is documented in
   knowledge-graph server (`mcp/servers/knowledge-graph`) runs on its own, on port 8100, with
   separate endpoints for full access (`/mcp/`), extractor sub-agents (`/mcp-extractor/`) and
   read-only explorers (`/mcp-reader/`).
-- **`tui/`**: a Python terminal client built with Textual that talks to the backend on port 4000.
 - **`examples/`**: scripts to try each block, for example:
 
   | Script | Shows |
@@ -1216,7 +1192,7 @@ tool results, compaction summaries. The format is documented in
   Some examples hardcode a playground path or a model; adjust them before running.
 - **`docs/`**: notes on how the Pi SDK builds the LLM context, exposes messages and state, and
   stores sessions.
-- **`wiki/`**: file-by-file documentation of `agents/` and `web_app/`.
+- **`wiki/`**: file-by-file documentation of `agents/`, `otto-backend/` and `otto-frontend/`.
 
 ## Known limitations
 
@@ -1244,4 +1220,3 @@ tool results, compaction summaries. The format is documented in
 - [`wiki/entry.md`](wiki/entry.md): file-by-file documentation.
 - [`docs/pi-agent-internals/`](docs/pi-agent-internals): how the Pi SDK works underneath.
 - [`mcp/README.md`](mcp/README.md) and [`mcp/servers/knowledge-graph/README.md`](mcp/servers/knowledge-graph/README.md): the MCP layer.
-- [`web_app/skills/build-workflow/`](web_app/skills/build-workflow): the workflow-building skill and its references.

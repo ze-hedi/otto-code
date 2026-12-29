@@ -5,7 +5,7 @@ The graph name is fixed here, at creation: it is written into the agent's system
     uv run python agent/register.py                 # Benders_decomposition defaults
     uv run python agent/register.py --dry-run       # print the config, change nothing
     uv run python agent/register.py --lang typescript --repo /home/bouchehdahed/code/otto_code \
-        --graph otto_agents --src "agents web_app/backend/src web_app/frontend/src"
+        --graph otto_agents --src "agents otto-backend/src otto-frontend/src"
 
 The language picks the skill (agent/skills/<lang>) that both agents get: it says what a node is
 in that language and how to extract it. The prompts themselves are language-neutral.
