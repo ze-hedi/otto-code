@@ -135,7 +135,13 @@ export class OpenAIModel implements ModelApi {
               for (const result of results) {
                 messages.push({ role: "tool", tool_call_id: result.id, content: result.content });
               }
-              return this.request(messages, conversation, signal);
+              conversation.history = { format: "openai", messages };
+              // Resolve history after the runtime has had a chance to compact the tool round.
+              return { [Symbol.asyncIterator]: () => {
+                const history = conversation.history;
+                if (history?.format !== "openai") throw new Error("Missing tool history");
+                return this.request(history.messages, conversation, signal)[Symbol.asyncIterator]();
+              } };
             };
           }
           for (const call of calls.values()) {

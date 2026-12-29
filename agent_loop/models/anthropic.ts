@@ -113,7 +113,13 @@ export class AnthropicModel implements ModelApi {
           type: "tool_result" as const, tool_use_id: result.id,
           content: result.content, is_error: result.blocked,
         })) });
-        return this.request(messages, conversation, signal);
+        conversation.history = { format: "anthropic", messages };
+        // Resolve history after the runtime has had a chance to compact the tool round.
+        return { [Symbol.asyncIterator]: () => {
+          const history = conversation.history;
+          if (history?.format !== "anthropic") throw new Error("Missing tool history");
+          return this.request(history.messages, conversation, signal)[Symbol.asyncIterator]();
+        } };
       };
     }
   }
