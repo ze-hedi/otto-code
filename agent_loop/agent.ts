@@ -205,17 +205,22 @@ export class Agent {
       result = { content: [`Unknown tool: ${call.name}`] };
     } else if (!args || typeof args !== "object" || Array.isArray(args)) {
       result = { content: ["Invalid tool arguments. Expected a JSON object."] };
-    } else if (tool.parameters && !Value.Check(tool.parameters, args)) {
-      const issue = Value.Errors(tool.parameters, args).First();
-      result = { content: [`Invalid tool arguments at ${issue?.path || "/"}: ${issue?.message}`] };
     } else {
+      const customIssue = tool.validateArguments?.(args);
+      const typeboxIssue = !tool.validateArguments && tool.parameters && !Value.Check(tool.parameters, args)
+        ? Value.Errors(tool.parameters, args).First() : undefined;
+      if (customIssue || typeboxIssue) {
+        result = { content: [customIssue ? `Invalid tool arguments: ${customIssue}`
+          : `Invalid tool arguments at ${typeboxIssue?.path || "/"}: ${typeboxIssue?.message}`] };
+      } else {
       if (!(await this.guardrails.allowExecution(call, signal))) return { status: "blocked" };
       signal?.throwIfAborted();
       try {
         result = await tool.execute(call.id, args, signal, onUpdate);
-        status = "executed";
+        status = result.isError ? "error" : "executed";
       } catch (error) {
         result = { content: [error instanceof Error ? error.message : "Tool execution failed."] };
+      }
       }
     }
     // Apply the same disclosure policy to errors as to successful tool output.

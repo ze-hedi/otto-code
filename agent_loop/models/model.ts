@@ -14,6 +14,7 @@ export function getApiKey(name: string): string {
 export interface ToolResult {
   content: unknown[];
   details?: unknown;
+  isError?: boolean;
 }
 
 export interface ToolInput {
@@ -21,6 +22,8 @@ export interface ToolInput {
   label: string;
   description: string;
   parameters?: TSchema;
+  /** Optional validator for tools with JSON Schema not created by TypeBox. Return an error message on failure. */
+  validateArguments?: (args: unknown) => string | undefined;
   promptSnippet?: string;
   promptGuidelines?: string[];
   executionMode?: "sequential" | "parallel";
