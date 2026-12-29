@@ -45,6 +45,9 @@ test("Pi threshold, isolated summarizer, incremental manual checkpoint and full 
     response(40, "third"), response(30, "checkpoint two"), response(50, "last"));
   await runtime.chat("original");
   assert.equal(requests.length, 1);
+  assert.deepEqual(runtime.getContextWindow(), {
+    used: 49152, remaining: 16384, capacity: 65536, utilizationPercent: 75, estimated: false,
+  });
   await runtime.chat("next");
   assert.equal(nodes().at(-1).type, "compaction");
   assert.equal(runtime.getContextUsage(), undefined);
@@ -61,6 +64,13 @@ test("Pi threshold, isolated summarizer, incremental manual checkpoint and full 
   runtime.closeSession();
   const resumed = AgentRuntime.loadSession(path);
   assert.deepEqual(await resumed.getMessages(), await runtime.getMessages());
+  assert.equal(runtime.getSessionStats().compactions, 2);
+  assert.equal(runtime.getSessionStats().summaryTokens.total, 60);
+  assert.equal(runtime.getSessionStats().tokens.total, 49152 + 49153 + 40);
+  assert.equal(runtime.getContextWindow().used, nodes().at(-1).tokensAfter);
+  assert.equal(runtime.getContextWindow().estimated, true);
+  assert.deepEqual(resumed.getContextWindow(), runtime.getContextWindow());
+  assert.deepEqual(resumed.getSessionStats(), runtime.getSessionStats());
   await resumed.chat("continue");
   assert.match(requests[5].messages[1].content, /checkpoint two/);
   assert.equal(requests[5].messages.length, 3);
@@ -97,6 +107,9 @@ test("failed branch skips checkpoint and auto summary errors preserve the exchan
   const resumed = AgentRuntime.loadSession(path);
   assert.deepEqual(await resumed.getMessages(), await runtime.getMessages());
   assert.equal(resumed.getContextUsage()?.context, 101);
+  assert.equal(resumed.getSessionStats().requests, 1);
+  assert.equal(resumed.getSessionStats().compactions, 0);
+  assert.deepEqual(resumed.getSessionStats(), runtime.getSessionStats());
   resumed.closeSession();
 });
 

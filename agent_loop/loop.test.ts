@@ -354,6 +354,7 @@ test("abort interrupts a provider, preserves completed history on disk and allow
   });
   await runtime.chat("first");
   const saved = await runtime.getMessages();
+  const beforeAbort = runtime.getSessionStats();
   const pending = runtime.chat("cancel");
   await started;
   runtime.abort();
@@ -361,6 +362,8 @@ test("abort interrupts a provider, preserves completed history on disk and allow
   assert.deepEqual(await runtime.getMessages(), saved);
   runtime.flush();
   assert.deepEqual(await AgentRuntime.loadSession(storagePath).getMessages(), saved);
+  assert.deepEqual(runtime.getSessionStats(), beforeAbort);
+  assert.deepEqual(AgentRuntime.loadSession(storagePath).getSessionStats(), beforeAbort);
   await runtime.chat("again");
   runtime.closeSession();
   assert.deepEqual(await AgentRuntime.loadSession(storagePath).getMessages(), await runtime.getMessages());
@@ -444,6 +447,8 @@ test("successful terminal tool finishes its parallel batch, skips later calls an
   assert.deepEqual(await resumed.getMessages(), await runtime.getMessages());
   await resumed.chat("next");
   assert.deepEqual(requests[1].filter(m => m.role === "tool").map(m => m.tool_call_id), ["submit", "echo", "write"]);
+  assert.deepEqual(runtime.getSessionStats().tools, { executed: 2, skipped: 1, blocked: 0, error: 0 });
+  assert.deepEqual(resumed.getSessionStats().tools, runtime.getSessionStats().tools);
   resumed.closeSession();
 });
 

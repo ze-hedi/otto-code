@@ -58,6 +58,12 @@ for (const provider of ["openai", "deepseek", "openrouter", "anthropic"]) {
     await runtime.chat("hello", event => { if (event.type === "usage") events.push(event.usage); });
     const usage = { ...expected, cacheWrite: ["anthropic", "openrouter"].includes(provider) ? 10 : 0 };
     assert.deepEqual(events, [usage]);
+    assert.deepEqual(runtime.getSessionStats().tokens, {
+      input: 100, output: 12, cacheRead: 40, cacheWrite: usage.cacheWrite, total: 112, requestsWithUsage: 1,
+    });
+    assert.deepEqual(runtime.getContextWindow(), {
+      used: 112, capacity: undefined, remaining: undefined, utilizationPercent: undefined, estimated: false,
+    });
     assert.deepEqual(runtime.getContextUsage(), usage);
     runtime.closeSession();
     const resumed = AgentRuntime.loadSession(storagePath);
@@ -88,19 +94,72 @@ test("chat uses the last round, excludes execute and clears stale counts when us
     }
   });
   const runtime = new AgentRuntime(new Agent({ model: "openai/test", maxTokens: 100, storage: Storage.Disk, storagePath,
+    contextWindow: 200, compaction: { enabled: false },
     tools: [{ name: "echo", label: "Echo", description: "Echo", execute: async () => ({ content: ["ok"] }) }],
   }));
+  assert.deepEqual(runtime.getContextWindow(), {
+    capacity: 200, used: 0, remaining: 200, utilizationPercent: 0, estimated: false,
+  });
   const counts: number[] = [];
   await runtime.chat("go", event => { if (event.type === "usage") counts.push(event.usage.context); });
   assert.deepEqual(counts, [112, 212]);
+  const stats = runtime.getSessionStats();
+  assert.equal(stats.chats, 1);
+  assert.equal(stats.requests, 2);
+  assert.equal(stats.toolCalls, 1);
+  assert.equal(stats.tools.executed, 1);
+  assert.deepEqual(stats.tokens, {
+    input: 300, output: 24, cacheRead: 0, cacheWrite: 0, total: 324, requestsWithUsage: 2,
+  });
+  assert.deepEqual(runtime.getContextWindow(), {
+    capacity: 200, used: 212, remaining: 0, utilizationPercent: 106, estimated: false,
+  });
   await runtime.execute("isolated");
+  for await (const _ of runtime.run("one off")) { /* drain */ }
+  for await (const _ of runtime.stream("one round")) { /* drain */ }
+  assert.deepEqual(runtime.getSessionStats(), stats);
   assert.equal(runtime.getContextUsage()?.context, 212);
   runtime.closeSession();
   const resumed = AgentRuntime.loadSession(storagePath);
   assert.deepEqual(await resumed.getMessages(), await runtime.getMessages());
   assert.equal(resumed.getContextUsage()?.context, 212);
+  assert.deepEqual(resumed.getSessionStats(), stats);
+  assert.deepEqual(resumed.getContextWindow(), runtime.getContextWindow());
   await resumed.chat("missing");
+  assert.equal(resumed.getSessionStats().requests, 3);
+  assert.deepEqual(resumed.getSessionStats().tokens, stats.tokens);
+  assert.equal(resumed.getContextWindow().estimated, true);
+  assert.ok(resumed.getContextWindow().used > 0);
   assert.equal(resumed.getContextUsage(), undefined);
   resumed.closeSession();
-  assert.equal(AgentRuntime.loadSession(storagePath).getContextUsage(), undefined);
+  const again = AgentRuntime.loadSession(storagePath);
+  assert.equal(again.getContextUsage(), undefined);
+  assert.deepEqual(again.getSessionStats(), resumed.getSessionStats());
+  assert.deepEqual(again.getContextWindow(), resumed.getContextWindow());
+  again.closeSession();
+});
+
+test("an empty round without usage survives reload and statistics are independent snapshots", async t => {
+  const old = process.env.OPENAI_API_KEY;
+  process.env.OPENAI_API_KEY = "test";
+  const dir = mkdtempSync(join(tmpdir(), "otto-empty-"));
+  t.after(() => {
+    if (old === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = old;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const storagePath = join(dir, "run.jsonl");
+  t.mock.method(OpenAI.prototype, "fetchWithTimeout", async () =>
+    stream({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] }));
+  const runtime = new AgentRuntime(new Agent({ model: "openai/test", maxTokens: 100, storage: Storage.Disk, storagePath }));
+  await runtime.chat("hello");
+  runtime.closeSession();
+  const stats = runtime.getSessionStats();
+  assert.equal(stats.requests, 1);
+  assert.equal(stats.tokens.requestsWithUsage, 0);
+  stats.tokens.input = 777;
+  stats.tools.error = 99;
+  const resumed = AgentRuntime.loadSession(storagePath);
+  assert.deepEqual(resumed.getSessionStats(), runtime.getSessionStats());
+  assert.deepEqual(await resumed.getMessages(), await runtime.getMessages());
+  resumed.closeSession();
 });
