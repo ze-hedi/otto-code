@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import type { TokenUsage } from "../models/usage.js";
 import type { StreamEvent, ToolResult } from "../models/model.js";
 import type { AgentSettings } from "./configs.js";
 import type { Agent } from "../agent.js";
@@ -12,6 +13,7 @@ export enum Storage {
 }
 
 export type NodeData =
+  | { type: "usage"; usage: TokenUsage }
   | { type: "aborted" | "failed" | "standalone" }
   | { type: "message"; role: "user" | "assistant"; text: string }
   | { type: "thinking"; text: string }
@@ -88,6 +90,7 @@ export class SessionLog {
       return;
     }
     this.finishText();
+    if (event.type === "usage") this.append(event);
     if (event.type === "tool_call") {
       // Preserve malformed provider output without changing stream behavior.
       let args: unknown;

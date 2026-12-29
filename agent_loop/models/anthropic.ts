@@ -1,5 +1,6 @@
 import { requestOptions, validateGenerationSettings, validateModelConfig } from "../utils/configs.js";
 import type { ModelConfig } from "../utils/configs.js";
+import { anthropicUsage } from "./usage.js";
 import Anthropic from "@anthropic-ai/sdk";
 import { getApiKey, toolParameters, toolSystemPrompt } from "./model.js";
 import type { Conversation, ModelApi, StreamEvent, ToolInput } from "./model.js";
@@ -92,13 +93,16 @@ export class AnthropicModel implements ModelApi {
           }
         }
         finished = true;
-        yield { type: "finish", reason: stopReason };
       }
     }
-    if (!finished) throw new Error("Anthropic stream ended without a message stop");
+    if (!finished || !stopReason) throw new Error("Anthropic stream ended without a message stop");
+    // The SDK merges cumulative output deltas into the final message.
+    const assistant = await stream.finalMessage();
+    const usage = assistant.usage && anthropicUsage.normalize(assistant.usage);
+    if (usage) yield { type: "usage", usage };
+    yield { type: "finish", reason: stopReason };
     if (conversation) {
       // Preserve the original content blocks, including signed thinking blocks.
-      const assistant = await stream.finalMessage();
       messages.push({ role: "assistant", content: assistant.content });
       if (stopReason !== "tool_use") {
         conversation.history = { format: "anthropic", messages };

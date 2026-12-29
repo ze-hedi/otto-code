@@ -1,3 +1,4 @@
+import type { TokenUsage } from "./usage.js";
 import type { ModelConfig } from "../utils/configs.js";
 import type OpenAI from "openai";
 import type Anthropic from "@anthropic-ai/sdk";
@@ -47,6 +48,7 @@ export type StreamEvent =
   | { type: "text"; text: string }
   | { type: "thinking"; text: string }
   | { type: "tool_call"; id: string; name: string; arguments: string }
+  | { type: "usage"; usage: TokenUsage }
   | { type: "finish"; reason: string }
   | { type: "provider_event"; provider: string; event: unknown };
 

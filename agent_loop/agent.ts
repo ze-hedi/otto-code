@@ -15,6 +15,7 @@ import type { ToolResult } from "./models/model.js";
 import type { ToolCall } from "./utils/runtime.js";
 import { Guardrails } from "./utils/guardrails.js";
 
+export type { TokenUsage, UsageAdapter } from "./models/usage.js";
 export type { AgentSettings } from "./utils/configs.js";
 
 /** Makes a single streaming model request per call. */

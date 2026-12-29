@@ -36,8 +36,10 @@ export function readSession(path: string, options: LoadOptions) {
     generation: header.generation ?? (header.effort ? { reasoningEffort: header.effort } : undefined),
     tools: options.tools, guardrails: options.guardrails,
   };
+  const latest = branch.find(node => node.type !== "aborted" && node.type !== "failed" && node.type !== "standalone");
+  const usage = latest?.type === "usage" ? latest.usage : undefined;
   const { messages, replies } = replay(branch.reverse());
-  return { settings, resume: { tip, needsNewline: !file.endsWith("\n") }, messages, history: nativeHistory(settings.model, messages, replies) };
+  return { settings, usage, resume: { tip, needsNewline: !file.endsWith("\n") }, messages, history: nativeHistory(settings.model, messages, replies) };
 }
 
 // Rebuild visible messages without executing any recorded calls.
@@ -47,7 +49,7 @@ function replay(branch: Node[]) {
   let assistant = false;
   let turn = 0;
   for (const node of branch) {
-    if (node.type === "aborted" || node.type === "failed" || node.type === "standalone") continue;
+    if (node.type === "usage" || node.type === "aborted" || node.type === "failed" || node.type === "standalone") continue;
     if (node.type === "message" && node.role === "user") {
       assistant = false;
       exchange.record({ type: "agent_start", message: node.text });

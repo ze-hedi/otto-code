@@ -1,5 +1,6 @@
 import { Agent, ProviderError, Storage } from "../agent.js";
 import { readSession, type LoadOptions } from "./load.js";
+import type { TokenUsage } from "../models/usage.js";
 import type { Conversation, StreamEvent, ToolReply, ToolResult } from "../models/model.js";
 
 import { ChatExchange, toolReply, type AgentMessage } from "./messages.js";
@@ -31,6 +32,7 @@ export type AgentEvent = RunEvent
 export type EventCallback = (event: AgentEvent) => void | Promise<void>;
 
 export class AgentRuntime {
+  private contextUsage?: TokenUsage;
   private history?: Conversation["history"];
   private readonly messages: AgentMessage[] = [];
   private chatting = false;
@@ -44,6 +46,7 @@ export class AgentRuntime {
     const saved = readSession(path, options);
     const runtime = new AgentRuntime(new Agent(saved.settings, saved.resume));
     runtime.history = saved.history;
+    runtime.contextUsage = saved.usage;
     runtime.messages.push(...saved.messages);
     return runtime;
   }
@@ -102,6 +105,11 @@ export class AgentRuntime {
     await this.dispatch(message, undefined, onEvent, signal);
   }
 
+  /** Latest completed chat round only. Standalone executions report usage via events. */
+  getContextUsage(): TokenUsage | undefined {
+    return this.contextUsage && { ...this.contextUsage };
+  }
+
   /** Snapshot of completed chat exchanges, excluding standalone executions. */
   async getMessages(): Promise<AgentMessage[]> {
     return structuredClone(this.messages);
@@ -114,12 +122,16 @@ export class AgentRuntime {
     try {
       const conversation: Conversation = { history: this.history };
       const exchange = new ChatExchange();
+      let usage: TokenUsage | undefined;
       await this.dispatch(message, conversation, event => {
+        if (event.type === "turn_start") usage = undefined;
+        if (event.type === "usage") usage = { ...event.usage };
         exchange.record(event);
         return onEvent?.(event);
       }, signal);
       this.messages.push(...exchange.messages);
       this.history = conversation.history;
+      this.contextUsage = usage;
     } finally {
       this.chatting = false;
     }

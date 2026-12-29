@@ -1,5 +1,6 @@
 import { requestOptions, validateGenerationSettings, validateModelConfig } from "../utils/configs.js";
 import type { ModelConfig } from "../utils/configs.js";
+import { openaiUsage, type TokenUsage } from "./usage.js";
 import OpenAI from "openai";
 import { getApiKey, toolParameters, toolSystemPrompt } from "./model.js";
 import type { Conversation, ModelApi, StreamEvent, ToolInput } from "./model.js";
@@ -7,6 +8,7 @@ import type { Conversation, ModelApi, StreamEvent, ToolInput } from "./model.js"
 /** OpenAI-compatible configuration, also used by OpenRouter. */
 export class OpenAIModel implements ModelApi {
   protected readonly provider: string = "openai";
+  protected readonly usageAdapter = openaiUsage;
   readonly client: OpenAI;
   private config?: ModelConfig;
   systemPrompt = "";
@@ -83,16 +85,20 @@ export class OpenAIModel implements ModelApi {
       ],
       ...(this.tools.length ? { tools: this.tools } : {}),
       stream: true,
+      ...(this.provider === "openai" && { stream_options: { include_usage: true } }),
     }, requestOptions(this.config, signal));
     const calls = new Map<number, { id: string; name: string; arguments: string }>();
     let text = "";
     let reasoning = "";
     const details: unknown[] = [];
-    let finished = false;
+    let finishReason: string | undefined;
+    let usage: TokenUsage | undefined;
     for await (const chunk of stream) {
       yield { type: "provider_event", provider: this.provider, event: chunk };
       const error = (chunk as unknown as { error?: { message?: string } }).error;
       if (error) throw new Error(error.message ?? `${this.provider} stream failed`);
+      // OpenAI can send usage after the finish reason with an empty choices array.
+      if (chunk.usage) usage = this.usageAdapter.normalize(chunk.usage);
       const choice = chunk.choices[0];
       if (!choice) continue;
       const delta = choice.delta;
@@ -111,8 +117,8 @@ export class OpenAIModel implements ModelApi {
         if (call.function?.arguments) current.arguments += call.function.arguments;
         calls.set(call.index, current);
       }
-      if (choice.finish_reason && !finished) {
-        finished = true;
+      if (choice.finish_reason && !finishReason) {
+        finishReason = choice.finish_reason;
         const reason: string = choice.finish_reason;
         if (reason === "error") throw new Error(`${this.provider} stream failed`);
         if (choice.finish_reason === "tool_calls") {
@@ -140,9 +146,10 @@ export class OpenAIModel implements ModelApi {
           messages.push({ role: "assistant", content: text });
           conversation.history = { format: "openai", messages };
         }
-        yield { type: "finish", reason: choice.finish_reason };
       }
     }
-    if (!finished) throw new Error(`${this.provider} stream ended without a finish reason`);
+    if (!finishReason) throw new Error(`${this.provider} stream ended without a finish reason`);
+    if (usage) yield { type: "usage", usage };
+    yield { type: "finish", reason: finishReason };
   }
 }

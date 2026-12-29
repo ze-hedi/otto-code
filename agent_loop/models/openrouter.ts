@@ -1,9 +1,11 @@
+import { openrouterUsage } from "./usage.js";
 import { OpenAIModel } from "./openai.js";
 import type { StreamEvent } from "./model.js";
 
 /** OpenRouter exposes an OpenAI-compatible API. */
 export class OpenRouterModel extends OpenAIModel {
   protected override readonly provider = "openrouter";
+  protected override readonly usageAdapter = openrouterUsage;
   constructor() {
     super("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY");
   }
