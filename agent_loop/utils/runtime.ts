@@ -87,7 +87,7 @@ export class AgentRuntime {
     }
   }
 
-  /** Run sequential tool rounds until the provider returns a terminal finish reason. */
+  /** Run tool rounds until the provider returns a terminal finish reason. */
   run(message: string): AsyncIterable<RunEvent> {
     return this.loop(message);
   }
@@ -158,29 +158,47 @@ export class AgentRuntime {
       if (!calls.length) throw new Error("Tool round ended without a call");
 
       const replies: ToolReply[] = [];
-      for (const call of calls) {
-        await emit?.({ type: "tool_execution_start", call });
-        const result = await this.executeWithUpdates(call, emit);
-        if (result.status === "blocked" || !result.injectIntoContext) {
-          const content = result.status === "blocked" ? "Tool execution refused." : "Tool result withheld.";
-          replies.push({ id: call.id, content, blocked: true });
-        } else {
-          replies.push({ id: call.id, content: JSON.stringify(result.result.content), blocked: false });
+      for (const batch of this.batches(calls)) {
+        for (const call of batch) await emit?.({ type: "tool_execution_start", call });
+        const results = await this.executeWithUpdates(batch, emit);
+        for (const [index, result] of results.entries()) {
+          const call = batch[index];
+          if (result.status === "blocked" || !result.injectIntoContext) {
+            const content = result.status === "blocked" ? "Tool execution refused." : "Tool result withheld.";
+            replies.push({ id: call.id, content, blocked: true });
+          } else {
+            replies.push({ id: call.id, content: JSON.stringify(result.result.content), blocked: false });
+          }
+          yield { type: "tool_result", call, result };
         }
-        yield { type: "tool_result", call, result };
       }
       await emit?.({ type: "turn_end", turn, reason });
       events = this.agent.continueWithTools(conversation, replies);
     }
   }
 
-  private async executeWithUpdates(call: ToolCall, emit?: EventCallback) {
-    if (!emit) return this.executeTool(call);
+  // Sequential tools form barriers between adjacent parallel groups.
+  private *batches(calls: ToolCall[]) {
+    let parallel: ToolCall[] = [];
+    for (const call of calls) {
+      if (this.agent.canRunInParallel(call.name)) {
+        parallel.push(call);
+      } else {
+        if (parallel.length) yield parallel;
+        parallel = [];
+        yield [call];
+      }
+    }
+    if (parallel.length) yield parallel;
+  }
+
+  private async executeWithUpdates(batch: ToolCall[], emit?: EventCallback) {
+    if (!emit) return this.agent.executeBatch(batch);
     // A tool may publish several updates without waiting for the listener.
     let updates = Promise.resolve();
     let active = true;
     try {
-      return await this.agent.executeTool(call, undefined, partialResult => {
+      return await this.agent.executeBatch(batch, undefined, (call, partialResult) => {
         if (!active) return;
         updates = updates.then(() => emit({ type: "tool_execution_update", call, partialResult }));
         // Observe rejections immediately, then propagate them when the queue drains.

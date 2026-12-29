@@ -274,3 +274,52 @@ test("getMessages merges streamed blocks and respects tool guardrails", async t 
     { role: "assistant", content: [{ type: "text", text: "done" }] },
   ]);
 });
+
+test("parallel calls overlap, respect sequential barriers and retain request order on disk and in chat", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "otto-parallel-"));
+  const storagePath = join(dir, "session.jsonl");
+  const key = process.env.DEEPSEEK_API_KEY;
+  process.env.DEEPSEEK_API_KEY = "test";
+  t.after(() => {
+    if (key === undefined) delete process.env.DEEPSEEK_API_KEY;
+    else process.env.DEEPSEEK_API_KEY = key;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const ids = ["a", "b", "barrier", "c", "denied"];
+  t.mock.method(DeepSeekModel.prototype, "stream", async function* (_: string, conversation: Conversation) {
+    for (const id of ids) {
+      yield { type: "tool_call", id, name: id === "barrier" ? "write" : "read", arguments: "{}" };
+    }
+    conversation.next = async function* (replies) {
+      assert.deepEqual(replies.map(r => r.id), ids);
+      assert.equal(replies.at(-1)?.blocked, true);
+      yield { type: "text", text: "ok" };
+      yield { type: "finish", reason: "stop" };
+    };
+    yield { type: "finish", reason: "tool_calls" };
+  });
+  const trace: string[] = [];
+  const execute: ToolInput["execute"] = async (id, _, __, update) => {
+    trace.push("start " + id);
+    update?.({ content: [id] });
+    if (id === "a") await new Promise(resolve => setImmediate(resolve));
+    trace.push("end " + id);
+    return { content: [id] };
+  };
+  const runtime = new AgentRuntime(new Agent({
+    model: "deepseek/test", maxTokens: 100, storage: Storage.Disk, storagePath,
+    tools: [{ ...echo, name: "read", executionMode: "parallel", execute }, { ...echo, name: "write", execute }],
+    guardrails: { tool_execution: [{ check: async call => call.id !== "denied" }] },
+  }));
+  const updates: string[] = [];
+  const results: string[] = [];
+  await runtime.chat("run", event => {
+    if (event.type === "tool_execution_update") updates.push(event.call.id);
+    if (event.type === "tool_result") results.push(event.call.id);
+  });
+  runtime.closeSession();
+  assert.deepEqual(trace, ["start a", "start b", "end b", "end a", "start barrier", "end barrier", "start c", "end c"]);
+  assert.deepEqual(updates, ["a", "b", "barrier", "c"]);
+  assert.deepEqual(results, ids);
+  assert.deepEqual(await AgentRuntime.loadSession(storagePath).getMessages(), await runtime.getMessages());
+});

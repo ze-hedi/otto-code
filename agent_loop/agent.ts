@@ -92,21 +92,47 @@ export class Agent {
     this.log?.flush();
   }
 
-  async executeTool(call: ToolCall, signal?: AbortSignal, onUpdate?: (partial: ToolResult) => void): Promise<
+  canRunInParallel(name: string): boolean {
+    return this.tools.get(name)?.executionMode === "parallel";
+  }
+
+  async executeTool(call: ToolCall, signal?: AbortSignal, onUpdate?: (partial: ToolResult) => void) {
+    const [result] = await this.executeBatch([call], signal, onUpdate && ((_, partial) => onUpdate(partial)));
+    return result;
+  }
+
+  async executeBatch(calls: ToolCall[], signal?: AbortSignal, onUpdate?: (call: ToolCall, partial: ToolResult) => void) {
+    if (calls.length > 1 && calls.some(call => !this.canRunInParallel(call.name))) {
+      throw new Error("Only parallel tools may share a batch");
+    }
+    // Drain every started tool before releasing the session, even on failure.
+    const settled = await Promise.allSettled(calls.map(call =>
+      this.invokeTool(call, signal, onUpdate && (partial => onUpdate(call, partial)))));
+    for (const [index, outcome] of settled.entries()) {
+      if (outcome.status === "rejected") continue;
+      const result = outcome.value;
+      if (result.status === "blocked") this.log?.toolResult(calls[index]);
+      else this.log?.toolResult(calls[index], result.result, result.injectIntoContext);
+    }
+    return settled.map(outcome => {
+      if (outcome.status === "rejected") throw outcome.reason;
+      return outcome.value;
+    });
+  }
+
+  private async invokeTool(call: ToolCall, signal?: AbortSignal, onUpdate?: (partial: ToolResult) => void): Promise<
     { status: "blocked" } | { status: "executed"; result: ToolResult; injectIntoContext: boolean }
   > {
     const tool = this.tools.get(call.name);
     if (!tool) throw new Error(`Unknown tool: ${call.name}`);
     if (signal?.aborted) throw signal.reason;
     if (!(await this.guardrails.allowExecution(call, signal))) {
-      this.log?.toolResult(call);
       return { status: "blocked" };
     }
     if (signal?.aborted) throw signal.reason;
     const result = await tool.execute(call.id, call.arguments, signal, onUpdate);
     if (signal?.aborted) throw signal.reason;
     const injectIntoContext = await this.guardrails.allowContext(call, result, signal);
-    this.log?.toolResult(call, result, injectIntoContext);
     return { status: "executed", result, injectIntoContext };
   }
 }
