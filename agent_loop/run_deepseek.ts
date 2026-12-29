@@ -6,7 +6,7 @@ import { UserApprovalStrategy } from "./utils/guardrails.js";
 import { terminalHandler } from "./utils/events.js";
 import { AgentRuntime } from "./utils/runtime.js";
 import { Type } from "@sinclair/typebox";
-import type { ToolInput } from "./models/model.js";
+import { toolSystemPrompt, type ToolInput } from "./models/model.js";
 
 const message = process.argv.slice(2).join(" ").trim() ||
   "Use get_weather for Paris. Wait for its result, then use to_fahrenheit on the returned Celsius value. " +
@@ -44,18 +44,22 @@ const approval = new UserApprovalStrategy(tools.map(tool => tool.name), async (c
 });
 
 const storagePath = resolve(process.env.OTTO_SESSION_PATH || `.otto-sessions/deepseek-${randomUUID()}.jsonl`);
+const systemPrompt = "Weather data is simulated. If a tool is refused, stop calling tools and explain what you could complete.";
 const agent = new Agent({
   storage: Storage.Disk,
   storagePath,
   model: "deepseek/deepseek-flash",
   maxTokens: 1024,
-  systemPrompt: "Weather data is simulated. If a tool is refused, stop calling tools and explain what you could complete.",
+  systemPrompt,
   tools,
   guardrails: { tool_execution: [approval] },
 });
 const runtime = new AgentRuntime(agent);
 
 try {
+  console.log("--- System prompt ---");
+  console.log(toolSystemPrompt(systemPrompt, tools));
+  console.log();
   await runtime.execute(message, terminalHandler());
 } catch (error) {
   console.error("DeepSeek request failed:", error instanceof Error ? error.message : error);
