@@ -21,8 +21,8 @@ function ToolBox({ block, expanded, selected, register }: {
   register: (node: DOMElement | null) => void;
 }) {
   const color = block.status === "error" ? "red" : block.status === "done" ? "green" : "magenta";
-  return <Box ref={register} flexDirection="column" borderStyle="round" borderColor={selected ? "cyan" : color} paddingX={1} marginBottom={1}>
-    <Text color={color}>{expanded ? "▾" : "▸"} {block.name} <Text color="gray">{toolSummary(block)}</Text> <Text dimColor>{block.status}</Text></Text>
+  return <Box ref={register} flexDirection="column" paddingLeft={1} marginBottom={1}>
+    <Text color={selected ? "cyan" : color}>{expanded ? "▾" : "▸"} {block.name} <Text color="gray">{toolSummary(block)}</Text> <Text dimColor>{block.status}</Text></Text>
     {expanded && <Box flexDirection="column" paddingLeft={2}>
       <Text color="gray">Arguments</Text>
       <Text>{JSON.stringify(block.args, null, 2) ?? String(block.args)}</Text>
@@ -236,7 +236,7 @@ export function App({ runtime, cwd, model }: { runtime: AgentRuntime; cwd: strin
     </Box>
     <ChatSpace exchanges={active ? [...completed, active] : completed} onToolFocus={setToolFocused} />
     <Box paddingX={1} flexShrink={0}><Text color="gray">{status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · /exit quit</Text></Box>
-    <Box borderStyle="round" borderColor="green" paddingX={1} flexShrink={0}>
+    <Box paddingX={1} flexShrink={0}>
       <Text color="green">❯ </Text><TextInput value={input} onChange={setInput} onSubmit={submit} focus={!busy.current && !toolFocused} placeholder={busy.current ? "Agent is working…" : "Message Otto…"} />
     </Box>
   </Box>;
