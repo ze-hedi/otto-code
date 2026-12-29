@@ -62,7 +62,7 @@ export class AgentRuntime {
     this.agent.flush();
   }
 
-  /** Flush the final partial batch once, after all runs have finished. */
+  /** Close the session once all runs have finished. */
   closeSession(): void {
     if (this.closed) return;
     if (this.active.size || this.chatting) throw new Error("Cannot close an active session");

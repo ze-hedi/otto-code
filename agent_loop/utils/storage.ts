@@ -26,16 +26,15 @@ export interface ResumePoint { tip: string; needsNewline: boolean }
 export class SessionLog {
   private readonly path: string;
   private parent: string = randomUUID();
-  private readonly lines: string[] = [];
+  private separator = "";
   private pending?: { type: "text" | "thinking"; text: string };
-  private turns = 0;
 
   constructor(path: string, settings: AgentSettings, systemPrompt: string, resume?: ResumePoint) {
     if (!path?.trim()) throw new Error("Storage.Disk requires a storagePath");
     this.path = resolve(path);
     if (resume) {
       this.parent = resume.tip;
-      if (resume.needsNewline) this.lines.push("");
+      if (resume.needsNewline) this.separator = "\n";
       return;
     }
     mkdirSync(dirname(this.path), { recursive: true });
@@ -52,7 +51,9 @@ export class SessionLog {
 
   private append(data: NodeData): void {
     const node_id = randomUUID();
-    this.lines.push(JSON.stringify({ node_id, parent_id: this.parent, ...data }));
+    // Written immediately, so a crash keeps every completed node.
+    appendFileSync(this.path, this.separator + JSON.stringify({ node_id, parent_id: this.parent, ...data }) + "\n");
+    this.separator = "";
     this.parent = node_id;
   }
 
@@ -78,7 +79,6 @@ export class SessionLog {
   compact(data: Extract<NodeData, { type: "compaction" }>): void {
     this.finishText();
     this.append(data);
-    this.flush();
   }
 
   user(text: string, standalone = false): void {
@@ -117,15 +117,8 @@ export class SessionLog {
       ...outcome });
   }
 
-  completeTurn(): void {
-    this.finishText();
-    if (++this.turns >= 3) this.flush();
-  }
-
+  /** Write any text or thinking still being streamed. */
   flush(): void {
     this.finishText();
-    if (this.lines.length) appendFileSync(this.path, this.lines.join("\n") + "\n");
-    this.lines.length = 0;
-    this.turns = 0;
   }
 }

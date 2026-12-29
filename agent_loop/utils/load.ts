@@ -118,15 +118,22 @@ function nativeHistory(model: string, messages: AgentMessage[], replies: ToolRep
   let results: Anthropic.ToolResultBlockParam[] = [];
   let index = 0;
   const pending = new Set<string>();
+  function add(reply: ToolReply) {
+    if (anthropic) results.push({ type: "tool_result", tool_use_id: reply.id, content: reply.content, is_error: reply.blocked });
+    else openai.push({ role: "tool", tool_call_id: reply.id, content: reply.content });
+  }
+  function interrupt() {
+    for (const id of pending) add({ id, blocked: true, content: "Tool execution interrupted; outcome unknown." });
+    pending.clear();
+  }
   for (const message of messages) {
     if (message.role === "toolResult") {
       const reply = replies[index++];
       if (!pending.delete(reply.id)) throw new Error("Unmatched tool result");
-      if (anthropic) results.push({ type: "tool_result", tool_use_id: reply.id, content: reply.content, is_error: reply.blocked });
-      else openai.push({ role: "tool", tool_call_id: reply.id, content: reply.content });
+      add(reply);
       continue;
     }
-    if (pending.size) throw new Error("Missing tool result in session");
+    interrupt();
     if (results.length) claude.push({ role: "user", content: results });
     results = [];
     if (message.role === "user") {
@@ -151,7 +158,7 @@ function nativeHistory(model: string, messages: AgentMessage[], replies: ToolRep
       });
     }
   }
-  if (pending.size) throw new Error("Session ends with unresolved tool calls");
+  interrupt();
   if (results.length) claude.push({ role: "user", content: results });
   return anthropic ? { format: "anthropic", messages: claude } : { format: "openai", messages: openai };
 }

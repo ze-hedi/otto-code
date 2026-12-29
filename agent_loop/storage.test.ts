@@ -8,7 +8,7 @@ import { DeepSeekModel } from "./models/deepseek.js";
 import type { StreamEvent } from "./models/model.js";
 import { AgentRuntime } from "./utils/runtime.js";
 
-test("disk sessions link nodes, batch three turns and flush the remainder", async t => {
+test("disk sessions link nodes, write each node as it completes", async t => {
   const dir = mkdtempSync(join(tmpdir(), "otto-"));
   const storagePath = join(dir, "nested", "session.jsonl");
   const read = () => readFileSync(storagePath, "utf8").trimEnd().split("\n").map(line => JSON.parse(line));
@@ -49,7 +49,7 @@ test("disk sessions link nodes, batch three turns and flush the remainder", asyn
   }
   await turn("1");
   await turn("2");
-  assert.equal(read().length, 2);
+  assert.equal(read().length, 12);
   await turn("3");
   const [header, root, ...nodes] = read();
   assert.deepEqual(header, { type: "session", model: base.model, max_tokens: 100, generation: { reasoningEffort: "high" }, effort: "high",
@@ -71,7 +71,7 @@ test("disk sessions link nodes, batch three turns and flush the remainder", asyn
   assert.deepEqual(nodes[4].result.content, [{ n: 1 }]);
   assert.equal(nodes[9].status, "blocked");
   await turn("4");
-  assert.equal(read().length, 17);
+  assert.equal(read().length, 22);
   agent.flush();
   agent.flush();
   assert.equal(read().length, 22);
@@ -122,7 +122,7 @@ test("loadSession restores the last branch, original settings and linked append 
   const pending = runtime.chat("next");
   assert.throws(() => runtime.closeSession(), /active session/);
   await pending;
-  assert.equal(readFileSync(path, "utf8"), file);
+  assert.notEqual(readFileSync(path, "utf8"), file);
   runtime.closeSession();
   runtime.closeSession();
   await assert.rejects(runtime.chat("closed"), /Session is closed/);
