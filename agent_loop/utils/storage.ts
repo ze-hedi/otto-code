@@ -1,0 +1,99 @@
+import { randomUUID } from "node:crypto";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import type { StreamEvent, ToolResult } from "../models/model.js";
+import type { AgentSettings } from "./configs.js";
+import type { ToolCall } from "./runtime.js";
+
+export enum Storage {
+  None = "none",
+  Disk = "disk",
+}
+
+type NodeData =
+  | { type: "message"; role: "user" | "assistant"; text: string }
+  | { type: "thinking"; text: string }
+  | { type: "tool_call"; tool_name: string; tool_call_id: string; arguments: unknown }
+  | { type: "tool_result"; tool_name: string; tool_call_id: string; status: "blocked" | "executed"; result?: ToolResult };
+
+/** One new file per session. The last node is the current branch tip. */
+export class SessionLog {
+  private readonly path: string;
+  private parent = randomUUID();
+  private readonly lines: string[] = [];
+  private pending?: { type: "text" | "thinking"; text: string };
+  private turns = 0;
+
+  constructor(path: string, settings: AgentSettings, systemPrompt: string) {
+    if (!path?.trim()) throw new Error("Storage.Disk requires a storagePath");
+    this.path = resolve(path);
+    mkdirSync(dirname(this.path), { recursive: true });
+    const header = {
+      type: "session", model: settings.model, system_prompt: systemPrompt,
+      effort: settings.generation?.reasoningEffort ?? null,
+    };
+    const root = { type: "root", node_id: this.parent, parent_id: null };
+    writeFileSync(this.path, JSON.stringify(header) + "\n" + JSON.stringify(root) + "\n",
+      { flag: "wx", mode: 0o600 });
+  }
+
+  private append(data: NodeData): void {
+    const node_id = randomUUID();
+    this.lines.push(JSON.stringify({ node_id, parent_id: this.parent, ...data }));
+    this.parent = node_id;
+  }
+
+  private finishText(): void {
+    if (!this.pending) return;
+    const { type, text } = this.pending;
+    this.append(type === "thinking" ? { type, text } : { type: "message", role: "assistant", text });
+    this.pending = undefined;
+  }
+
+  user(text: string): void {
+    this.finishText();
+    this.append({ type: "message", role: "user", text });
+  }
+
+  event(event: StreamEvent): void {
+    if (event.type === "provider_event") return;
+    if (event.type === "text" || event.type === "thinking") {
+      if (this.pending?.type !== event.type) {
+        this.finishText();
+        this.pending = { type: event.type, text: "" };
+      }
+      this.pending.text += event.text;
+      return;
+    }
+    this.finishText();
+    if (event.type === "tool_call") {
+      // Preserve malformed provider output without changing stream behavior.
+      let args: unknown;
+      try {
+        args = JSON.parse(event.arguments);
+      } catch {
+        args = event.arguments;
+      }
+      this.append({ type: "tool_call", tool_name: event.name, tool_call_id: event.id,
+        arguments: args });
+    }
+  }
+
+  toolResult(call: ToolCall, result?: ToolResult): void {
+    this.finishText();
+    this.append({ type: "tool_result", tool_name: call.name, tool_call_id: call.id,
+      status: result ? "executed" : "blocked", result });
+  }
+
+  completeTurn(): void {
+    this.finishText();
+    if (++this.turns >= 3) this.flush();
+  }
+
+  flush(): void {
+    this.finishText();
+    if (this.lines.length) appendFileSync(this.path, this.lines.join("\n") + "\n");
+    this.lines.length = 0;
+    this.turns = 0;
+  }
+}

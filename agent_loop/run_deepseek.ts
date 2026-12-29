@@ -1,4 +1,6 @@
-import { Agent } from "./agent.js";
+import { createInterface } from "node:readline";
+import { Agent, Storage } from "./agent.js";
+import { UserApprovalStrategy } from "./utils/guardrails.js";
 import { AgentRuntime } from "./utils/runtime.js";
 import { Type } from "@sinclair/typebox";
 import type { ToolInput } from "./models/model.js";
@@ -20,10 +22,22 @@ const weatherTool: ToolInput = {
   }),
 };
 
+const input = createInterface({ input: process.stdin, output: process.stdout });
+const answers = input[Symbol.asyncIterator]();
+const approval = new UserApprovalStrategy([weatherTool.name], async (call) => {
+  process.stdout.write(`Run ${call.name}? Type yes to approve: `);
+  const answer = await answers.next();
+  return !answer.done && answer.value === "yes";
+});
+
 const agent = new Agent({
+  ...(process.env.OTTO_SESSION_PATH
+    ? { storage: Storage.Disk, storagePath: process.env.OTTO_SESSION_PATH }
+    : { storage: Storage.None }),
   model: "deepseek/deepseek-flash",
   maxTokens: 1024,
   tools: [weatherTool],
+  guardrails: { tool_execution: [approval] },
 });
 const runtime = new AgentRuntime(agent);
 
@@ -50,4 +64,7 @@ try {
 } catch (error) {
   console.error("DeepSeek request failed:", error instanceof Error ? error.message : error);
   process.exitCode = 1;
+} finally {
+  input.close();
+  agent.flush();
 }

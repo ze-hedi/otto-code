@@ -1,14 +1,18 @@
+import type { Storage } from "./storage.js";
 import type { ToolInput } from "../models/model.js";
 import type { GuardrailSettings } from "./guardrails.js";
 
-export interface AgentSettings {
+export type AgentSettings = (
+  | { storage?: Storage.None; storagePath?: never }
+  | { storage: Storage.Disk; storagePath: string }
+) & {
   model: string;
   maxTokens: number;
   generation?: GenerationSettings;
   systemPrompt?: string;
   tools?: ToolInput[];
   guardrails?: GuardrailSettings;
-}
+};
 
 export interface ModelConfig {
   model: string;

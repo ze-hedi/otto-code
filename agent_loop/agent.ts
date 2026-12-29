@@ -1,3 +1,6 @@
+import { SessionLog, Storage } from "./utils/storage.js";
+import { toolSystemPrompt } from "./models/model.js";
+export { Storage } from "./utils/storage.js";
 import { AnthropicModel } from "./models/anthropic.js";
 import { DeepSeekModel } from "./models/deepseek.js";
 import { OpenAIModel } from "./models/openai.js";
@@ -13,6 +16,9 @@ export type { AgentSettings } from "./utils/configs.js";
 
 /** Makes a single streaming model request per call. */
 export class Agent {
+  readonly storage: Storage;
+  private readonly log?: SessionLog;
+  private streaming = false;
   readonly guardrails: Guardrails;
   private readonly model: ModelApi;
   private readonly tools = new Map<string, ToolInput>();
@@ -38,6 +44,11 @@ export class Agent {
     this.model.set_config({ model, maxTokens: settings.maxTokens, generation: settings.generation });
     if (settings.systemPrompt !== undefined) this.model.set_sys_prompt(settings.systemPrompt);
     for (const tool of settings.tools ?? []) this.set_tool(tool);
+    this.storage = settings.storage ?? Storage.None;
+    if (settings.storage === Storage.Disk) {
+      this.log = new SessionLog(settings.storagePath, settings,
+        toolSystemPrompt(settings.systemPrompt ?? "", this.tools.values()));
+    }
   }
 
   set_tool(tool: ToolInput): void {
@@ -46,7 +57,32 @@ export class Agent {
   }
 
   stream(message: string): AsyncIterable<StreamEvent> {
-    return this.model.stream(message);
+    if (!this.log) return this.model.stream(message);
+    return this.recordStream(message, this.log);
+  }
+
+  private async *recordStream(message: string, log: SessionLog): AsyncIterable<StreamEvent> {
+    if (this.streaming) throw new Error("Finish the current stream before starting another disk-backed turn");
+    this.streaming = true;
+    try {
+      let finished = false;
+      log.user(message);
+      for await (const event of this.model.stream(message)) {
+        log.event(event);
+        if (event.type === "finish" && !finished) {
+          finished = true;
+          log.completeTurn();
+        }
+        yield event;
+      }
+      if (!finished) log.completeTurn();
+    } finally {
+      this.streaming = false;
+    }
+  }
+
+  flush(): void {
+    this.log?.flush();
   }
 
   async executeTool(call: ToolCall, signal?: AbortSignal): Promise<
@@ -55,10 +91,14 @@ export class Agent {
     const tool = this.tools.get(call.name);
     if (!tool) throw new Error(`Unknown tool: ${call.name}`);
     if (signal?.aborted) throw signal.reason;
-    if (!(await this.guardrails.allowExecution(call, signal))) return { status: "blocked" };
+    if (!(await this.guardrails.allowExecution(call, signal))) {
+      this.log?.toolResult(call);
+      return { status: "blocked" };
+    }
     if (signal?.aborted) throw signal.reason;
     const result = await tool.execute(call.id, call.arguments, signal);
     if (signal?.aborted) throw signal.reason;
+    this.log?.toolResult(call, result);
     const injectIntoContext = await this.guardrails.allowContext(call, result, signal);
     return { status: "executed", result, injectIntoContext };
   }
