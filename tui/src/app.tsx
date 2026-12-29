@@ -230,7 +230,7 @@ export function App({ runtime, cwd, model }: { runtime: AgentRuntime; cwd: strin
     })();
   };
 
-  return <Box flexDirection="column" height={Math.max(8, rows)}>
+  return <Box flexDirection="column" height={Math.max(8, rows)} paddingBottom={2}>
     <Box borderStyle="single" borderColor="cyan" paddingX={1} flexShrink={0}>
       <Text bold color="cyan">otto </Text><Text color="gray"> {model} · {cwd}</Text>
     </Box>
