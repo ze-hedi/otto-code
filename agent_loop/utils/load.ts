@@ -6,7 +6,7 @@ import type { Conversation, ToolReply } from "../models/model.js";
 import { ChatExchange, toolReply, type AgentMessage } from "./messages.js";
 import { Storage, type NodeData } from "./storage.js";
 
-export type LoadOptions = Pick<AgentSettings, "tools" | "guardrails" | "maxRetries" | "timeoutMs"> & { maxTokens?: number };
+export type LoadOptions = Pick<AgentSettings, "tools" | "guardrails" | "maxRetries" | "timeoutMs" | "compaction" | "contextWindow"> & { maxTokens?: number };
 
 type Node = NodeData & { node_id: string; parent_id: string };
 
@@ -34,12 +34,28 @@ export function readSession(path: string, options: LoadOptions) {
     maxRetries: options.maxRetries ?? header.maxRetries, timeoutMs: options.timeoutMs ?? header.timeoutMs,
     maxTokens: options.maxTokens ?? header.max_tokens ?? 1024,
     generation: header.generation ?? (header.effort ? { reasoningEffort: header.effort } : undefined),
+    contextWindow: options.contextWindow ?? header.contextWindow,
+    compaction: { ...header.compaction, ...options.compaction },
     tools: options.tools, guardrails: options.guardrails,
   };
   const latest = branch.find(node => node.type !== "aborted" && node.type !== "failed" && node.type !== "standalone");
   const usage = latest?.type === "usage" ? latest.usage : undefined;
-  const { messages, replies } = replay(branch.reverse());
-  return { settings, usage, resume: { tip, needsNewline: !file.endsWith("\n") }, messages, history: nativeHistory(settings.model, messages, replies) };
+  const checkpoint = branch.find(node => node.type === "compaction");
+  const ordered = branch.reverse();
+  const transcript = replay(ordered);
+  const suffix = checkpoint ? replay(ordered.slice(ordered.indexOf(checkpoint) + 1)) : transcript;
+  const history = nativeHistory(settings.model, suffix.messages, suffix.replies);
+  if (checkpoint) {
+    const saved = checkpoint.history;
+    if (!checkpoint.summary?.trim() || !Array.isArray(saved?.messages) || !saved.messages.length) {
+      throw new Error("Invalid compaction checkpoint");
+    }
+    if (history.format === "openai" && saved.format === "openai") history.messages.unshift(...saved.messages);
+    else if (history.format === "anthropic" && saved.format === "anthropic") history.messages.unshift(...saved.messages);
+    else throw new Error("Invalid compaction provider");
+  }
+  return { settings, usage, resume: { tip, needsNewline: !file.endsWith("\n") },
+    messages: transcript.messages, history, summary: checkpoint?.summary };
 }
 
 // Rebuild visible messages without executing any recorded calls.
@@ -49,7 +65,7 @@ function replay(branch: Node[]) {
   let assistant = false;
   let turn = 0;
   for (const node of branch) {
-    if (node.type === "usage" || node.type === "aborted" || node.type === "failed" || node.type === "standalone") continue;
+    if (node.type === "compaction" || node.type === "usage" || node.type === "aborted" || node.type === "failed" || node.type === "standalone") continue;
     if (node.type === "message" && node.role === "user") {
       assistant = false;
       exchange.record({ type: "agent_start", message: node.text });
@@ -75,7 +91,7 @@ function replay(branch: Node[]) {
   return { messages: exchange.messages, replies };
 }
 
-function nativeHistory(model: string, messages: AgentMessage[], replies: ToolReply[]): Conversation["history"] {
+function nativeHistory(model: string, messages: AgentMessage[], replies: ToolReply[]): NonNullable<Conversation["history"]> {
   const anthropic = model.startsWith("anthropic/");
   const claude: Anthropic.MessageParam[] = [];
   const openai: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [];

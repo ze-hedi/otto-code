@@ -1,3 +1,5 @@
+import { Compactor, estimateTokens, type SummaryRequest } from "./utils/compaction.js";
+export type { CompactionSettings, CompactionResult, SummaryRequest } from "./utils/compaction.js";
 import { Value } from "@sinclair/typebox/value";
 import { ProviderError } from "./utils/errors.js";
 export { ProviderError } from "./utils/errors.js";
@@ -20,6 +22,8 @@ export type { AgentSettings } from "./utils/configs.js";
 
 /** Makes a single streaming model request per call. */
 export class Agent {
+  readonly compactor: Compactor;
+  private readonly summarize: (request: SummaryRequest) => Promise<string>;
   readonly storage: Storage;
   private readonly log?: SessionLog;
   private streaming = false;
@@ -28,6 +32,19 @@ export class Agent {
   private readonly tools = new Map<string, ToolInput>();
 
   constructor(settings: AgentSettings, resume?: ResumePoint) {
+    this.compactor = new Compactor(settings.contextWindow, settings.compaction);
+    this.summarize = async ({ systemPrompt, prompt, maxTokens, signal }) => {
+      const agent = new Agent({ model: settings.model, maxTokens, systemPrompt,
+        maxRetries: settings.maxRetries, timeoutMs: settings.timeoutMs });
+      let text = "";
+      for await (const event of agent.stream(prompt, undefined, signal)) {
+        if (event.type === "text") text += event.text;
+        if (event.type === "finish" && !["stop", "end_turn"].includes(event.reason)) {
+          throw new Error("Incomplete summary: " + event.reason);
+        }
+      }
+      return text;
+    };
     this.guardrails = new Guardrails(settings.guardrails);
     const separator = settings.model.indexOf("/");
     const provider = settings.model.slice(0, separator);
@@ -60,6 +77,20 @@ export class Agent {
   set_tool(tool: ToolInput): void {
     this.model.set_tool(tool);
     this.tools.set(tool.name, tool);
+  }
+
+  async compact(conversation: Conversation, signal: AbortSignal, tokens?: number, instructions?: string) {
+    const history = conversation.history;
+    if (!history) return;
+    const checkpoint = await this.compactor.compact(history, conversation.summary,
+      tokens ?? estimateTokens(history.messages), signal, this.summarize, instructions);
+    if (!checkpoint) return;
+    signal.throwIfAborted();
+    this.log?.compact({ type: "compaction", ...checkpoint });
+    const { history: retained, ...result } = checkpoint;
+    conversation.history = retained;
+    conversation.summary = result.summary;
+    return result;
   }
 
   stream(message: string, conversation?: Conversation, signal?: AbortSignal): AsyncIterable<StreamEvent> {

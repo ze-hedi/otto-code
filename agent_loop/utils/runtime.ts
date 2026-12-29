@@ -1,3 +1,4 @@
+import { SummaryError, estimateTokens, type CompactionResult } from "./compaction.js";
 import { Agent, ProviderError, Storage } from "../agent.js";
 import { readSession, type LoadOptions } from "./load.js";
 import type { TokenUsage } from "../models/usage.js";
@@ -22,6 +23,8 @@ export type RunEvent = RuntimeEvent | {
 };
 
 export type AgentEvent = RunEvent
+  | { type: "compaction"; result: CompactionResult }
+  | { type: "compaction_error"; message: string }
   | { type: "agent_start"; message: string }
   | { type: "turn_start"; turn: number }
   | { type: "turn_end"; turn: number; reason: string }
@@ -33,6 +36,7 @@ export type EventCallback = (event: AgentEvent) => void | Promise<void>;
 
 export class AgentRuntime {
   private contextUsage?: TokenUsage;
+  private summary?: string;
   private history?: Conversation["history"];
   private readonly messages: AgentMessage[] = [];
   private chatting = false;
@@ -45,6 +49,7 @@ export class AgentRuntime {
   static loadSession(path: string, options: LoadOptions = {}): AgentRuntime {
     const saved = readSession(path, options);
     const runtime = new AgentRuntime(new Agent(saved.settings, saved.resume));
+    runtime.summary = saved.summary;
     runtime.history = saved.history;
     runtime.contextUsage = saved.usage;
     runtime.messages.push(...saved.messages);
@@ -115,22 +120,45 @@ export class AgentRuntime {
     return structuredClone(this.messages);
   }
 
+  /** Force a checkpoint if there is history outside the retained tail. */
+  async compact(instructions?: string, external?: AbortSignal): Promise<CompactionResult | undefined> {
+    if (this.chatting) throw new Error("Wait for the current chat to finish");
+    const run = this.beginRun(external);
+    this.chatting = true;
+    try {
+      const conversation = { history: this.history, summary: this.summary };
+      const result = await this.agent.compact(conversation, run.signal, this.contextUsage?.context, instructions);
+      if (result) {
+        this.history = conversation.history;
+        this.summary = conversation.summary;
+        this.contextUsage = undefined;
+      }
+      return result;
+    } catch (error) {
+      throw run.fail(error);
+    } finally {
+      this.chatting = false;
+      run.close();
+    }
+  }
+
   /** Remember completed exchanges for the lifetime of this runtime. */
   async chat(message: string, onEvent?: EventCallback, signal?: AbortSignal): Promise<void> {
     if (this.chatting) throw new Error("Wait for the current chat to finish");
     this.chatting = true;
     try {
-      const conversation: Conversation = { history: this.history };
+      const conversation: Conversation = { history: this.history, summary: this.summary };
       const exchange = new ChatExchange();
       let usage: TokenUsage | undefined;
       await this.dispatch(message, conversation, event => {
-        if (event.type === "turn_start") usage = undefined;
+        if (event.type === "turn_start" || event.type === "compaction") usage = undefined;
         if (event.type === "usage") usage = { ...event.usage };
         exchange.record(event);
         return onEvent?.(event);
       }, signal);
       this.messages.push(...exchange.messages);
       this.history = conversation.history;
+      this.summary = conversation.summary;
       this.contextUsage = usage;
     } finally {
       this.chatting = false;
@@ -148,7 +176,7 @@ export class AgentRuntime {
       return onEvent?.(event);
     };
     try {
-      for await (const event of this.rounds(message, conversation ?? {}, run.signal, emit)) {
+      for await (const event of this.rounds(message, conversation ?? {}, run.signal, emit, !!conversation)) {
         run.signal.throwIfAborted();
         await emit(event);
         run.signal.throwIfAborted();
@@ -210,7 +238,7 @@ export class AgentRuntime {
     }
   }
 
-  private async *rounds(message: string, conversation: Conversation, signal: AbortSignal, listener?: EventCallback): AsyncIterable<RunEvent> {
+  private async *rounds(message: string, conversation: Conversation, signal: AbortSignal, listener?: EventCallback, chat = false): AsyncIterable<RunEvent> {
     const emit: EventCallback = async event => {
       signal.throwIfAborted();
       await listener?.(event);
@@ -223,13 +251,32 @@ export class AgentRuntime {
       turn++;
       await emit({ type: "turn_start", turn });
       const calls: ToolCall[] = [];
+      let tokens: number | undefined;
+      const compact = async (replies?: ToolReply[]) => {
+        if (!chat || !conversation.history || !Number.isFinite(this.agent.compactor.threshold)) return;
+        const count = tokens === undefined ? estimateTokens(conversation.history.messages)
+          : tokens + (replies ? estimateTokens(replies) : 0);
+        if (count <= this.agent.compactor.threshold) return;
+        let result;
+        try {
+          result = await this.agent.compact(conversation, signal, count);
+        } catch (error) {
+          signal.throwIfAborted();
+          if (!(error instanceof SummaryError)) throw error;
+          await emit({ type: "compaction_error", message: String(error) });
+          return;
+        }
+        if (result) await emit({ type: "compaction", result });
+      };
       let reason: string | undefined;
       for await (const event of this.collect(events, calls, signal)) {
+        if (event.type === "usage") tokens = event.usage.context;
         if (event.type === "finish") reason = event.reason;
         else yield event;
       }
       if (!reason) throw new Error("Missing finish reason");
       if (reason !== "tool_calls" && reason !== "tool_use") {
+        await compact();
         await emit({ type: "turn_end", turn, reason });
         yield { type: "finish", reason };
         await emit({ type: "agent_end", reason });
@@ -249,6 +296,7 @@ export class AgentRuntime {
       }
       await emit({ type: "turn_end", turn, reason });
       events = this.agent.continueWithTools(conversation, replies);
+      await compact(replies);
     }
   }
 

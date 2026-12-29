@@ -13,6 +13,7 @@ export enum Storage {
 }
 
 export type NodeData =
+  | ({ type: "compaction"; history: NonNullable<import("../models/model.js").Conversation["history"]> } & import("./compaction.js").CompactionResult)
   | { type: "usage"; usage: TokenUsage }
   | { type: "aborted" | "failed" | "standalone" }
   | { type: "message"; role: "user" | "assistant"; text: string }
@@ -42,6 +43,7 @@ export class SessionLog {
     const header = {
       type: "session", model: settings.model, system_prompt: systemPrompt,
       max_tokens: settings.maxTokens, maxRetries: settings.maxRetries, timeoutMs: settings.timeoutMs, generation: settings.generation,
+      contextWindow: settings.contextWindow, compaction: settings.compaction,
       effort: settings.generation?.reasoningEffort ?? null,
     };
     const root = { type: "root", node_id: this.parent, parent_id: null };
@@ -72,6 +74,12 @@ export class SessionLog {
       this.parent = parent;
       this.append({ type });
     };
+  }
+
+  compact(data: Extract<NodeData, { type: "compaction" }>): void {
+    this.finishText();
+    this.append(data);
+    this.flush();
   }
 
   user(text: string): void {
