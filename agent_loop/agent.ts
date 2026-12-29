@@ -92,7 +92,7 @@ export class Agent {
     this.log?.flush();
   }
 
-  async executeTool(call: ToolCall, signal?: AbortSignal): Promise<
+  async executeTool(call: ToolCall, signal?: AbortSignal, onUpdate?: (partial: ToolResult) => void): Promise<
     { status: "blocked" } | { status: "executed"; result: ToolResult; injectIntoContext: boolean }
   > {
     const tool = this.tools.get(call.name);
@@ -103,7 +103,7 @@ export class Agent {
       return { status: "blocked" };
     }
     if (signal?.aborted) throw signal.reason;
-    const result = await tool.execute(call.id, call.arguments, signal);
+    const result = await tool.execute(call.id, call.arguments, signal, onUpdate);
     if (signal?.aborted) throw signal.reason;
     this.log?.toolResult(call, result);
     const injectIntoContext = await this.guardrails.allowContext(call, result, signal);

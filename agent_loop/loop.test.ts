@@ -7,7 +7,8 @@ import { Agent, Storage } from "./agent.js";
 import { DeepSeekModel } from "./models/deepseek.js";
 import { AnthropicModel } from "./models/anthropic.js";
 import { AgentRuntime } from "./utils/runtime.js";
-import type { ToolInput } from "./models/model.js";
+import { handleEventWithClient } from "./utils/events.js";
+import type { Conversation, ToolInput } from "./models/model.js";
 import type OpenAI from "openai";
 import type Anthropic from "@anthropic-ai/sdk";
 
@@ -104,4 +105,65 @@ test("Anthropic sends native tool blocks and stops at end_turn", async t => {
     { role: "user", content: [{ type: "tool_result", tool_use_id: "abc", content: '["abc"]', is_error: false }] },
   ]);
   assert.deepEqual(events.at(-1), { type: "finish", reason: "end_turn" });
+});
+
+test("callbacks await live tool updates and isolate client events per run", async t => {
+  const key = process.env.DEEPSEEK_API_KEY;
+  process.env.DEEPSEEK_API_KEY = "test";
+  t.after(() => {
+    if (key === undefined) delete process.env.DEEPSEEK_API_KEY;
+    else process.env.DEEPSEEK_API_KEY = key;
+  });
+  t.mock.method(DeepSeekModel.prototype, "stream", async function* (message: string, conversation: Conversation) {
+    yield { type: "provider_event", provider: "deepseek", event: {} };
+    yield { type: "thinking", text: "checking" };
+    yield { type: "tool_call", id: message, name: "echo", arguments: "{}" };
+    conversation.next = async function* () {
+      yield { type: "text", text: message };
+      yield { type: "finish", reason: "stop" };
+    };
+    yield { type: "finish", reason: "tool_calls" };
+  });
+  const runtime = new AgentRuntime(new Agent({
+    model: "deepseek/test", maxTokens: 100,
+    tools: [{ ...echo, async execute(id, _, __, update) {
+      update?.({ content: [1] });
+      update?.({ content: [2] });
+      return { content: [id] };
+    } }],
+  }));
+  const events: string[] = [];
+  const payloads: object[] = [];
+  await runtime.execute("first", async event => {
+    if (event.type === "tool_execution_update" && event.partialResult.content[0] === 1) {
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    events.push(event.type);
+    await handleEventWithClient(event, async payload => {
+      await new Promise(resolve => setImmediate(resolve));
+      payloads.push(payload);
+    });
+  });
+  assert.deepEqual(events, [
+    "agent_start", "turn_start", "provider_event", "thinking", "tool_call", "tool_execution_start",
+    "tool_execution_update", "tool_execution_update", "tool_result", "turn_end",
+    "turn_start", "text", "turn_end", "finish", "agent_end",
+  ]);
+  assert.deepEqual(payloads, [
+    { type: "thinking", text: "checking" },
+    { type: "tool_start", toolCallId: "first", name: "echo", args: {} },
+    ...[1, 2].map(n => ({ type: "tool_update", toolCallId: "first", name: "echo", partialResult: { content: [n] } })),
+    { type: "tool_end", toolCallId: "first", name: "echo", result: { content: ["first"] }, isError: false },
+    { type: "delta", text: "first" }, { type: "done" },
+  ]);
+  let failures = 0;
+  await assert.rejects(runtime.execute("second", async event => {
+    if (event.type === "tool_execution_update") {
+      failures++;
+      throw new Error("listener failed");
+    }
+  }), /listener failed/);
+  await runtime.execute("third");
+  assert.equal(failures, 1);
+  assert.equal(events.length, 15);
 });

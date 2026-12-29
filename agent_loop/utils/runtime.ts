@@ -1,5 +1,5 @@
 import type { Agent } from "../agent.js";
-import type { Conversation, StreamEvent, ToolReply } from "../models/model.js";
+import type { Conversation, StreamEvent, ToolReply, ToolResult } from "../models/model.js";
 
 export interface ToolCall {
   id: string;
@@ -15,6 +15,17 @@ export type RunEvent = RuntimeEvent | {
   call: ToolCall;
   result: Awaited<ReturnType<Agent["executeTool"]>>;
 };
+
+export type AgentEvent = RunEvent
+  | { type: "agent_start"; message: string }
+  | { type: "turn_start"; turn: number }
+  | { type: "turn_end"; turn: number; reason: string }
+  | { type: "tool_execution_start"; call: ToolCall }
+  | { type: "tool_execution_update"; call: ToolCall; partialResult: ToolResult }
+  | { type: "agent_end"; reason: string };
+
+export type EventCallback = (event: AgentEvent) => void | Promise<void>;
+
 export class AgentRuntime {
   private calls: ToolCall[] = [];
 
@@ -33,10 +44,25 @@ export class AgentRuntime {
   }
 
   /** Run sequential tool rounds until the provider returns a terminal finish reason. */
-  async *run(message: string): AsyncIterable<RunEvent> {
+  run(message: string): AsyncIterable<RunEvent> {
+    return this.loop(message);
+  }
+
+  /** Deliver events in order to this invocation's listener only. */
+  async execute(message: string, onEvent?: EventCallback): Promise<void> {
+    for await (const event of this.loop(message, onEvent)) {
+      await onEvent?.(event);
+    }
+  }
+
+  private async *loop(message: string, emit?: EventCallback): AsyncIterable<RunEvent> {
+    await emit?.({ type: "agent_start", message });
+    let turn = 0;
     const conversation: Conversation = {};
     let events = this.agent.stream(message, conversation);
     while (true) {
+      turn++;
+      await emit?.({ type: "turn_start", turn });
       const calls: ToolCall[] = [];
       let reason: string | undefined;
       for await (const event of this.collect(events, calls)) {
@@ -45,14 +71,17 @@ export class AgentRuntime {
       }
       if (!reason) throw new Error("Missing finish reason");
       if (reason !== "tool_calls" && reason !== "tool_use") {
+        await emit?.({ type: "turn_end", turn, reason });
         yield { type: "finish", reason };
+        await emit?.({ type: "agent_end", reason });
         return;
       }
       if (!calls.length) throw new Error("Tool round ended without a call");
 
       const replies: ToolReply[] = [];
       for (const call of calls) {
-        const result = await this.executeTool(call);
+        await emit?.({ type: "tool_execution_start", call });
+        const result = await this.executeWithUpdates(call, emit);
         if (result.status === "blocked" || !result.injectIntoContext) {
           const content = result.status === "blocked" ? "Tool execution refused." : "Tool result withheld.";
           replies.push({ id: call.id, content, blocked: true });
@@ -61,7 +90,26 @@ export class AgentRuntime {
         }
         yield { type: "tool_result", call, result };
       }
+      await emit?.({ type: "turn_end", turn, reason });
       events = this.agent.continueWithTools(conversation, replies);
+    }
+  }
+
+  private async executeWithUpdates(call: ToolCall, emit?: EventCallback) {
+    if (!emit) return this.executeTool(call);
+    // A tool may publish several updates without waiting for the listener.
+    let updates = Promise.resolve();
+    let active = true;
+    try {
+      return await this.agent.executeTool(call, undefined, partialResult => {
+        if (!active) return;
+        updates = updates.then(() => emit({ type: "tool_execution_update", call, partialResult }));
+        // Observe rejections immediately, then propagate them when the queue drains.
+        updates.catch(() => {});
+      });
+    } finally {
+      active = false;
+      await updates;
     }
   }
 

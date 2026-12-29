@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { Agent, Storage } from "./agent.js";
 import { UserApprovalStrategy } from "./utils/guardrails.js";
+import { terminalHandler } from "./utils/events.js";
 import { AgentRuntime } from "./utils/runtime.js";
 import { Type } from "@sinclair/typebox";
 import type { ToolInput } from "./models/model.js";
@@ -55,36 +56,7 @@ const agent = new Agent({
 const runtime = new AgentRuntime(agent);
 
 try {
-  console.log("User:", message);
-  let round = 1;
-  let pending = 0;
-  console.log("\n--- Model round 1 ---");
-  let currentType: "text" | "thinking" | undefined;
-  for await (const event of runtime.run(message)) {
-    if (event.type === "text" || event.type === "thinking") {
-      if (event.type !== currentType) {
-        if (currentType) process.stdout.write("\n");
-        process.stdout.write(event.type === "thinking" ? "Thinking: " : "Response: ");
-        currentType = event.type;
-      }
-      process.stdout.write(event.text);
-    } else if (event.type === "tool_call") {
-      pending++;
-      console.log("\nTool call:", event.call.name, JSON.stringify(event.call.arguments));
-      currentType = undefined;
-    } else if (event.type === "tool_result") {
-      const { call, result } = event;
-      console.log(`Tool result (${call.name}):`, result.status === "blocked"
-        ? "Refused" : JSON.stringify(result.result.content));
-      if (--pending === 0) {
-        console.log("Sending tool results back to DeepSeek.");
-        console.log(`\n--- Model round ${++round} ---`);
-      }
-    } else if (event.type === "finish") {
-      console.log("\nFinished:", event.reason);
-    }
-  }
-  process.stdout.write("\n");
+  await runtime.execute(message, terminalHandler());
 } catch (error) {
   console.error("DeepSeek request failed:", error instanceof Error ? error.message : error);
   process.exitCode = 1;
