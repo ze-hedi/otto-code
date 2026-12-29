@@ -68,6 +68,7 @@ export interface ToolReply {
 
 /** Completed native history plus the pending tool continuation for this run. */
 export interface Conversation {
+  summary?: string;
   history?:
     | { format: "openai"; messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] }
     | { format: "anthropic"; messages: Anthropic.MessageParam[] };

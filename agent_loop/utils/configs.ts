@@ -21,6 +21,8 @@ export type AgentSettings = RequestSettings & (
   | { storage?: Storage.None; storagePath?: never }
   | { storage: Storage.Disk; storagePath: string }
 ) & {
+  contextWindow?: number;
+  compaction?: import("./compaction.js").CompactionSettings;
   model: string;
   maxTokens: number;
   generation?: GenerationSettings;
