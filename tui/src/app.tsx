@@ -278,14 +278,25 @@ export function App({ runtime, cwd, model }: { runtime: AgentRuntime; cwd: strin
     if (!message || busy.current) return;
     setInput("");
     if (message === "/exit" || message === "/quit") return leave();
+    const compact = message === "/compact" || message.startsWith("/compact ");
     busy.current = true;
     const exchange: Exchange = { id: ++nextId.current, prompt: message, blocks: [] };
     activeRef.current = exchange;
     setActive(exchange);
-    setStatus("Thinking…");
+    setStatus(compact ? "Compacting…" : "Thinking…");
     void (async () => {
       try {
-        await runtime.chat(message, event => {
+        if (compact) {
+          const instructions = message.slice("/compact".length).trim() || undefined;
+          const result = await runtime.compact(instructions);
+          const current = activeRef.current;
+          if (current) {
+            activeRef.current = { ...current, blocks: [{ kind: "notice", text: result
+              ? `Context compacted (${result.tokensBefore} → ${result.tokensAfter} tokens)`
+              : "Nothing to compact yet" }] };
+            setActive(activeRef.current);
+          }
+        } else await runtime.chat(message, event => {
           if (event.type === "tool_execution_start") setStatus(`Running ${event.call.name}…`);
           if (event.type === "thinking") setStatus("Thinking…");
           if (event.type === "text") setStatus("Responding…");
@@ -319,7 +330,7 @@ export function App({ runtime, cwd, model }: { runtime: AgentRuntime; cwd: strin
       <Text bold color="cyan">otto </Text><Text color="gray"> {model} · {cwd}</Text>
     </Box>
     <ChatSpace exchanges={active ? [...completed, active] : completed} onToolFocus={setToolFocused} />
-    <Box paddingX={1} flexShrink={0}><Text color="gray">{status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · /exit quit</Text></Box>
+    <Box paddingX={1} flexShrink={0}><Text color="gray">{status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · /compact · /exit quit</Text></Box>
     <Box paddingX={1} flexShrink={0}>
       <Text color="green">❯ </Text><TextInput value={input} onChange={setInput} onSubmit={submit} focus={!busy.current && !toolFocused} placeholder={busy.current ? "Agent is working…" : "Message Otto…"} />
     </Box>

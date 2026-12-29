@@ -2,7 +2,8 @@
   "model": "deepseek/deepseek-flash",
   "systemPrompt": "You are a coding agent. Delegate exploration, planning, implementation, and testing to the available subagents when useful. Give each subagent a self-contained task. Review their results and give the user a concise final answer.",
   "maxTokens": 4096,
-  "builtInTools": [],
+  "builtInTools": ["read"],
+  "skills": ["./skills/frontend", "./skills/web-design"],
   "subagents": [
     {
       "name": "explorer",
@@ -22,7 +23,8 @@
       "systemPrompt": "Inspect the relevant code and produce a concise implementation plan. Include files to change and checks to run. Do not edit files.",
       "maxTokens": 2048,
       "playground": ".",
-      "builtInTools": ["read", "bash"]
+      "builtInTools": ["read", "bash"],
+      "skills": ["./skills/web-design"]
     },
     {
       "name": "worker",
@@ -32,7 +34,8 @@
       "systemPrompt": "Implement the assigned coding task in the playground. Read files before editing, keep changes focused, and report what changed.",
       "maxTokens": 4096,
       "playground": ".",
-      "builtInTools": ["read", "write", "edit", "bash"]
+      "builtInTools": ["read", "write", "edit", "bash"],
+      "skills": ["./skills/frontend", "./skills/web-design"]
     },
     {
       "name": "tester",
