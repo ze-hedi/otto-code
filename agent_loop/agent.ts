@@ -133,11 +133,11 @@ export class Agent {
         log.event(event);
         if (event.type === "finish" && !finished) {
           finished = true;
-          log.flush();
+          log.completeTurn();
         }
         yield event;
       }
-      if (!finished) log.flush();
+      if (!finished) log.completeTurn();
     } finally {
       this.streaming = false;
     }
