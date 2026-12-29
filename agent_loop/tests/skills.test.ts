@@ -3,8 +3,8 @@ import test from "node:test";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Agent, Storage } from "./agent.js";
-import { loadSkills, skillSystemPrompt } from "./utils/skills.js";
+import { Agent, Storage } from "../agent.js";
+import { loadSkills, skillSystemPrompt } from "../utils/skills.js";
 
 test("skill folders add metadata to the prompt without adding the body", t => {
   const dir = mkdtempSync(join(tmpdir(), "otto-skills-"));

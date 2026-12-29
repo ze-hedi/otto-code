@@ -3,12 +3,12 @@ import test from "node:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Agent, Storage } from "./agent.js";
-import { DeepSeekModel } from "./models/deepseek.js";
-import { AnthropicModel } from "./models/anthropic.js";
-import { AgentRuntime } from "./utils/runtime.js";
-import { handleEventWithClient } from "./utils/events.js";
-import type { Conversation, ToolInput } from "./models/model.js";
+import { Agent, Storage } from "../agent.js";
+import { DeepSeekModel } from "../models/deepseek.js";
+import { AnthropicModel } from "../models/anthropic.js";
+import { AgentRuntime } from "../utils/runtime.js";
+import { handleEventWithClient } from "../utils/events.js";
+import type { Conversation, ToolInput } from "../models/model.js";
 import type OpenAI from "openai";
 import type Anthropic from "@anthropic-ai/sdk";
 

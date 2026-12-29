@@ -1,8 +1,8 @@
 import { resolve } from "node:path";
 import { Type } from "@sinclair/typebox";
-import type { ToolInput } from "./models/model.js";
-import type { GenerationSettings } from "./utils/configs.js";
-import { createCodingTools } from "./tools.js";
+import type { ToolInput } from "../models/model.js";
+import type { GenerationSettings } from "../utils/configs.js";
+import { createCodingTools } from "../utils/tools.js";
 
 export interface SubagentConfig {
   name: string;
@@ -53,8 +53,8 @@ export function createSubagentTools(configs: SubagentConfig[]): ToolInput[] {
       parameters: Type.Object({ task: Type.String({ minLength: 1, description: "Complete instructions and context for the subagent" }) }),
       async execute(_id, params, signal) {
         signal?.throwIfAborted();
-        const { Agent } = await import("./agent.js");
-        const { AgentRuntime } = await import("./utils/runtime.js");
+        const { Agent } = await import("../agent.js");
+        const { AgentRuntime } = await import("../utils/runtime.js");
         const child = new AgentRuntime(new Agent({
           model: config.model, maxTokens: config.maxTokens, systemPrompt: config.systemPrompt,
           generation: config.reasoningEffort ? { reasoningEffort: config.reasoningEffort } : undefined,

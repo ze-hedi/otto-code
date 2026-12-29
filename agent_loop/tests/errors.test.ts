@@ -6,9 +6,9 @@ import { join } from "node:path";
 import OpenAI from "openai";
 import Anthropic from "@anthropic-ai/sdk";
 import { Type } from "@sinclair/typebox";
-import { Agent, ProviderError, Storage } from "./agent.js";
-import { AgentRuntime, type AgentEvent } from "./utils/runtime.js";
-import { handleEventWithClient } from "./utils/events.js";
+import { Agent, ProviderError, Storage } from "../agent.js";
+import { AgentRuntime, type AgentEvent } from "../utils/runtime.js";
+import { handleEventWithClient } from "../utils/events.js";
 
 function setup(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), "otto-errors-"));

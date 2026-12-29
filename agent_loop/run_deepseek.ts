@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Agent, Storage } from "./agent.js";
-import { createMcpTools, type McpServerConfig } from "./mcp.js";
+import { createMcpTools, type McpServerConfig } from "./utils/mcp.js";
 import { toolSystemPrompt } from "./models/model.js";
-import { createCodingTools } from "./tools.js";
+import { createCodingTools } from "./utils/tools.js";
 import { terminalHandler } from "./utils/events.js";
 import { AgentRuntime } from "./utils/runtime.js";
 

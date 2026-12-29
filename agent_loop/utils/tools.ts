@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { Type } from "@sinclair/typebox";
-import type { ToolInput } from "./models/model.js";
+import type { ToolInput } from "../models/model.js";
 
 const MAX_BYTES = 50 * 1024;
 const result = (text: string) => ({ content: [{ type: "text" as const, text }] });

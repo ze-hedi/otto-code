@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createCodingTools } from "./tools.js";
+import { createCodingTools } from "../utils/tools.js";
 
 test("local coding tools read 200 lines and modify files", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "otto-tools-"));

@@ -4,9 +4,9 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import OpenAI from "openai";
-import { Agent, Storage, type CompactionSettings } from "./agent.js";
-import { AgentRuntime } from "./utils/runtime.js";
-import { Compactor } from "./utils/compaction.js";
+import { Agent, Storage, type CompactionSettings } from "../agent.js";
+import { AgentRuntime } from "../utils/runtime.js";
+import { Compactor } from "../utils/compaction.js";
 
 function response(tokens: number, content: string, tool = false) {
   const delta = tool ? { tool_calls: [{ index: 0, id: "a", function: { name: "echo", arguments: "{}" } }] } : { content };

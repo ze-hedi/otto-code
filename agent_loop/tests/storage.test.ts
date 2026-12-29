@@ -3,10 +3,10 @@ import { writeFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { Agent, Storage } from "./agent.js";
-import { DeepSeekModel } from "./models/deepseek.js";
-import type { StreamEvent } from "./models/model.js";
-import { AgentRuntime } from "./utils/runtime.js";
+import { Agent, Storage } from "../agent.js";
+import { DeepSeekModel } from "../models/deepseek.js";
+import type { StreamEvent } from "../models/model.js";
+import { AgentRuntime } from "../utils/runtime.js";
 
 test("disk sessions link nodes, flush on every turn", async t => {
   const dir = mkdtempSync(join(tmpdir(), "otto-"));

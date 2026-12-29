@@ -3,11 +3,11 @@ import test from "node:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Agent, Storage } from "./agent.js";
-import { DeepSeekModel } from "./models/deepseek.js";
-import type { Conversation } from "./models/model.js";
-import { createSubagentTools, type SubagentConfig } from "./subagents.js";
-import { AgentRuntime } from "./utils/runtime.js";
+import { Agent, Storage } from "../agent.js";
+import { DeepSeekModel } from "../models/deepseek.js";
+import type { Conversation } from "../models/model.js";
+import { createSubagentTools, type SubagentConfig } from "../patterns/subagents.js";
+import { AgentRuntime } from "../utils/runtime.js";
 
 test("stateless subagent gets its own playground and returns only its final answer", async t => {
   const dir = mkdtempSync(join(tmpdir(), "otto-child-"));

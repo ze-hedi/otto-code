@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import OpenAI from "openai";
 import Anthropic from "@anthropic-ai/sdk";
-import { Agent, Storage, type TokenUsage } from "./agent.js";
-import { AgentRuntime } from "./utils/runtime.js";
+import { Agent, Storage, type TokenUsage } from "../agent.js";
+import { AgentRuntime } from "../utils/runtime.js";
 
 const raw = { prompt_tokens: 100, completion_tokens: 12, total_tokens: 112 };
 const expected = { input: 100, output: 12, cacheRead: 40, cacheWrite: 0, context: 112 };

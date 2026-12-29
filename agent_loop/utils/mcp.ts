@@ -2,7 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { Type } from "@sinclair/typebox";
 import { Ajv } from "ajv";
-import type { ToolInput, ToolResult } from "./models/model.js";
+import type { ToolInput, ToolResult } from "../models/model.js";
 
 export interface McpServerConfig {
   url: string;

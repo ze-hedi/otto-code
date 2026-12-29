@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Agent } from "./agent.js";
-import { createMcpTools, type McpBridge } from "./mcp.js";
-import { AgentRuntime } from "./utils/runtime.js";
+import { Agent } from "../agent.js";
+import { createMcpTools, type McpBridge } from "../utils/mcp.js";
+import { AgentRuntime } from "../utils/runtime.js";
 
 test("MCP discovery namespaces tools and routes execution through runtime", async t => {
   const calls: string[] = [];
