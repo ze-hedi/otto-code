@@ -16,6 +16,7 @@ import type { Conversation, ModelApi, ToolReply, StreamEvent, ToolInput } from "
 import type { ToolResult } from "./models/model.js";
 import type { ToolCall } from "./utils/runtime.js";
 import { Guardrails } from "./utils/guardrails.js";
+import { loadSkills, skillSystemPrompt } from "./utils/skills.js";
 
 export type { TokenUsage, UsageAdapter } from "./models/usage.js";
 export type { AgentSettings } from "./utils/configs.js";
@@ -31,6 +32,7 @@ export class Agent {
   readonly guardrails: Guardrails;
   private readonly model: ModelApi;
   private readonly tools = new Map<string, ToolInput>();
+  readonly systemPrompt: string;
 
   constructor(settings: AgentSettings, resume?: ResumePoint) {
     if (settings.contextWindow !== undefined && (!Number.isSafeInteger(settings.contextWindow) || settings.contextWindow <= 0)) {
@@ -70,13 +72,14 @@ export class Agent {
       default: throw new Error(`Unknown model provider: ${provider}`);
     }
 
+    this.systemPrompt = resume ? settings.systemPrompt ?? "" : skillSystemPrompt(settings.systemPrompt ?? "", loadSkills(settings.skills));
     this.model.set_config(config);
-    if (settings.systemPrompt !== undefined) this.model.set_sys_prompt(settings.systemPrompt, !!resume);
+    if (this.systemPrompt) this.model.set_sys_prompt(this.systemPrompt, !!resume);
     for (const tool of settings.tools ?? []) this.set_tool(tool);
     this.storage = settings.storage ?? Storage.None;
     if (settings.storage === Storage.Disk) {
       this.log = new SessionLog(settings.storagePath, settings,
-        toolSystemPrompt(settings.systemPrompt ?? "", this.tools.values()), resume);
+        toolSystemPrompt(this.systemPrompt, this.tools.values()), resume);
     }
   }
 

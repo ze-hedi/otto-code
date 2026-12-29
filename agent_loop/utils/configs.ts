@@ -27,6 +27,8 @@ export type AgentSettings = RequestSettings & (
   maxTokens: number;
   generation?: GenerationSettings;
   systemPrompt?: string;
+  /** Paths to skill folders containing SKILL.md. */
+  skills?: string[];
   tools?: ToolInput[];
   guardrails?: GuardrailSettings;
 };

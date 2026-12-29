@@ -1,69 +1,42 @@
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
-import { createInterface } from "node:readline";
+import { createInterface } from "node:readline/promises";
 import { Agent, Storage } from "./agent.js";
-import { UserApprovalStrategy } from "./utils/guardrails.js";
+import { toolSystemPrompt } from "./models/model.js";
+import { createCodingTools } from "./tools.js";
 import { terminalHandler } from "./utils/events.js";
 import { AgentRuntime } from "./utils/runtime.js";
-import { Type } from "@sinclair/typebox";
-import { toolSystemPrompt, type ToolInput } from "./models/model.js";
 
-const message = process.argv.slice(2).join(" ").trim() ||
-  "Use get_weather for Paris. Wait for its result, then use to_fahrenheit on the returned Celsius value. " +
-  "Finally summarize the sample weather in both units.";
-
-const weatherTool: ToolInput = {
-  name: "get_weather",
-  label: "Get weather",
-  description: "Get simulated weather for a city.",
-  parameters: Type.Object({ city: Type.String({ description: "The city to check" }) }),
-  promptSnippet: "Use get_weather to check simulated weather for a city.",
-  execute: async () => ({
-    content: [{ type: "text", text: "Sunny, 22°C." }],
-  }),
-};
-
-const conversionTool: ToolInput = {
-  name: "to_fahrenheit",
-  label: "Convert Celsius to Fahrenheit",
-  description: "Convert a temperature in degrees Celsius to Fahrenheit.",
-  parameters: Type.Object({ celsius: Type.Number() }),
-  execute: async (_, args) => {
-    const { celsius } = args as { celsius: number };
-    return { content: [{ type: "text", text: `${(celsius * 1.8 + 32).toFixed(1)}°F` }] };
-  },
-};
-
-const tools = [weatherTool, conversionTool];
-const input = createInterface({ input: process.stdin, output: process.stdout });
-const answers = input[Symbol.asyncIterator]();
-const approval = new UserApprovalStrategy(tools.map(tool => tool.name), async (call) => {
-  process.stdout.write(`Run ${call.name}(${JSON.stringify(call.arguments)})? Type yes to approve: `);
-  const answer = await answers.next();
-  return !answer.done && answer.value === "yes";
-});
-
+const playground = process.cwd();
+const tools = createCodingTools(playground);
+const systemPrompt = `You are a coding agent working in ${playground}. Read files before changing them. Make focused changes and report what you did.`;
 const storagePath = resolve(process.env.OTTO_SESSION_PATH || `.otto-sessions/deepseek-${randomUUID()}.jsonl`);
-const systemPrompt = "Weather data is simulated. If a tool is refused, stop calling tools and explain what you could complete.";
 const agent = new Agent({
   storage: Storage.Disk,
   storagePath,
   model: "deepseek/deepseek-flash",
-  maxTokens: 1024,
+  maxTokens: 4096,
   systemPrompt,
   tools,
-  guardrails: { tool_execution: [approval] },
 });
 const runtime = new AgentRuntime(agent);
+const input = createInterface({ input: process.stdin, output: process.stdout });
+
+console.log("--- System prompt ---");
+console.log(toolSystemPrompt(agent.systemPrompt, tools));
+console.log();
 
 try {
-  console.log("--- System prompt ---");
-  console.log(toolSystemPrompt(systemPrompt, tools));
-  console.log();
-  await runtime.execute(message, terminalHandler());
-} catch (error) {
-  console.error("DeepSeek request failed:", error instanceof Error ? error.message : error);
-  process.exitCode = 1;
+  while (true) {
+    const message = (await input.question("You: ")).trim();
+    if (!message) continue;
+    if (message === "/exit" || message === "/quit") break;
+    try {
+      await runtime.chat(message, terminalHandler());
+    } catch (error) {
+      console.error("DeepSeek request failed:", error instanceof Error ? error.message : error);
+    }
+  }
 } finally {
   input.close();
   runtime.closeSession();
