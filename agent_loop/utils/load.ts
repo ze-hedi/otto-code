@@ -1,0 +1,122 @@
+import { readFileSync } from "node:fs";
+import type Anthropic from "@anthropic-ai/sdk";
+import type OpenAI from "openai";
+import type { AgentSettings } from "./configs.js";
+import type { Conversation, ToolReply } from "../models/model.js";
+import { ChatExchange, type AgentMessage } from "./messages.js";
+import { Storage, type NodeData } from "./storage.js";
+
+export type LoadOptions = Pick<AgentSettings, "tools" | "guardrails"> & { maxTokens?: number };
+
+type Node = NodeData & { node_id: string; parent_id: string };
+
+export function readSession(path: string, options: LoadOptions) {
+  const file = readFileSync(path, "utf8");
+  const [header, root, ...rows] = file.trimEnd().split("\n").map(line => JSON.parse(line));
+  if (header?.type !== "session" || typeof header.model !== "string" || typeof header.system_prompt !== "string"
+    || root?.type !== "root" || root.parent_id !== null || typeof root.node_id !== "string" || !root.node_id) {
+    throw new Error("Invalid session header or root");
+  }
+  const nodes = new Map<string, Node>();
+  let tip: string = root.node_id;
+  for (const row of rows) {
+    if (typeof row?.node_id !== "string" || !row.node_id || row.node_id === root.node_id || nodes.has(row.node_id)
+      || (row.parent_id !== root.node_id && !nodes.has(row.parent_id))) {
+      throw new Error("Invalid session node or parent");
+    }
+    nodes.set(row.node_id, row);
+    tip = row.node_id;
+  }
+  const branch: Node[] = [];
+  for (let node = nodes.get(tip); node; node = nodes.get(node.parent_id)) branch.push(node);
+  const settings: AgentSettings = {
+    storage: Storage.Disk, storagePath: path, model: header.model, systemPrompt: header.system_prompt,
+    maxTokens: options.maxTokens ?? header.max_tokens ?? 1024,
+    generation: header.generation ?? (header.effort ? { reasoningEffort: header.effort } : undefined),
+    tools: options.tools, guardrails: options.guardrails,
+  };
+  const { messages, replies } = replay(branch.reverse());
+  return { settings, resume: { tip, needsNewline: !file.endsWith("\n") }, messages, history: nativeHistory(settings.model, messages, replies) };
+}
+
+// Rebuild visible messages without executing any recorded calls.
+function replay(branch: Node[]) {
+  const exchange = new ChatExchange();
+  const replies: ToolReply[] = [];
+  let assistant = false;
+  let turn = 0;
+  for (const node of branch) {
+    if (node.type === "message" && node.role === "user") {
+      assistant = false;
+      exchange.record({ type: "agent_start", message: node.text });
+    } else if (node.type === "tool_result") {
+      assistant = false;
+      const call = { id: node.tool_call_id, name: node.tool_name, arguments: {} };
+      if (node.status === "blocked") {
+        exchange.record({ type: "tool_result", call, result: { status: "blocked" } });
+        replies.push({ id: call.id, blocked: true, content: "Tool execution refused." });
+      } else {
+        if (!Array.isArray(node.result?.content)) throw new Error("Invalid recorded tool result");
+        // Legacy logs did not record whether the context guardrail approved this result.
+        const injectIntoContext = node.injectIntoContext === true;
+        exchange.record({ type: "tool_result", call, result: { status: "executed", result: node.result, injectIntoContext } });
+        replies.push({ id: call.id, blocked: !injectIntoContext,
+          content: injectIntoContext ? JSON.stringify(node.result.content) : "Tool result withheld." });
+      }
+    } else {
+      if (!assistant) exchange.record({ type: "turn_start", turn: ++turn });
+      assistant = true;
+      if (node.type === "tool_call") {
+        exchange.record({ type: "tool_call", call: { id: node.tool_call_id, name: node.tool_name, arguments: node.arguments } });
+      } else if (node.type === "thinking" || node.type === "message") {
+        exchange.record({ type: node.type === "thinking" ? "thinking" : "text", text: node.text });
+      } else throw new Error("Unknown session node type");
+    }
+  }
+  return { messages: exchange.messages, replies };
+}
+
+function nativeHistory(model: string, messages: AgentMessage[], replies: ToolReply[]): Conversation["history"] {
+  const anthropic = model.startsWith("anthropic/");
+  const claude: Anthropic.MessageParam[] = [];
+  const openai: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [];
+  let results: Anthropic.ToolResultBlockParam[] = [];
+  let index = 0;
+  const pending = new Set<string>();
+  for (const message of messages) {
+    if (message.role === "toolResult") {
+      const reply = replies[index++];
+      if (!pending.delete(reply.id)) throw new Error("Unmatched tool result");
+      if (anthropic) results.push({ type: "tool_result", tool_use_id: reply.id, content: reply.content, is_error: reply.blocked });
+      else openai.push({ role: "tool", tool_call_id: reply.id, content: reply.content });
+      continue;
+    }
+    if (pending.size) throw new Error("Missing tool result in session");
+    if (results.length) claude.push({ role: "user", content: results });
+    results = [];
+    if (message.role === "user") {
+      if (anthropic) claude.push(message);
+      else openai.push(message);
+      continue;
+    }
+    const calls = message.content.filter(block => block.type === "toolCall");
+    for (const call of calls) pending.add(call.id);
+    if (anthropic) {
+      // Older logs contain visible thinking but no signatures for replay.
+      const content = message.content.filter(block => block.type !== "thinking").map(block =>
+        block.type === "text" ? block : { type: "tool_use" as const, id: block.id, name: block.name, input: block.arguments });
+      if (content.length) claude.push({ role: "assistant", content });
+    } else {
+      const text = message.content.filter(b => b.type === "text").map(b => b.text).join("");
+      const reasoning = message.content.filter(b => b.type === "thinking").map(b => b.thinking).join("");
+      openai.push({ role: "assistant", content: text || null,
+        ...(calls.length && model.startsWith("deepseek/") && reasoning && { reasoning_content: reasoning }),
+        ...(calls.length && { tool_calls: calls.map(call => ({ id: call.id, type: "function" as const,
+          function: { name: call.name, arguments: JSON.stringify(call.arguments) } })) }),
+      });
+    }
+  }
+  if (pending.size) throw new Error("Session ends with unresolved tool calls");
+  if (results.length) claude.push({ role: "user", content: results });
+  return anthropic ? { format: "anthropic", messages: claude } : { format: "openai", messages: openai };
+}

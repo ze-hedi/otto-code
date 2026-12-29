@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { writeFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -52,7 +52,7 @@ test("disk sessions link nodes, batch three turns and flush the remainder", asyn
   assert.equal(read().length, 2);
   await turn("3");
   const [header, root, ...nodes] = read();
-  assert.deepEqual(header, { type: "session", model: base.model, effort: "high",
+  assert.deepEqual(header, { type: "session", model: base.model, max_tokens: 100, generation: { reasoningEffort: "high" }, effort: "high",
     system_prompt: "Hello\n\n## Available tools ##\necho: Echo" });
   assert.equal(root.type, "root");
   assert.equal(root.parent_id, null);
@@ -76,4 +76,62 @@ test("disk sessions link nodes, batch three turns and flush the remainder", asyn
   agent.flush();
   assert.equal(read().length, 22);
   assert.throws(() => new Agent({ ...base, storage: Storage.Disk, storagePath }), /EEXIST/);
+});
+
+test("loadSession restores the last branch, original settings and linked append position", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "otto-load-"));
+  const path = join(dir, "session.jsonl");
+  const key = process.env.DEEPSEEK_API_KEY;
+  process.env.DEEPSEEK_API_KEY = "test";
+  t.after(() => {
+    if (key === undefined) delete process.env.DEEPSEEK_API_KEY;
+    else process.env.DEEPSEEK_API_KEY = key;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const tools = [{ name: "echo", label: "Echo", description: "Echo",
+    execute: async () => { throw new Error("Playback must not run tools"); } }];
+  const original = DeepSeekModel.prototype.stream;
+  t.mock.method(DeepSeekModel.prototype, "stream", function(this: DeepSeekModel, ...args: Parameters<typeof original>) {
+    t.mock.method(this.client.chat.completions, "create", async function* (request: any) {
+      assert.equal(request.model, "test");
+      assert.equal(request.max_tokens, 321);
+      assert.equal(request.reasoning_effort, "high");
+      assert.equal(request.messages[0].content, "Hello\n\n## Available tools ##\necho: Echo");
+      assert.deepEqual(request.messages.map((m: any) => m.role), ["system", "user", "assistant", "tool", "assistant", "user"]);
+      assert.equal(request.messages[3].content, "Tool result withheld.");
+      assert.equal(request.messages[4].content, "saved");
+      yield { choices: [{ delta: { content: "continued" }, finish_reason: "stop" }] };
+    });
+    return original.apply(this, args);
+  });
+  const rows = [
+    { type: "session", model: "deepseek/test", system_prompt: "Hello\n\n## Available tools ##\necho: Echo", effort: "high", max_tokens: 321 },
+    { type: "root", node_id: "r", parent_id: null },
+    { type: "message", node_id: "user", parent_id: "r", role: "user", text: "go" },
+    { type: "tool_call", node_id: "call", parent_id: "user", tool_name: "echo", tool_call_id: "a", arguments: {} },
+    { type: "tool_result", node_id: "result", parent_id: "call", tool_name: "echo", tool_call_id: "a",
+      status: "executed", result: { content: ["secret"] }, injectIntoContext: false },
+    { type: "message", node_id: "old", parent_id: "result", role: "assistant", text: "other branch" },
+    { type: "message", node_id: "tip", parent_id: "result", role: "assistant", text: "saved" },
+  ];
+  const file = rows.map(row => JSON.stringify(row)).join("\n");
+  writeFileSync(path, file);
+  const runtime = AgentRuntime.loadSession(path, { tools });
+  assert.equal(readFileSync(path, "utf8"), file);
+  assert.equal((await runtime.getMessages()).length, 4);
+  const pending = runtime.chat("next");
+  assert.throws(() => runtime.closeSession(), /active session/);
+  await pending;
+  assert.equal(readFileSync(path, "utf8"), file);
+  runtime.closeSession();
+  runtime.closeSession();
+  await assert.rejects(runtime.chat("closed"), /Session is closed/);
+  await assert.rejects(runtime.execute("closed"), /Session is closed/);
+  const after = readFileSync(path, "utf8").trimEnd().split("\n").map(line => JSON.parse(line));
+  assert.deepEqual(after.slice(0, rows.length), rows);
+  assert.equal(after.at(-2).parent_id, "tip");
+  assert.equal(after.at(-1).parent_id, after.at(-2).node_id);
+  assert.deepEqual(await AgentRuntime.loadSession(path).getMessages(), await runtime.getMessages());
+  writeFileSync(path, file.replace('"parent_id":"result"', '"parent_id":"missing"'));
+  assert.throws(() => AgentRuntime.loadSession(path), /parent/);
 });

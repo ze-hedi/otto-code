@@ -1,4 +1,4 @@
-import { SessionLog, Storage } from "./utils/storage.js";
+import { SessionLog, Storage, type ResumePoint } from "./utils/storage.js";
 import { toolSystemPrompt } from "./models/model.js";
 export { Storage } from "./utils/storage.js";
 import { AnthropicModel } from "./models/anthropic.js";
@@ -23,7 +23,7 @@ export class Agent {
   private readonly model: ModelApi;
   private readonly tools = new Map<string, ToolInput>();
 
-  constructor(settings: AgentSettings) {
+  constructor(settings: AgentSettings, resume?: ResumePoint) {
     this.guardrails = new Guardrails(settings.guardrails);
     const separator = settings.model.indexOf("/");
     const provider = settings.model.slice(0, separator);
@@ -42,12 +42,12 @@ export class Agent {
     }
 
     this.model.set_config({ model, maxTokens: settings.maxTokens, generation: settings.generation });
-    if (settings.systemPrompt !== undefined) this.model.set_sys_prompt(settings.systemPrompt);
+    if (settings.systemPrompt !== undefined) this.model.set_sys_prompt(settings.systemPrompt, !!resume);
     for (const tool of settings.tools ?? []) this.set_tool(tool);
     this.storage = settings.storage ?? Storage.None;
     if (settings.storage === Storage.Disk) {
       this.log = new SessionLog(settings.storagePath, settings,
-        toolSystemPrompt(settings.systemPrompt ?? "", this.tools.values()));
+        toolSystemPrompt(settings.systemPrompt ?? "", this.tools.values()), resume);
     }
   }
 
@@ -105,8 +105,8 @@ export class Agent {
     if (signal?.aborted) throw signal.reason;
     const result = await tool.execute(call.id, call.arguments, signal, onUpdate);
     if (signal?.aborted) throw signal.reason;
-    this.log?.toolResult(call, result);
     const injectIntoContext = await this.guardrails.allowContext(call, result, signal);
+    this.log?.toolResult(call, result, injectIntoContext);
     return { status: "executed", result, injectIntoContext };
   }
 }

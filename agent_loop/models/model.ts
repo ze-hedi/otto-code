@@ -53,7 +53,7 @@ export type StreamEvent =
 /** Configuration shared by model providers. */
 export interface ModelApi {
   set_config(config: ModelConfig): void;
-  set_sys_prompt(prompt: string): void;
+  set_sys_prompt(prompt: string, assembled?: boolean): void;
   set_tool(tool: ToolInput): void;
   stream(message: string, conversation?: Conversation): AsyncIterable<StreamEvent>;
 }

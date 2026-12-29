@@ -8,6 +8,7 @@ export class AnthropicModel implements ModelApi {
   readonly client: Anthropic;
   private config?: ModelConfig;
   systemPrompt = "";
+  private assembled = false;
   private readonly toolInputs = new Map<string, ToolInput>();
   tools: Anthropic.Tool[] = [];
 
@@ -24,7 +25,8 @@ export class AnthropicModel implements ModelApi {
     this.config = { ...config };
   }
 
-  set_sys_prompt(prompt: string): void {
+  set_sys_prompt(prompt: string, assembled = false): void {
+    this.assembled = assembled;
     this.systemPrompt = prompt;
   }
 
@@ -49,7 +51,7 @@ export class AnthropicModel implements ModelApi {
   private async *request(messages: Anthropic.MessageParam[], conversation?: Conversation): AsyncIterable<StreamEvent> {
     if (!this.config) throw new Error("Model configuration is required");
     const { model, maxTokens, generation: g = {} } = this.config;
-    const systemPrompt = toolSystemPrompt(this.systemPrompt, this.toolInputs.values());
+    const systemPrompt = this.assembled ? this.systemPrompt : toolSystemPrompt(this.systemPrompt, this.toolInputs.values());
     const stream = this.client.messages.stream({
       model,
       max_tokens: maxTokens,

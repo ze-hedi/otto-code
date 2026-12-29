@@ -10,26 +10,34 @@ export enum Storage {
   Disk = "disk",
 }
 
-type NodeData =
+export type NodeData =
   | { type: "message"; role: "user" | "assistant"; text: string }
   | { type: "thinking"; text: string }
   | { type: "tool_call"; tool_name: string; tool_call_id: string; arguments: unknown }
-  | { type: "tool_result"; tool_name: string; tool_call_id: string; status: "blocked" | "executed"; result?: ToolResult };
+  | { type: "tool_result"; tool_name: string; tool_call_id: string; status: "blocked" | "executed"; injectIntoContext?: boolean; result?: ToolResult };
+
+export interface ResumePoint { tip: string; needsNewline: boolean }
 
 /** One new file per session. The last node is the current branch tip. */
 export class SessionLog {
   private readonly path: string;
-  private parent = randomUUID();
+  private parent: string = randomUUID();
   private readonly lines: string[] = [];
   private pending?: { type: "text" | "thinking"; text: string };
   private turns = 0;
 
-  constructor(path: string, settings: AgentSettings, systemPrompt: string) {
+  constructor(path: string, settings: AgentSettings, systemPrompt: string, resume?: ResumePoint) {
     if (!path?.trim()) throw new Error("Storage.Disk requires a storagePath");
     this.path = resolve(path);
+    if (resume) {
+      this.parent = resume.tip;
+      if (resume.needsNewline) this.lines.push("");
+      return;
+    }
     mkdirSync(dirname(this.path), { recursive: true });
     const header = {
       type: "session", model: settings.model, system_prompt: systemPrompt,
+      max_tokens: settings.maxTokens, generation: settings.generation,
       effort: settings.generation?.reasoningEffort ?? null,
     };
     const root = { type: "root", node_id: this.parent, parent_id: null };
@@ -79,10 +87,10 @@ export class SessionLog {
     }
   }
 
-  toolResult(call: ToolCall, result?: ToolResult): void {
+  toolResult(call: ToolCall, result?: ToolResult, injectIntoContext?: boolean): void {
     this.finishText();
     this.append({ type: "tool_result", tool_name: call.name, tool_call_id: call.id,
-      status: result ? "executed" : "blocked", result });
+      status: result ? "executed" : "blocked", result, injectIntoContext });
   }
 
   completeTurn(): void {

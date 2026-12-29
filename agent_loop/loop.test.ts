@@ -84,27 +84,43 @@ test("Anthropic sends native tool blocks and stops at end_turn", async t => {
   t.mock.method(AnthropicModel.prototype, "stream", function(this: AnthropicModel, ...args: Parameters<typeof original>) {
     t.mock.method(this.client.messages, "stream", ({ messages }: Anthropic.MessageStreamParams) => {
       requests.push(messages);
-      assert.ok(requests.length <= 2);
+      assert.ok(requests.length <= 3);
       return {
         async *[Symbol.asyncIterator]() {
           if (requests.length === 1) yield { type: "content_block_start", index: 0, content_block: block };
+          else yield { type: "content_block_delta", delta: { type: "text_delta", text: "done" } };
           yield { type: "message_delta", delta: { stop_reason: requests.length === 1 ? "tool_use" : "end_turn" } };
           yield { type: "message_stop" };
         },
-        finalMessage: async () => ({ content: [block] }),
+        finalMessage: async () => ({ content: requests.length === 1 ? [block] : [{ type: "text", text: "done" }] }),
       };
     });
     return original.apply(this, args);
   });
-  const runtime = new AgentRuntime(new Agent({ model: "anthropic/test", maxTokens: 100, tools: [echo] }));
-  const events = [];
-  for await (const event of runtime.run("go")) events.push(event);
+  const dir = mkdtempSync(join(tmpdir(), "otto-anthropic-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const storagePath = join(dir, "session.jsonl");
+  const runtime = new AgentRuntime(new Agent({
+    model: "anthropic/test", maxTokens: 100, tools: [echo], storage: Storage.Disk, storagePath,
+  }));
+  const events: object[] = [];
+  await runtime.chat("go", event => { events.push(event); });
+  runtime.closeSession();
+  const resumed = AgentRuntime.loadSession(storagePath, { tools: [echo] });
+  assert.deepEqual(await resumed.getMessages(), await runtime.getMessages());
+  await resumed.chat("again");
+  resumed.closeSession();
+  assert.deepEqual(requests[2], [
+    ...requests[1],
+    { role: "assistant", content: [{ type: "text", text: "done" }] },
+    { role: "user", content: "again" },
+  ]);
   assert.deepEqual(requests[1], [
     { role: "user", content: "go" },
     { role: "assistant", content: [block] },
     { role: "user", content: [{ type: "tool_result", tool_use_id: "abc", content: '["abc"]', is_error: false }] },
   ]);
-  assert.deepEqual(events.at(-1), { type: "finish", reason: "end_turn" });
+  assert.deepEqual(events.at(-1), { type: "agent_end", reason: "end_turn" });
 });
 
 test("callbacks await live tool updates and isolate client events per run", async t => {

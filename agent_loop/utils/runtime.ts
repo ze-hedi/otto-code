@@ -1,4 +1,5 @@
-import type { Agent } from "../agent.js";
+import { Agent } from "../agent.js";
+import { readSession, type LoadOptions } from "./load.js";
 import type { Conversation, StreamEvent, ToolReply, ToolResult } from "../models/model.js";
 
 import { ChatExchange, type AgentMessage } from "./messages.js";
@@ -33,20 +34,57 @@ export class AgentRuntime {
   private history?: Conversation["history"];
   private readonly messages: AgentMessage[] = [];
   private chatting = false;
+  private active = 0;
+  private closed = false;
   private calls: ToolCall[] = [];
 
   constructor(private readonly agent: Agent) {}
+
+  static loadSession(path: string, options: LoadOptions = {}): AgentRuntime {
+    const saved = readSession(path, options);
+    const runtime = new AgentRuntime(new Agent(saved.settings, saved.resume));
+    runtime.history = saved.history;
+    runtime.messages.push(...saved.messages);
+    return runtime;
+  }
+
+  flush(): void {
+    this.agent.flush();
+  }
+
+  /** Flush the final partial batch once, after all runs have finished. */
+  closeSession(): void {
+    if (this.closed) return;
+    if (this.active || this.chatting) throw new Error("Cannot close an active session");
+    this.flush();
+    this.closed = true;
+  }
+
+  private begin(): void {
+    if (this.closed) throw new Error("Session is closed");
+    this.active++;
+  }
 
   get toolCalls(): readonly ToolCall[] {
     return this.calls.slice();
   }
 
-  executeTool(call: ToolCall, signal?: AbortSignal) {
-    return this.agent.executeTool(call, signal);
+  async executeTool(call: ToolCall, signal?: AbortSignal) {
+    this.begin();
+    try {
+      return await this.agent.executeTool(call, signal);
+    } finally {
+      this.active--;
+    }
   }
 
   async *stream(message: string): AsyncIterable<RuntimeEvent> {
-    yield* this.collect(this.agent.stream(message), []);
+    this.begin();
+    try {
+      yield* this.collect(this.agent.stream(message), []);
+    } finally {
+      this.active--;
+    }
   }
 
   /** Run sequential tool rounds until the provider returns a terminal finish reason. */
@@ -89,6 +127,15 @@ export class AgentRuntime {
   }
 
   private async *loop(message: string, emit?: EventCallback, conversation: Conversation = {}): AsyncIterable<RunEvent> {
+    this.begin();
+    try {
+      yield* this.rounds(message, conversation, emit);
+    } finally {
+      this.active--;
+    }
+  }
+
+  private async *rounds(message: string, conversation: Conversation, emit?: EventCallback): AsyncIterable<RunEvent> {
     await emit?.({ type: "agent_start", message });
     let turn = 0;
     let events = this.agent.stream(message, conversation);

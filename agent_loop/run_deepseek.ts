@@ -66,6 +66,6 @@ try {
   process.exitCode = 1;
 } finally {
   input.close();
-  agent.flush();
+  runtime.closeSession();
   console.error(`Session saved to ${storagePath}`);
 }

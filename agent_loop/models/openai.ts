@@ -10,6 +10,7 @@ export class OpenAIModel implements ModelApi {
   readonly client: OpenAI;
   private config?: ModelConfig;
   systemPrompt = "";
+  private assembled = false;
   private readonly toolInputs = new Map<string, ToolInput>();
   tools: OpenAI.Chat.Completions.ChatCompletionTool[] = [];
 
@@ -24,7 +25,8 @@ export class OpenAIModel implements ModelApi {
     this.config = { ...config };
   }
 
-  set_sys_prompt(prompt: string): void {
+  set_sys_prompt(prompt: string, assembled = false): void {
+    this.assembled = assembled;
     this.systemPrompt = prompt;
   }
 
@@ -70,7 +72,7 @@ export class OpenAIModel implements ModelApi {
       ...(g.reasoningEffort !== undefined && { reasoning_effort: g.reasoningEffort as OpenAI.ReasoningEffort }),
       ...(g.thinking !== undefined && { thinking: { type: g.thinking.type } }),
     };
-    const systemPrompt = toolSystemPrompt(this.systemPrompt, this.toolInputs.values());
+    const systemPrompt = this.assembled ? this.systemPrompt : toolSystemPrompt(this.systemPrompt, this.toolInputs.values());
     const stream = await this.client.chat.completions.create({
       model,
       ...(this.provider === "openai" ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens }),
