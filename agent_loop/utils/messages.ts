@@ -60,7 +60,7 @@ export class ChatExchange {
 export function toolReply(id: string, outcome: Extract<RunEvent, { type: "tool_result" }>["result"]): ToolReply {
   if (outcome.status === "blocked") return { id, blocked: true, content: "Tool execution refused." };
   if (!outcome.injectIntoContext) return { id, blocked: true, content: "Tool result withheld." };
-  const failed = outcome.status === "error";
+  const failed = outcome.status !== "executed";
   const content = JSON.stringify(outcome.result.content);
   return { id, blocked: failed, content: failed ? "Tool error: " + content : content };
 }

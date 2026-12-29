@@ -19,7 +19,7 @@ export type RuntimeEvent = Exclude<StreamEvent, { type: "tool_call" }>
 export type RunEvent = RuntimeEvent | {
   type: "tool_result";
   call: ToolCall;
-  result: Awaited<ReturnType<Agent["executeTool"]>>;
+  result: Awaited<ReturnType<Agent["executeTool"]>> | ReturnType<Agent["skipTool"]>;
 };
 
 export type AgentEvent = RunEvent
@@ -284,15 +284,36 @@ export class AgentRuntime {
       }
       if (!calls.length) throw new Error("Tool round ended without a call");
 
+      let terminated = false;
       const replies: ToolReply[] = [];
       for (const batch of this.batches(calls)) {
+        if (terminated) {
+          // Providers require one reply per requested call, even for skipped work.
+          for (const call of batch) {
+            const result = this.agent.skipTool(call);
+            replies.push(toolReply(call.id, result));
+            yield { type: "tool_result", call, result };
+          }
+          continue;
+        }
         for (const call of batch) await emit({ type: "tool_execution_start", call });
         const results = await this.executeWithUpdates(batch, signal, listener && emit);
         for (const [index, result] of results.entries()) {
           const call = batch[index];
+          if (result.status === "executed" && this.agent.terminatesRun(call.name)) terminated = true;
           replies.push(toolReply(call.id, result));
           yield { type: "tool_result", call, result };
         }
+      }
+      if (terminated) {
+        // Native providers attach replies synchronously. The next request is lazy.
+        conversation.next?.(replies);
+        conversation.next = undefined;
+        reason = "tool_termination";
+        await emit({ type: "turn_end", turn, reason });
+        yield { type: "finish", reason };
+        await emit({ type: "agent_end", reason });
+        return;
       }
       await emit({ type: "turn_end", turn, reason });
       events = this.agent.continueWithTools(conversation, replies);

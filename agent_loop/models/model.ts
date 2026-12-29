@@ -24,6 +24,7 @@ export interface ToolInput {
   promptSnippet?: string;
   promptGuidelines?: string[];
   executionMode?: "sequential" | "parallel";
+  /** End the run after a successful batch and skip subsequent tool batches. */
   terminate?: boolean;
   execute: (toolCallId: string, params: unknown, signal?: AbortSignal,
     onUpdate?: (partialResult: ToolResult) => void) => Promise<ToolResult>;

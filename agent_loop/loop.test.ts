@@ -400,3 +400,73 @@ test("external cancellation reaches guardrails and tools and stops the next batc
   assert.deepEqual(calls, ["one"]);
   runtime.closeSession();
 });
+
+test("successful terminal tool finishes its parallel batch, skips later calls and resumes without another request", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "otto-terminate-"));
+  const storagePath = join(dir, "run.jsonl");
+  const key = process.env.DEEPSEEK_API_KEY;
+  process.env.DEEPSEEK_API_KEY = "test";
+  t.after(() => {
+    if (key === undefined) delete process.env.DEEPSEEK_API_KEY;
+    else process.env.DEEPSEEK_API_KEY = key;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const requests: OpenAI.Chat.Completions.ChatCompletionMessageParam[][] = [];
+  const original = DeepSeekModel.prototype.stream;
+  t.mock.method(DeepSeekModel.prototype, "stream", function(this: DeepSeekModel, ...args: Parameters<typeof original>) {
+    t.mock.method(this.client.chat.completions, "create", async function* ({ messages }: OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming) {
+      requests.push(messages);
+      if (requests.length === 1) {
+        const tool_calls = ["submit", "echo", "write"].map((name, index) =>
+          ({ index, id: name, function: { name, arguments: "{}" } }));
+        yield { choices: [{ delta: { tool_calls }, finish_reason: "tool_calls" }] };
+      } else yield { choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] };
+    });
+    return original.apply(this, args);
+  });
+  const execute = t.mock.fn(echo.execute);
+  const runtime = new AgentRuntime(new Agent({
+    model: "deepseek/test", maxTokens: 100, storage: Storage.Disk, storagePath,
+    tools: [{ ...echo, name: "submit", execute, executionMode: "parallel", terminate: true },
+      { ...echo, execute, executionMode: "parallel" }, { ...echo, name: "write", execute }],
+  }));
+  const events: string[] = [];
+  await runtime.chat("submit", event => {
+    if (event.type === "tool_result") events.push(event.result.status);
+    if ("reason" in event) events.push(event.type + "/" + event.reason);
+  });
+  assert.equal(requests.length, 1);
+  assert.deepEqual(execute.mock.calls.map(c => c.arguments[0]), ["submit", "echo"]);
+  assert.deepEqual(events, ["executed", "executed", "skipped", "turn_end/tool_termination",
+    "finish/tool_termination", "agent_end/tool_termination"]);
+  runtime.closeSession();
+  const resumed = AgentRuntime.loadSession(storagePath);
+  assert.deepEqual(await resumed.getMessages(), await runtime.getMessages());
+  await resumed.chat("next");
+  assert.deepEqual(requests[1].filter(m => m.role === "tool").map(m => m.tool_call_id), ["submit", "echo", "write"]);
+  resumed.closeSession();
+});
+
+test("blocked and failed terminal tools allow the model to recover", async t => {
+  const key = process.env.DEEPSEEK_API_KEY;
+  process.env.DEEPSEEK_API_KEY = "test";
+  t.after(() => {
+    if (key === undefined) delete process.env.DEEPSEEK_API_KEY;
+    else process.env.DEEPSEEK_API_KEY = key;
+  });
+  t.mock.method(DeepSeekModel.prototype, "stream", async function* (_: string, conversation: Conversation) {
+    for (const id of ["blocked", "failed"]) yield { type: "tool_call", id, name: "echo", arguments: "{}" };
+    conversation.next = async function* () { yield { type: "finish", reason: "stop" }; };
+    yield { type: "finish", reason: "tool_calls" };
+  });
+  const runtime = new AgentRuntime(new Agent({ model: "deepseek/test", maxTokens: 100,
+    tools: [{ ...echo, terminate: true, execute: async () => { throw new Error("failed"); } }],
+    guardrails: { tool_execution: [{ check: async call => call.id !== "blocked" }] },
+  }));
+  const events: string[] = [];
+  await runtime.execute("go", event => {
+    if (event.type === "tool_result") events.push(event.result.status);
+    if (event.type === "agent_end") events.push(event.reason);
+  });
+  assert.deepEqual(events, ["blocked", "error", "stop"]);
+});

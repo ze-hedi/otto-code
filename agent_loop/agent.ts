@@ -141,6 +141,17 @@ export class Agent {
     this.log?.flush();
   }
 
+  terminatesRun(name: string): boolean {
+    return this.tools.get(name)?.terminate === true;
+  }
+
+  skipTool(call: ToolCall): { status: "skipped"; injectIntoContext: boolean; result: ToolResult } {
+    const outcome = { status: "skipped" as const, injectIntoContext: true,
+      result: { content: ["Skipped because a previous tool ended the run."] } };
+    this.log?.toolResult(call, outcome);
+    return outcome;
+  }
+
   canRunInParallel(name: string): boolean {
     return this.tools.get(name)?.executionMode === "parallel";
   }
