@@ -29,6 +29,8 @@ export type AgentSettings = RequestSettings & (
   systemPrompt?: string;
   /** Paths to skill folders containing SKILL.md. */
   skills?: string[];
+  /** Fresh, memory-only agents exposed as tools to this agent. */
+  subagents?: import("../subagents.js").SubagentConfig[];
   tools?: ToolInput[];
   guardrails?: GuardrailSettings;
 };

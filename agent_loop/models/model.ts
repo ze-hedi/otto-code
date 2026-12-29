@@ -26,6 +26,8 @@ export interface ToolInput {
   validateArguments?: (args: unknown) => string | undefined;
   promptSnippet?: string;
   promptGuidelines?: string[];
+  /** Omit from the generic tool prompt when advertised in a dedicated section. */
+  promptInTools?: boolean;
   executionMode?: "sequential" | "parallel";
   /** End the run after a successful batch and skip subsequent tool batches. */
   terminate?: boolean;
@@ -40,7 +42,7 @@ export function toolParameters(tool: ToolInput): Record<string, unknown> {
 }
 
 export function toolSystemPrompt(prompt: string, tools: Iterable<ToolInput>): string {
-  const entries = Array.from(tools, tool => [
+  const entries = Array.from(tools).filter(tool => tool.promptInTools !== false).map(tool => [
     tool.promptSnippet ?? `${tool.name}: ${tool.description}`,
     ...(tool.promptGuidelines ?? []).map(guideline => `- ${guideline}`),
   ].join("\n"));

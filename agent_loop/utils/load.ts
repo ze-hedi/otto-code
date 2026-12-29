@@ -8,7 +8,7 @@ import type { Conversation, ToolReply } from "../models/model.js";
 import { ChatExchange, toolReply, type AgentMessage } from "./messages.js";
 import { Storage, type NodeData } from "./storage.js";
 
-export type LoadOptions = Pick<AgentSettings, "tools" | "guardrails" | "maxRetries" | "timeoutMs" | "compaction" | "contextWindow"> & { maxTokens?: number };
+export type LoadOptions = Pick<AgentSettings, "tools" | "subagents" | "guardrails" | "maxRetries" | "timeoutMs" | "compaction" | "contextWindow"> & { maxTokens?: number };
 
 type Node = NodeData & { node_id: string; parent_id: string };
 
@@ -38,7 +38,7 @@ export function readSession(path: string, options: LoadOptions) {
     generation: header.generation ?? (header.effort ? { reasoningEffort: header.effort } : undefined),
     contextWindow: options.contextWindow ?? header.contextWindow,
     compaction: { ...header.compaction, ...options.compaction },
-    tools: options.tools, guardrails: options.guardrails,
+    tools: options.tools, subagents: options.subagents, guardrails: options.guardrails,
   };
   const metrics = new SessionMetrics();
   const checkpoint = branch.find(node => node.type === "compaction");

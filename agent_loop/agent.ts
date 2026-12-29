@@ -17,6 +17,7 @@ import type { ToolResult } from "./models/model.js";
 import type { ToolCall } from "./utils/runtime.js";
 import { Guardrails } from "./utils/guardrails.js";
 import { loadSkills, skillSystemPrompt } from "./utils/skills.js";
+import { createSubagentTools, subagentSystemPrompt } from "./subagents.js";
 
 export type { TokenUsage, UsageAdapter } from "./models/usage.js";
 export type { AgentSettings } from "./utils/configs.js";
@@ -72,10 +73,18 @@ export class Agent {
       default: throw new Error(`Unknown model provider: ${provider}`);
     }
 
-    this.systemPrompt = resume ? settings.systemPrompt ?? "" : skillSystemPrompt(settings.systemPrompt ?? "", loadSkills(settings.skills));
+    const subagentTools = createSubagentTools(settings.subagents ?? []);
+    const configuredTools = settings.tools ?? [];
+    const names = new Set(configuredTools.map(tool => tool.name));
+    for (const tool of subagentTools) {
+      if (names.has(tool.name)) throw new Error(`Subagent name conflicts with a tool: ${tool.name}`);
+      names.add(tool.name);
+    }
+    this.systemPrompt = resume ? settings.systemPrompt ?? "" : subagentSystemPrompt(
+      skillSystemPrompt(settings.systemPrompt ?? "", loadSkills(settings.skills)), settings.subagents ?? []);
     this.model.set_config(config);
     if (this.systemPrompt) this.model.set_sys_prompt(this.systemPrompt, !!resume);
-    for (const tool of settings.tools ?? []) this.set_tool(tool);
+    for (const tool of [...configuredTools, ...subagentTools]) this.set_tool(tool);
     this.storage = settings.storage ?? Storage.None;
     if (settings.storage === Storage.Disk) {
       this.log = new SessionLog(settings.storagePath, settings,
