@@ -5,6 +5,9 @@ import type { AgentRuntime, ContextWindow } from "../../agent_loop/utils/runtime
 import { applyEvent, compactionBlock, failRunningTools, type Block, type Exchange } from "./session.js";
 import { Markdown } from "./markdown.js";
 import { Banner } from "./banner.js";
+import { AgentsPanel } from "./agent-info.js";
+import { loadModelOptions, saveAgentModel } from "./agent-config.js";
+import type { AgentSettings } from "../../agent_loop/utils/configs.js";
 import { EditView, WriteView } from "./code-view.js";
 
 type ToolBlock = Extract<Block, { kind: "tool" }>;
@@ -260,10 +263,25 @@ function ChatSpace({ cwd, exchanges, waitingId, onToolFocus }: { cwd: string; ex
   </Box>;
 }
 
-export function App({ runtime, cwd, model, effort, initialExchanges = [] }: { runtime: AgentRuntime; cwd: string; model: string; effort?: string; initialExchanges?: Exchange[] }) {
+export function App({ runtime, cwd, model, effort, agent: initialAgent, agentPath, initialExchanges = [] }: { runtime: AgentRuntime; cwd: string; model: string; effort?: string; agent: AgentSettings; agentPath?: string; initialExchanges?: Exchange[] }) {
   const { exit } = useApp();
   const { rows } = useWindowSize();
   const [input, setInput] = useState("");
+  const [showAgents, setShowAgents] = useState(false);
+  // Edits made in /agents; the running agent keeps its settings until the next start.
+  const [agent, setAgent] = useState(initialAgent);
+  const [models] = useState(() => { try { return loadModelOptions(); } catch { return []; } });
+  const changeModel = (next: string, subagent?: number) => {
+    if (!agentPath) return "Start with --agent <file>.json to save model changes";
+    try {
+      saveAgentModel(agentPath, next, subagent);
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+    setAgent(previous => subagent === undefined ? { ...previous, model: next }
+      : { ...previous, subagents: previous.subagents?.map((item, index) => index === subagent ? { ...item, model: next } : item) });
+    return undefined;
+  };
   const [completed, setCompleted] = useState<Exchange[]>(initialExchanges);
   const [active, setActive] = useState<Exchange | null>(null);
   const [status, setStatus] = useState("Ready");
@@ -303,6 +321,10 @@ export function App({ runtime, cwd, model, effort, initialExchanges = [] }: { ru
     if (!message || busy.current) return;
     setInput("");
     if (message === "/exit" || message === "/quit") return leave();
+    if (message === "/agents") {
+      setShowAgents(true);
+      return;
+    }
     const compact = message === "/compact" || message.startsWith("/compact ");
     busy.current = true;
     const exchange: Exchange = { id: ++nextId.current, prompt: message, blocks: [] };
@@ -358,10 +380,10 @@ export function App({ runtime, cwd, model, effort, initialExchanges = [] }: { ru
   };
 
   return <Box flexDirection="column" height={Math.max(8, rows)}>
-    <ChatSpace cwd={cwd} exchanges={active ? [...completed, active] : completed} waitingId={active?.id ?? null} onToolFocus={setToolFocused} />
-    <Box paddingX={1} flexShrink={0}><Text color="gray">{status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · /compact · /exit quit</Text></Box>
+    {showAgents ? <AgentsPanel settings={agent} systemPrompt={runtime.getSystemPrompt()} models={models} onModelChange={changeModel} onClose={() => setShowAgents(false)} /> : <ChatSpace cwd={cwd} exchanges={active ? [...completed, active] : completed} waitingId={active?.id ?? null} onToolFocus={setToolFocused} />}
+    <Box paddingX={1} flexShrink={0}><Text color="gray">{status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · /agents · /compact · /exit quit</Text></Box>
     <Box paddingX={1} flexShrink={0} borderStyle="single" borderColor="gray" borderLeft={false} borderRight={false}>
-      <Text color="green">❯ </Text><TextInput value={input} onChange={setInput} onSubmit={submit} focus={!busy.current && !toolFocused} placeholder={busy.current ? "Agent is working…" : "Message Otto…"} />
+      <Text color="green">❯ </Text><TextInput value={input} onChange={setInput} onSubmit={submit} focus={!busy.current && !toolFocused && !showAgents} placeholder={busy.current ? "Agent is working…" : "Message Otto…"} />
     </Box>
     <Box paddingX={1} flexShrink={0} justifyContent="space-between"><Text color="gray">{model} · effort: {effort ?? "default"}</Text><Text color="blue">{contextLabel(context)}</Text></Box>
   </Box>;

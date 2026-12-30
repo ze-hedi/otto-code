@@ -34,6 +34,8 @@ export class Agent {
   private readonly model: ModelApi;
   private readonly tools = new Map<string, ToolInput>();
   readonly systemPrompt: string;
+  /** The prompt the model receives, including injected skills, subagents, and tool guidelines. */
+  readonly assembledSystemPrompt: string;
 
   constructor(settings: AgentSettings, resume?: ResumePoint) {
     if (settings.contextWindow !== undefined && (!Number.isSafeInteger(settings.contextWindow) || settings.contextWindow <= 0)) {
@@ -86,10 +88,11 @@ export class Agent {
     this.model.set_config(config);
     if (this.systemPrompt) this.model.set_sys_prompt(this.systemPrompt, !!resume);
     for (const tool of [...configuredTools, ...subagentTools]) this.set_tool(tool);
+    this.assembledSystemPrompt = resume ? this.systemPrompt : toolSystemPrompt(this.systemPrompt, this.tools.values());
     this.storage = settings.storage ?? Storage.None;
     if (settings.storage === Storage.Disk) {
       this.log = new SessionLog(settings.storagePath, settings,
-        toolSystemPrompt(this.systemPrompt, this.tools.values()), resume);
+        this.assembledSystemPrompt, resume);
     }
   }
 

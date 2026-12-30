@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { Type } from "@sinclair/typebox";
-import type { ToolInput } from "../models/model.js";
+import { toolSystemPrompt, type ToolInput } from "../models/model.js";
+import { loadSkills, skillSystemPrompt } from "../utils/skills.js";
 import type { GenerationSettings } from "../utils/configs.js";
 import type { AgentEvent } from "../utils/runtime.js";
 import { Storage } from "../utils/storage.js";
@@ -37,6 +38,16 @@ export function subagentSystemPrompt(prompt: string, subagents: SubagentConfig[]
 }
 
 /** Each tool call creates a fresh child runtime; no history is shared between calls. */
+function subagentTools(config: SubagentConfig): ToolInput[] {
+  const builtIn = createCodingTools(resolve(config.playground)).filter(tool => config.builtInTools?.includes(tool.name as "read" | "write" | "edit" | "bash"));
+  return [...builtIn, ...(config.tools ?? [])];
+}
+
+/** The prompt a subagent's model receives, matching what its child Agent assembles. */
+export function subagentAssembledSystemPrompt(config: SubagentConfig): string {
+  return toolSystemPrompt(skillSystemPrompt(config.systemPrompt, loadSkills(config.skills)), subagentTools(config));
+}
+
 export function createSubagentTools(configs: SubagentConfig[], sessionPath?: (toolCallId: string) => string | undefined): ToolInput[] {
   const names = new Set<string>();
   return configs.map(config => {
@@ -48,9 +59,7 @@ export function createSubagentTools(configs: SubagentConfig[], sessionPath?: (to
     }
     if (config.maxTokens !== undefined && (!Number.isSafeInteger(config.maxTokens) || config.maxTokens <= 0)) throw new Error(`Subagent ${config.name} requires positive maxTokens`);
     if (config.guidelines?.some(guideline => !guideline.trim())) throw new Error(`Subagent ${config.name} has an empty guideline`);
-    const playground = resolve(config.playground);
-    const builtIn = createCodingTools(playground).filter(tool => config.builtInTools?.includes(tool.name as "read" | "write" | "edit" | "bash"));
-    const childTools = [...builtIn, ...(config.tools ?? [])];
+    const childTools = subagentTools(config);
     if (new Set(childTools.map(tool => tool.name)).size !== childTools.length) throw new Error(`Subagent ${config.name} has duplicate tools`);
     return {
       name: config.name,

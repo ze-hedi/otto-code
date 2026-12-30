@@ -118,6 +118,10 @@ export class AgentRuntime {
     return this.metrics.usage && { ...this.metrics.usage };
   }
 
+  getSystemPrompt(): string {
+    return this.agent.assembledSystemPrompt;
+  }
+
   getContextWindow(): ContextWindow {
     return this.metrics.window(this.agent.contextWindow, this.history);
   }

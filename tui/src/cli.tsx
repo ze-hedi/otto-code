@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { render } from "ink";
 import { Agent, Storage } from "../../agent_loop/agent.js";
+import type { AgentSettings } from "../../agent_loop/utils/configs.js";
 import { createCodingTools } from "../../agent_loop/utils/tools.js";
 import { AgentRuntime } from "../../agent_loop/utils/runtime.js";
 import { cliPathsFromArgs, loadAgentConfig } from "./agent-config.js";
@@ -26,7 +27,7 @@ try {
   const effort = saved ? saved.generation?.reasoningEffort : generation?.reasoningEffort;
   const initialExchanges = resumePath ? loadTranscript(storagePath) : [];
   const tools = createCodingTools(cwd).filter(tool => !custom || custom.builtInTools.includes(tool.name as "read" | "write" | "edit" | "bash"));
-  const runtime = resumePath ? AgentRuntime.loadSession(storagePath, { tools, subagents: custom?.subagents }) : new AgentRuntime(new Agent({
+  const settings: AgentSettings = saved ? { ...saved, tools, subagents: custom?.subagents } : {
     storage: Storage.Disk,
     storagePath,
     model,
@@ -37,9 +38,10 @@ try {
     subagents: custom?.subagents,
     systemPrompt: custom?.systemPrompt ?? `You are a coding agent working in ${cwd}. Read files before changing them. Make focused changes and report what you did.`,
     tools,
-  }));
+  };
+  const runtime = resumePath ? AgentRuntime.loadSession(storagePath, { tools, subagents: custom?.subagents }) : new AgentRuntime(new Agent(settings));
   try {
-    const app = render(<App runtime={runtime} cwd={cwd} model={model} effort={effort} initialExchanges={initialExchanges} />, { exitOnCtrlC: false, alternateScreen: true });
+    const app = render(<App runtime={runtime} cwd={cwd} model={model} effort={effort} agent={settings} agentPath={agentPath} initialExchanges={initialExchanges} />, { exitOnCtrlC: false, alternateScreen: true });
     await app.waitUntilExit();
   } finally {
     runtime.closeSession();

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import type { AgentSettings } from "../../agent_loop/agent.js";
 import type { SubagentConfig } from "../../agent_loop/patterns/subagents.js";
@@ -112,4 +112,25 @@ export function loadAgentConfig(path: string): CliAgentConfig {
     builtInTools: (config.builtInTools as CodingTool[] | undefined) ?? [...codingTools],
     subagents: parseSubagents(config.subagents, file),
   };
+}
+
+export interface ModelOption { provider: string; name: string }
+
+/** Model choices for the /agents picker, read from models.json at the repo root. */
+export function loadModelOptions(file = resolve(import.meta.dirname, "../../models.json")): ModelOption[] {
+  const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
+  if (!Array.isArray(raw) || raw.some(item => typeof item?.provider !== "string" || typeof item?.name !== "string")) {
+    throw new Error(`${file} must be an array of { provider, name } objects`);
+  }
+  return raw as ModelOption[];
+}
+
+/** Writes a new model into the agent config file; subagent is an index into its subagents. */
+export function saveAgentModel(path: string, model: string, subagent?: number): void {
+  const file = resolve(path);
+  const config = JSON.parse(readFileSync(file, "utf8")) as { model: string; subagents?: { model: string }[] };
+  if (subagent === undefined) config.model = model;
+  else if (config.subagents?.[subagent]) config.subagents[subagent].model = model;
+  else throw new Error(`No subagent ${subagent} in ${file}`);
+  writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`, "utf8");
 }
