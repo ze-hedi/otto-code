@@ -121,7 +121,7 @@ function Transcript({ exchange, waiting, expanded, selected, register, registerP
   registerPanel: (key: string, panel: ScrollPanel | null) => void;
 }) {
   return <Box flexDirection="column" marginBottom={1}>
-    <Text color="green" bold>❯ {exchange.prompt}</Text>
+    <Text color="white" bold>❯ {exchange.prompt}</Text>
     {waiting && exchange.blocks.length === 0 && <WaitingIndicator />}
     {exchange.blocks.map((block, index) => {
       if (block.kind !== "tool") return <ResultBlock key={index} block={block} />;
@@ -140,33 +140,17 @@ function ChatSpace({ cwd, exchanges, waitingId, onToolFocus }: { cwd: string; ex
   const viewport = useBoxMetrics(viewportRef);
   const content = useBoxMetrics(contentRef);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const [collapsedRunning, setCollapsedRunning] = useState<Set<string>>(() => new Set());
   const [selected, setSelected] = useState<string | null>(null);
   const toolBlocks: Map<string, ToolBlock> = new Map(exchanges.flatMap(exchange => exchange.blocks.filter((block): block is ToolBlock => block.kind === "tool")
     .map(block => [`${exchange.id}:${block.id}`, block] as const)));
   const toolKeys = [...toolBlocks.keys()];
-  const visible = new Set(expanded);
-  for (const [key, block] of toolBlocks) {
-    if (block.child !== undefined && block.status === "running" && !collapsedRunning.has(key)) visible.add(key);
-  }
-  const toggle = (key: string) => {
-    const block = toolBlocks.get(key);
-    if (block?.child !== undefined && block.status === "running") {
-      setCollapsedRunning(previous => {
-        const next = new Set(previous);
-        if (next.has(key)) next.delete(key);
-        else next.add(key);
-        return next;
-      });
-    } else {
-      setExpanded(previous => {
-        const next = new Set(previous);
-        if (next.has(key)) next.delete(key);
-        else next.add(key);
-        return next;
-      });
-    }
-  };
+  const visible = expanded;
+  const toggle = (key: string) => setExpanded(previous => {
+    const next = new Set(previous);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    return next;
+  });
   const select = (key: string | null) => {
     setSelected(key);
     onToolFocus(key !== null);
