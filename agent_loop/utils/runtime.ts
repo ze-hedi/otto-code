@@ -132,6 +132,20 @@ export class AgentRuntime {
     return this.metrics.usage && { ...this.metrics.usage };
   }
 
+  /** Takes effect on the next user message; a running turn keeps its model. */
+  setModel(model: string, contextWindow?: number): void {
+    this.agent.setModel(model, contextWindow);
+  }
+
+  setEffort(effort: Parameters<Agent["setEffort"]>[0]): void {
+    this.agent.setEffort(effort);
+  }
+
+  /** Includes a change not yet applied to a running turn. */
+  getModel(): { model: string; generation: Agent["generation"]; contextWindow?: number } {
+    return { model: this.agent.modelId, generation: this.agent.generation, contextWindow: this.agent.contextWindow };
+  }
+
   getSystemPrompt(): string {
     return this.agent.assembledSystemPrompt;
   }

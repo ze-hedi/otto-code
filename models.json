@@ -1,15 +1,15 @@
 [
-  {"provider": "deepseek", "name": "deepseek-flash"},
-  {"provider": "openrouter", "name": "z-ai/glm-5.3:free"},
-  {"provider": "openrouter", "name": "prime-intellect/intellect-4:free"},
-  {"provider": "openrouter", "name": "particle-ai/particle-1:free"},
-  {"provider": "openrouter", "name": "nvidia/nemotron-3-ultra-550b-a55b:free"},
-  {"provider": "openrouter", "name": "nvidia/nemotron-3.5-lightning:free"},
-  {"provider": "openrouter", "name": "nvidia/nemotron-3.5-super-vl:free"},
-  {"provider": "openrouter", "name": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"},
-  {"provider": "openrouter", "name": "scaledown/toolcall:free"},
-  {"provider": "openrouter", "name": "recursive/flint-v1.1:free"},
-  {"provider": "openrouter", "name": "google/gemma-4-31b-it:free"},
-  {"provider": "openrouter", "name": "google/gemma-4-26b-a4b-it:free"},
-  {"provider": "openrouter", "name": "liquid/lfm-3-1.7b:free"}
+  {"provider": "deepseek", "name": "deepseek-flash", "context_window": 1000000},
+  {"provider": "openrouter", "name": "z-ai/glm-5.3:free", "context_window": 1048576},
+  {"provider": "openrouter", "name": "prime-intellect/intellect-4:free", "context_window": 1048576},
+  {"provider": "openrouter", "name": "particle-ai/particle-1:free", "context_window": 1048576},
+  {"provider": "openrouter", "name": "nvidia/nemotron-3-ultra-550b-a55b:free", "context_window": 1000000},
+  {"provider": "openrouter", "name": "nvidia/nemotron-3.5-lightning:free", "context_window": 1000000},
+  {"provider": "openrouter", "name": "nvidia/nemotron-3.5-super-vl:free", "context_window": 1000000},
+  {"provider": "openrouter", "name": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", "context_window": 256000},
+  {"provider": "openrouter", "name": "scaledown/toolcall:free", "context_window": 1000000},
+  {"provider": "openrouter", "name": "recursive/flint-v1.1:free", "context_window": 262144},
+  {"provider": "openrouter", "name": "google/gemma-4-31b-it:free", "context_window": 262144},
+  {"provider": "openrouter", "name": "google/gemma-4-26b-a4b-it:free", "context_window": 262144},
+  {"provider": "openrouter", "name": "liquid/lfm-3-1.7b:free", "context_window": 262144}
 ]

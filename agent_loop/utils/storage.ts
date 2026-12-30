@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { TokenUsage } from "../models/usage.js";
 import type { StreamEvent, ToolResult } from "../models/model.js";
-import type { AgentSettings } from "./configs.js";
+import type { AgentSettings, GenerationSettings } from "./configs.js";
 import type { RunEvent, ToolCall } from "./runtime.js";
 
 export enum Storage {
@@ -186,6 +186,12 @@ export class SessionLog {
     this.append({ type: "tool_result", tool_name: call.name, tool_call_id: call.id,
       ...outcome });
     this.callNodes.delete(call.id);
+  }
+
+  /** Outside the node tree: the latest settings row wins on resume, whatever branch is restored. */
+  settings(model: string, generation?: GenerationSettings, contextWindow?: number): void {
+    this.entries.push(JSON.parse(JSON.stringify({ type: "settings", model, generation, contextWindow,
+      effort: generation?.reasoningEffort ?? null })));
   }
 
   completeTurn(): void {

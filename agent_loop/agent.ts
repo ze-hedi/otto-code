@@ -12,7 +12,8 @@ import { DeepSeekModel } from "./models/deepseek.js";
 import { OpenAIModel } from "./models/openai.js";
 import { OpenRouterModel } from "./models/openrouter.js";
 import { validateModelConfig } from "./utils/configs.js";
-import type { AgentSettings } from "./utils/configs.js";
+import type { AgentSettings, GenerationSettings, ModelConfig } from "./utils/configs.js";
+import { convertHistory } from "./utils/history.js";
 import type { Conversation, ModelApi, ToolReply, StreamEvent, ToolInput } from "./models/model.js";
 import type { ToolResult } from "./models/model.js";
 import type { ToolCall } from "./utils/runtime.js";
@@ -25,14 +26,19 @@ export type { AgentSettings } from "./utils/configs.js";
 
 /** Makes a single streaming model request per call. */
 export class Agent {
-  readonly contextWindow?: number;
-  readonly compactor: Compactor;
+  contextWindow?: number;
+  compactor: Compactor;
+  private readonly compaction?: AgentSettings["compaction"];
   private readonly summarize: (request: SummaryRequest) => Promise<string>;
   readonly storage: Storage;
   private readonly log?: SessionLog;
   private streaming = false;
   readonly guardrails: Guardrails;
-  private readonly model: ModelApi;
+  private model: ModelApi;
+  private config: ModelConfig;
+  private modelName: string;
+  /** A model or effort change waiting for the next user message, so a running turn keeps its provider. */
+  private pending?: { model: string; generation?: GenerationSettings };
   private readonly tools = new Map<string, ToolInput>();
   private readonly maxRetries: number;
   readonly systemPrompt: string;
@@ -44,9 +50,10 @@ export class Agent {
       throw new Error("contextWindow must be a positive integer");
     }
     this.contextWindow = settings.contextWindow;
+    this.compaction = settings.compaction;
     this.compactor = new Compactor(settings.contextWindow, settings.compaction);
     this.summarize = async ({ systemPrompt, prompt, maxTokens, signal, reportUsage }) => {
-      const agent = new Agent({ model: settings.model, maxTokens, systemPrompt,
+      const agent = new Agent({ model: this.modelName, maxTokens, systemPrompt,
         maxRetries: settings.maxRetries, timeoutMs: settings.timeoutMs });
       let text = "";
       for await (const event of agent.stream(prompt, undefined, signal)) {
@@ -60,23 +67,11 @@ export class Agent {
     };
     this.guardrails = new Guardrails(settings.guardrails);
     this.maxRetries = settings.maxRetries ?? 3;
-    const separator = settings.model.indexOf("/");
-    const provider = settings.model.slice(0, separator);
-    const model = settings.model.slice(separator + 1);
-    if (separator <= 0 || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]*(\/[a-zA-Z0-9][a-zA-Z0-9._:-]*)*$/.test(model)) {
-      throw new Error('Model must use the format "provider/model"');
-    }
-    const config = { model, maxTokens: settings.maxTokens, generation: settings.generation,
-      maxRetries: settings.maxRetries, timeoutMs: settings.timeoutMs };
-    validateModelConfig(config);
-
-    switch (provider) {
-      case "openai": this.model = new OpenAIModel(); break;
-      case "anthropic": this.model = new AnthropicModel(); break;
-      case "openrouter": this.model = new OpenRouterModel(); break;
-      case "deepseek": this.model = new DeepSeekModel(); break;
-      default: throw new Error(`Unknown model provider: ${provider}`);
-    }
+    this.modelName = settings.model;
+    const { config, api } = Agent.modelApi(settings.model, { maxTokens: settings.maxTokens, generation: settings.generation,
+      maxRetries: settings.maxRetries, timeoutMs: settings.timeoutMs });
+    this.config = config;
+    this.model = api;
 
     const subagentTools = createSubagentTools(settings.subagents ?? [], settings.storage && settings.storage !== Storage.None
       ? toolCallId => this.log?.subagentStorage(toolCallId) : undefined);
@@ -88,7 +83,6 @@ export class Agent {
     }
     this.systemPrompt = resume ? settings.systemPrompt ?? "" : subagentSystemPrompt(
       skillSystemPrompt(settings.systemPrompt ?? "", loadSkills(settings.skills)), settings.subagents ?? []);
-    this.model.set_config(config);
     if (this.systemPrompt) this.model.set_sys_prompt(this.systemPrompt, !!resume);
     for (const tool of [...configuredTools, ...subagentTools]) this.set_tool(tool);
     this.assembledSystemPrompt = resume ? this.systemPrompt : toolSystemPrompt(this.systemPrompt, this.tools.values());
@@ -96,6 +90,77 @@ export class Agent {
     if (this.storage !== Storage.None) {
       this.log = new SessionLog(settings, this.assembledSystemPrompt, resume);
     }
+  }
+
+  private static modelApi(name: string, settings: Omit<ModelConfig, "model">): { config: ModelConfig; api: ModelApi } {
+    const separator = name.indexOf("/");
+    const provider = name.slice(0, separator);
+    const model = name.slice(separator + 1);
+    if (separator <= 0 || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]*(\/[a-zA-Z0-9][a-zA-Z0-9._:-]*)*$/.test(model)) {
+      throw new Error('Model must use the format "provider/model"');
+    }
+    const config = { ...settings, model };
+    validateModelConfig(config);
+    let api: ModelApi;
+    switch (provider) {
+      case "openai": api = new OpenAIModel(); break;
+      case "anthropic": api = new AnthropicModel(); break;
+      case "openrouter": api = new OpenRouterModel(); break;
+      case "deepseek": api = new DeepSeekModel(); break;
+      default: throw new Error(`Unknown model provider: ${provider}`);
+    }
+    api.set_config(config);
+    return { config, api };
+  }
+
+  /** The model the next user message goes to. */
+  get modelId(): string {
+    return this.pending?.model ?? this.modelName;
+  }
+
+  get generation(): GenerationSettings | undefined {
+    return this.pending ? this.pending.generation : this.config.generation;
+  }
+
+  /** Switches model from the next user message; history is converted when the provider format changes.
+   * A context window, when given, applies at once so the context meter and compaction use it. */
+  setModel(model: string, contextWindow?: number): void {
+    if (contextWindow !== undefined && (!Number.isSafeInteger(contextWindow) || contextWindow <= 0)) {
+      throw new Error("contextWindow must be a positive integer");
+    }
+    // Anthropic takes thinking budgets, not an effort level.
+    const { reasoningEffort, ...rest } = this.generation ?? {};
+    const generation = model.startsWith("anthropic/") ? rest : { ...rest, ...(reasoningEffort && { reasoningEffort }) };
+    this.change(model, Object.keys(generation).length ? generation : undefined, contextWindow);
+    if (contextWindow !== undefined) {
+      this.contextWindow = contextWindow;
+      this.compactor = new Compactor(contextWindow, this.compaction);
+    }
+  }
+
+  setEffort(effort: NonNullable<GenerationSettings["reasoningEffort"]>): void {
+    this.change(this.modelId, { ...this.generation, reasoningEffort: effort });
+  }
+
+  private change(model: string, generation?: GenerationSettings, contextWindow = this.contextWindow): void {
+    // Build once to validate; the real swap waits for the next user message.
+    Agent.modelApi(model, { ...this.config, generation });
+    this.pending = { model, generation };
+    this.log?.settings(model, generation, contextWindow);
+    if (!this.streaming) this.log?.flush();
+  }
+
+  private applyPending(conversation?: Conversation): void {
+    if (!this.pending) return;
+    const { model, generation } = this.pending;
+    this.pending = undefined;
+    const { config, api } = Agent.modelApi(model, { ...this.config, generation });
+    if (this.assembledSystemPrompt) api.set_sys_prompt(this.assembledSystemPrompt, true);
+    for (const tool of this.tools.values()) api.set_tool(tool);
+    this.model = api;
+    this.config = config;
+    this.modelName = model;
+    if (conversation?.history) conversation.history = convertHistory(conversation.history, model);
   }
 
   set_tool(tool: ToolInput): void {
@@ -119,6 +184,7 @@ export class Agent {
   }
 
   stream(message: string, conversation?: Conversation, signal?: AbortSignal, standalone = false): AsyncIterable<StreamEvent> {
+    this.applyPending(conversation);
     const events = this.providerStream(() => this.model.stream(message, conversation, signal), signal);
     return this.log ? this.recordStream(events, this.log, message, standalone) : events;
   }

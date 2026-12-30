@@ -114,13 +114,19 @@ export function loadAgentConfig(path: string): CliAgentConfig {
   };
 }
 
-export interface ModelOption { provider: string; name: string }
+export interface ModelOption { provider: string; name: string; context_window?: number }
+
+/** The context window models.json lists for a "provider/name" model. */
+export function modelContextWindow(options: ModelOption[], model: string): number | undefined {
+  return options.find(option => `${option.provider}/${option.name}` === model)?.context_window;
+}
 
 /** Model choices for the /agents picker, read from models.json at the repo root. */
 export function loadModelOptions(file = resolve(import.meta.dirname, "../../models.json")): ModelOption[] {
   const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
-  if (!Array.isArray(raw) || raw.some(item => typeof item?.provider !== "string" || typeof item?.name !== "string")) {
-    throw new Error(`${file} must be an array of { provider, name } objects`);
+  if (!Array.isArray(raw) || raw.some(item => typeof item?.provider !== "string" || typeof item?.name !== "string"
+    || (item.context_window !== undefined && (!Number.isSafeInteger(item.context_window) || item.context_window <= 0)))) {
+    throw new Error(`${file} must be an array of { provider, name, context_window? } objects`);
   }
   return raw as ModelOption[];
 }

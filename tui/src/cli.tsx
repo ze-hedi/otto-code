@@ -7,7 +7,7 @@ import { Agent, Storage } from "../../agent_loop/agent.js";
 import type { AgentSettings } from "../../agent_loop/utils/configs.js";
 import { createCodingTools } from "../../agent_loop/utils/tools.js";
 import { AgentRuntime } from "../../agent_loop/utils/runtime.js";
-import { cliPathsFromArgs, loadAgentConfig } from "./agent-config.js";
+import { cliPathsFromArgs, loadAgentConfig, loadModelOptions, modelContextWindow } from "./agent-config.js";
 import { loadTranscript } from "./session.js";
 import { readSession } from "../../agent_loop/utils/load.js";
 import { App } from "./app.js";
@@ -20,6 +20,8 @@ try {
   const storagePath = resumePath ? resolve(cwd, resumePath) : resolve(cwd, `.otto-sessions/${randomUUID()}.jsonl`);
   const saved = resumePath ? readSession(storagePath, {}).settings : undefined;
   const model = saved ? saved.model : custom?.model ?? process.env.OTTO_MODEL ?? "deepseek/deepseek-flash";
+  const listedWindow = (() => { try { return modelContextWindow(loadModelOptions(), model); } catch { return undefined; } })();
+  const contextWindow = saved ? saved.contextWindow ?? listedWindow : custom?.contextWindow ?? listedWindow;
   // DECISION: default effort to medium; Anthropic has no reasoningEffort setting yet.
   const generation = model.startsWith("anthropic/") || custom?.generation?.reasoningEffort
     ? custom?.generation
@@ -27,19 +29,19 @@ try {
   const effort = saved ? saved.generation?.reasoningEffort : generation?.reasoningEffort;
   const initialExchanges = resumePath ? loadTranscript(storagePath) : [];
   const tools = createCodingTools(cwd).filter(tool => !custom || custom.builtInTools.includes(tool.name as "read" | "write" | "edit" | "bash"));
-  const settings: AgentSettings = saved ? { ...saved, tools, subagents: custom?.subagents } : {
+  const settings: AgentSettings = saved ? { ...saved, contextWindow, tools, subagents: custom?.subagents } : {
     storage: Storage.Disk,
     storagePath,
     model,
     maxTokens: custom?.maxTokens ?? 4096,
-    contextWindow: custom?.contextWindow,
+    contextWindow,
     generation,
     skills: custom?.skills,
     subagents: custom?.subagents,
     systemPrompt: custom?.systemPrompt ?? `You are a coding agent working in ${cwd}. Read files before changing them. Make focused changes and report what you did.`,
     tools,
   };
-  const runtime = resumePath ? AgentRuntime.loadSession(storagePath, { tools, subagents: custom?.subagents }) : new AgentRuntime(new Agent(settings));
+  const runtime = resumePath ? AgentRuntime.loadSession(storagePath, { tools, subagents: custom?.subagents, contextWindow }) : new AgentRuntime(new Agent(settings));
   try {
     const app = render(<App runtime={runtime} cwd={cwd} model={model} effort={effort} agent={settings} agentPath={agentPath} initialExchanges={initialExchanges} />, { exitOnCtrlC: false, alternateScreen: true });
     await app.waitUntilExit();

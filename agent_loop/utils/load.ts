@@ -6,6 +6,7 @@ import type OpenAI from "openai";
 import type { AgentSettings } from "./configs.js";
 import type { Conversation, ToolReply } from "../models/model.js";
 import { ChatExchange, toolReply, type AgentMessage } from "./messages.js";
+import { convertHistory } from "./history.js";
 import { Storage, type NodeData, type SessionStore } from "./storage.js";
 
 export type LoadOptions = Pick<AgentSettings, "tools" | "subagents" | "guardrails" | "maxRetries" | "timeoutMs" | "compaction" | "contextWindow"> & { maxTokens?: number };
@@ -28,7 +29,9 @@ type StorageSettings = { storage: Storage.Disk; storagePath: string } | { storag
 
 function parseSession(entries: any[], options: LoadOptions, storage: StorageSettings,
   resume: { needsNewline?: boolean; seq?: number }) {
-  const [header, root, ...rows] = entries;
+  const [header, root, ...all] = entries;
+  const rows = all.filter(row => row?.type !== "settings");
+  const latest = all.filter(row => row?.type === "settings").at(-1);
   if (header?.type !== "session" || typeof header.model !== "string" || typeof header.system_prompt !== "string"
     || root?.type !== "root" || root.parent_id !== null || typeof root.node_id !== "string" || !root.node_id) {
     throw new Error("Invalid session header or root");
@@ -53,12 +56,12 @@ function parseSession(entries: any[], options: LoadOptions, storage: StorageSett
   const branch: Node[] = [];
   for (let node = nodes.get(tip); node; node = nodes.get(node.parent_id)) branch.push(node);
   const settings: AgentSettings = {
-    ...storage, model: header.model, systemPrompt: header.system_prompt,
+    ...storage, model: latest?.model ?? header.model, systemPrompt: header.system_prompt,
     agentId: header.agent_id, agentVersion: header.agent_version,
     maxRetries: options.maxRetries ?? header.maxRetries, timeoutMs: options.timeoutMs ?? header.timeoutMs,
     maxTokens: options.maxTokens ?? header.max_tokens,
-    generation: header.generation ?? (header.effort ? { reasoningEffort: header.effort } : undefined),
-    contextWindow: options.contextWindow ?? header.contextWindow,
+    generation: latest ? latest.generation : header.generation ?? (header.effort ? { reasoningEffort: header.effort } : undefined),
+    contextWindow: options.contextWindow ?? latest?.contextWindow ?? header.contextWindow,
     compaction: { ...header.compaction, ...options.compaction },
     tools: options.tools, subagents: options.subagents, guardrails: options.guardrails,
   };
@@ -73,8 +76,10 @@ function parseSession(entries: any[], options: LoadOptions, storage: StorageSett
     if (!checkpoint.summary?.trim() || !Array.isArray(saved?.messages) || !saved.messages.length) {
       throw new Error("Invalid compaction checkpoint");
     }
-    if (history.format === "openai" && saved.format === "openai") history.messages.unshift(...saved.messages);
-    else if (history.format === "anthropic" && saved.format === "anthropic") history.messages.unshift(...saved.messages);
+    // The model may have changed since the checkpoint was written.
+    const retained = convertHistory(saved, settings.model);
+    if (history.format === "openai" && retained.format === "openai") history.messages.unshift(...retained.messages);
+    else if (history.format === "anthropic" && retained.format === "anthropic") history.messages.unshift(...retained.messages);
     else throw new Error("Invalid compaction provider");
   }
   return { settings, metrics, usage: metrics.usage, resume: { tip, ...resume },

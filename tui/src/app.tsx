@@ -6,7 +6,7 @@ import { applyEvent, compactionBlock, failRunningTools, type Block, type Exchang
 import { Markdown } from "./markdown.js";
 import { Banner } from "./banner.js";
 import { AgentsPanel } from "./agent-info.js";
-import { loadModelOptions, saveAgentModel, saveAgentEffort } from "./agent-config.js";
+import { loadModelOptions, modelContextWindow, saveAgentModel, saveAgentEffort } from "./agent-config.js";
 import type { AgentSettings } from "../../agent_loop/utils/configs.js";
 import { EditView, WriteView } from "./code-view.js";
 
@@ -268,30 +268,47 @@ export function App({ runtime, cwd, model, effort, agent: initialAgent, agentPat
   const { rows } = useWindowSize();
   const [input, setInput] = useState("");
   const [showAgents, setShowAgents] = useState(false);
-  // Edits made in /agents; the running agent keeps its settings until the next start.
+  // Edits made in /agents. The main agent switches from the next message; subagents only change in the config file.
   const [agent, setAgent] = useState(initialAgent);
+  const applyToMain = (change: () => void) => {
+    try {
+      change();
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+    const { model, generation, contextWindow } = runtime.getModel();
+    setAgent(previous => ({ ...previous, model, generation, contextWindow }));
+    setContext(runtime.getContextWindow());
+    return undefined;
+  };
   const [models] = useState(() => { try { return loadModelOptions(); } catch { return []; } });
   const changeModel = (next: string, subagent?: number) => {
+    if (subagent === undefined) {
+      const error = applyToMain(() => runtime.setModel(next, modelContextWindow(models, next)));
+      if (error || !agentPath) return error;
+    }
     if (!agentPath) return "Start with --agent <file>.json to save model changes";
     try {
       saveAgentModel(agentPath, next, subagent);
     } catch (error) {
       return error instanceof Error ? error.message : String(error);
     }
-    setAgent(previous => subagent === undefined ? { ...previous, model: next }
-      : { ...previous, subagents: previous.subagents?.map((item, index) => index === subagent ? { ...item, model: next } : item) });
+    if (subagent !== undefined) setAgent(previous => ({ ...previous, subagents: previous.subagents?.map((item, index) => index === subagent ? { ...item, model: next } : item) }));
     return undefined;
   };
   const changeEffort = (next: string, subagent?: number) => {
+    const effort = next as NonNullable<NonNullable<AgentSettings["generation"]>["reasoningEffort"]>;
+    if (subagent === undefined) {
+      const error = applyToMain(() => runtime.setEffort(effort));
+      if (error || !agentPath) return error;
+    }
     if (!agentPath) return "Start with --agent <file>.json to save effort changes";
     try {
       saveAgentEffort(agentPath, next, subagent);
     } catch (error) {
       return error instanceof Error ? error.message : String(error);
     }
-    const effort = next as NonNullable<AgentSettings["generation"]>["reasoningEffort"];
-    setAgent(previous => subagent === undefined ? { ...previous, generation: { ...previous.generation, reasoningEffort: effort } }
-      : { ...previous, subagents: previous.subagents?.map((item, index) => index === subagent ? { ...item, reasoningEffort: effort } : item) });
+    if (subagent !== undefined) setAgent(previous => ({ ...previous, subagents: previous.subagents?.map((item, index) => index === subagent ? { ...item, reasoningEffort: effort } : item) }));
     return undefined;
   };
   const [completed, setCompleted] = useState<Exchange[]>(initialExchanges);
@@ -397,6 +414,6 @@ export function App({ runtime, cwd, model, effort, agent: initialAgent, agentPat
     <Box paddingX={1} flexShrink={0} borderStyle="single" borderColor="gray" borderLeft={false} borderRight={false}>
       <Text color="green">❯ </Text><TextInput value={input} onChange={setInput} onSubmit={submit} focus={!busy.current && !toolFocused && !showAgents} placeholder={busy.current ? "Agent is working…" : "Message Otto…"} />
     </Box>
-    <Box paddingX={1} flexShrink={0} justifyContent="space-between"><Text color="gray">{model} · effort: {effort ?? "default"}</Text><Text color="blue">{contextLabel(context)}</Text></Box>
+    <Box paddingX={1} flexShrink={0} justifyContent="space-between"><Text color="gray">{agent.model} · effort: {agent.generation?.reasoningEffort ?? "default"}</Text><Text color="blue">{contextLabel(context)}</Text></Box>
   </Box>;
 }
