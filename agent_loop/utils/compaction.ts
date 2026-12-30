@@ -67,17 +67,19 @@ export class Compactor {
   }
 
   async compact(history: History, previous: string | undefined, tokensBefore: number,
-    signal: AbortSignal, fallback: NonNullable<CompactionSettings["summarizer"]>, instructions?: string) {
+    signal: AbortSignal, fallback: NonNullable<CompactionSettings["summarizer"]>, instructions?: string,
+    keepRecentTokens = this.keep) {
     const messages = history.messages;
     const start = previous ? 1 : 0;
     let cut = messages.length;
     let kept = 0;
-    // Keep complete tool groups, including the latest pending continuation even with a zero budget.
-    while (cut > start) {
+    // Automatic compaction keeps complete tool groups in its recent tail.
+    // Manual compaction uses a zero budget and summarizes every completed message.
+    while (keepRecentTokens > 0 && cut > start) {
       const last = messages[cut - 1];
       const result = last.role === "tool" || (last.role === "user" && Array.isArray(last.content)
         && last.content.some(block => block.type === "tool_result"));
-      if (kept >= this.keep && !(result && cut === messages.length)) break;
+      if (kept >= keepRecentTokens && !(result && cut === messages.length)) break;
       do {
         kept += estimateTokens(messages[--cut]);
       } while (result && cut > start && messages[cut].role !== "assistant");

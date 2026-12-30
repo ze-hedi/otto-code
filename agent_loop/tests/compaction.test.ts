@@ -39,6 +39,21 @@ function setup(t: TestContext, compaction: CompactionSettings, ...responses: Res
   return { runtime, path, requests, nodes: () => readFileSync(path, "utf8").trim().split("\n").map(line => JSON.parse(line)) };
 }
 
+test("manual compaction summarizes a short completed conversation", async t => {
+  const { runtime, requests } = setup(t, {
+    summarizer: async request => {
+      assert.match(request.prompt, /brief question/);
+      assert.match(request.prompt, /brief answer/);
+      return "brief exchange";
+    },
+  }, response(20, "brief answer"), response(20, "continued"));
+  await runtime.chat("brief question");
+  const result = await runtime.compact();
+  assert.equal(result?.summary, "brief exchange");
+  await runtime.chat("continue");
+  assert.match(requests[1].messages[1].content, /brief exchange/);
+});
+
 test("Pi threshold, isolated summarizer, incremental manual checkpoint and full transcript", async t => {
   const { runtime, path, requests, nodes } = setup(t, { keepRecentTokens: 0, instructions: "Keep paths" },
     response(49152, "first"), response(49153, "second"), response(30, "checkpoint one"),

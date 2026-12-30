@@ -98,11 +98,12 @@ export class Agent {
     this.tools.set(tool.name, tool);
   }
 
-  async compact(conversation: Conversation, signal: AbortSignal, tokens?: number, instructions?: string) {
+  async compact(conversation: Conversation, signal: AbortSignal, tokens?: number, instructions?: string,
+    keepRecentTokens?: number) {
     const history = conversation.history;
     if (!history) return;
     const checkpoint = await this.compactor.compact(history, conversation.summary,
-      tokens ?? estimateTokens(history.messages), signal, this.summarize, instructions);
+      tokens ?? estimateTokens(history.messages), signal, this.summarize, instructions, keepRecentTokens);
     if (!checkpoint) return;
     signal.throwIfAborted();
     this.log?.compact({ type: "compaction", ...checkpoint });

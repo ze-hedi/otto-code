@@ -138,7 +138,7 @@ export class AgentRuntime {
     this.chatting = true;
     try {
       const conversation = { history: this.history, summary: this.summary };
-      const result = await this.agent.compact(conversation, run.signal, this.getContextWindow().used, instructions);
+      const result = await this.agent.compact(conversation, run.signal, this.getContextWindow().used, instructions, 0);
       if (result) {
         this.history = conversation.history;
         this.summary = conversation.summary;
