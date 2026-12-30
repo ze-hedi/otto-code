@@ -1,5 +1,6 @@
 import React from "react";
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { render } from "ink";
 import { Agent, Storage } from "../../agent_loop/agent.js";
@@ -42,6 +43,7 @@ try {
     await app.waitUntilExit();
   } finally {
     runtime.closeSession();
+    if (existsSync(storagePath)) console.log(`Resume this session with: otto${agentPath ? ` --agent ${resolve(cwd, agentPath)}` : ""} --resume ${storagePath}`);
   }
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);
