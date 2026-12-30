@@ -32,7 +32,7 @@ try {
   const tools = createCodingTools(cwd).filter(tool => !custom || custom.builtInTools.includes(tool.name as "read" | "write" | "edit" | "bash"));
   // The App installs the popup handler once it mounts; tool calls only start after that.
   const approvals: ApprovalBridge = { request: async () => false };
-  const guardrails = { tool_execution: [new UserApprovalStrategy(custom?.requireApproval ?? [], (call, signal) => approvals.request(call, signal))] };
+  const guardrails = { tool_execution: [new UserApprovalStrategy(custom?.permissions.ask ?? [], (call, signal) => approvals.request(call, signal))] };
   const settings: AgentSettings = saved ? { ...saved, contextWindow, tools, subagents: custom?.subagents, guardrails } : {
     storage: Storage.Disk,
     storagePath,

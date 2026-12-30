@@ -24,11 +24,11 @@ test("custom agent config loads tool selection and skill paths", () => {
   const dir = mkdtempSync(join(tmpdir(), "otto-agent-config-"));
   const path = join(dir, "agent.json");
   writeFileSync(path, JSON.stringify({ model: "deepseek/deepseek-flash", systemPrompt: "Review code", maxTokens: 2000,
-    builtInTools: ["read", "bash"], requireApproval: [], skills: ["./skills/reviewer"] }));
+    builtInTools: ["read", "bash"], permissions: { ask: [], allowBash: [], denyBash: [] }, skills: ["./skills/reviewer"] }));
   assert.deepEqual(loadAgentConfig(path), {
     model: "deepseek/deepseek-flash", systemPrompt: "Review code", maxTokens: 2000,
     contextWindow: undefined, generation: undefined,
-    builtInTools: ["read", "bash"], requireApproval: [], skills: [join(dir, "skills/reviewer")], subagents: undefined,
+    builtInTools: ["read", "bash"], permissions: { ask: [], allowBash: [], denyBash: [] }, skills: [join(dir, "skills/reviewer")], subagents: undefined,
   });
 });
 
@@ -61,4 +61,20 @@ test("subagent config may omit an output token limit", () => {
     subagents: [{ name: "explorer", description: "Explore", model: "deepseek/test",
       systemPrompt: "Inspect", playground: "." }] }));
   assert.equal(loadAgentConfig(path).subagents?.[0].maxTokens, undefined);
+});
+
+test("permissions accept bash rules and the legacy requireApproval list", () => {
+  const dir = mkdtempSync(join(tmpdir(), "otto-agent-config-"));
+  const path = join(dir, "agent.json");
+  const base = { model: "deepseek/test", systemPrompt: "Lead", maxTokens: 2000 };
+  writeFileSync(path, JSON.stringify({ ...base, permissions: { ask: ["bash"], allowBash: ["git status"], denyBash: ["rm -rf /"] } }));
+  assert.deepEqual(loadAgentConfig(path).permissions, { ask: ["bash"], allowBash: ["git status"], denyBash: ["rm -rf /"] });
+  writeFileSync(path, JSON.stringify({ ...base, requireApproval: ["write"] }));
+  assert.deepEqual(loadAgentConfig(path).permissions, { ask: ["write"], allowBash: [], denyBash: [] });
+  writeFileSync(path, JSON.stringify({ ...base, permissions: { ask: ["bash"], allow: [] } }));
+  assert.throws(() => loadAgentConfig(path), /Unknown permissions field: allow/);
+  writeFileSync(path, JSON.stringify({ ...base, permissions: { allowBash: [""] } }));
+  assert.throws(() => loadAgentConfig(path), /permissions.allowBash/);
+  writeFileSync(path, JSON.stringify({ ...base, permissions: {}, requireApproval: [] }));
+  assert.throws(() => loadAgentConfig(path), /permissions.ask/);
 });

@@ -6,6 +6,30 @@ import type { SubagentConfig } from "../../agent_loop/patterns/subagents.js";
 const codingTools = ["read", "write", "edit", "bash"] as const;
 type CodingTool = typeof codingTools[number];
 
+/** ask: tools that wait for approval. allowBash/denyBash: command prefixes that skip approval or are refused. */
+export interface Permissions { ask: string[]; allowBash: string[]; denyBash: string[] }
+
+function stringList(value: unknown, label: string): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.some(item => typeof item !== "string" || !item.trim())) {
+    throw new Error(`${label} must be an array of non-empty strings`);
+  }
+  return value as string[];
+}
+
+function parsePermissions(value: unknown, legacyAsk: unknown): Permissions {
+  if (value !== undefined && legacyAsk !== undefined) throw new Error("Use permissions.ask instead of requireApproval");
+  if (value === undefined) return { ask: stringList(legacyAsk, "requireApproval"), allowBash: [], denyBash: [] };
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("permissions must be an object");
+  const item = value as Record<string, unknown>;
+  for (const key of Object.keys(item)) if (!["ask", "allowBash", "denyBash"].includes(key)) throw new Error(`Unknown permissions field: ${key}`);
+  return {
+    ask: stringList(item.ask, "permissions.ask"),
+    allowBash: stringList(item.allowBash, "permissions.allowBash"),
+    denyBash: stringList(item.denyBash, "permissions.denyBash"),
+  };
+}
+
 export interface CliAgentConfig {
   model: string;
   systemPrompt: string;
@@ -14,8 +38,7 @@ export interface CliAgentConfig {
   generation?: AgentSettings["generation"];
   skills?: string[];
   builtInTools: CodingTool[];
-  /** Tool names that wait for the user's approval in the TUI before running. */
-  requireApproval: string[];
+  permissions: Permissions;
   subagents?: SubagentConfig[];
 }
 
@@ -87,7 +110,7 @@ export function loadAgentConfig(path: string): CliAgentConfig {
   }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Agent config must be a JSON object");
   const config = raw as Record<string, unknown>;
-  const allowed = new Set(["model", "systemPrompt", "maxTokens", "contextWindow", "generation", "skills", "builtInTools", "requireApproval", "subagents"]);
+  const allowed = new Set(["model", "systemPrompt", "maxTokens", "contextWindow", "generation", "skills", "builtInTools", "permissions", "requireApproval", "subagents"]);
   for (const key of Object.keys(config)) if (!allowed.has(key)) throw new Error(`Unknown agent config field: ${key}`);
   if (typeof config.model !== "string" || !config.model.trim()) throw new Error("Agent config requires model");
   if (typeof config.systemPrompt !== "string" || !config.systemPrompt.trim()) throw new Error("Agent config requires systemPrompt");
@@ -104,10 +127,7 @@ export function loadAgentConfig(path: string): CliAgentConfig {
   if (config.builtInTools !== undefined && (!Array.isArray(config.builtInTools) || config.builtInTools.some(tool => !codingTools.includes(tool)))) {
     throw new Error(`builtInTools must contain only ${codingTools.join(", ")}`);
   }
-  if (config.requireApproval !== undefined && (!Array.isArray(config.requireApproval)
-    || config.requireApproval.some(tool => typeof tool !== "string" || !tool.trim()))) {
-    throw new Error("requireApproval must be an array of tool names");
-  }
+  const permissions = parsePermissions(config.permissions, config.requireApproval);
   return {
     model: config.model,
     systemPrompt: config.systemPrompt,
@@ -116,7 +136,7 @@ export function loadAgentConfig(path: string): CliAgentConfig {
     generation: config.generation as AgentSettings["generation"],
     skills: (config.skills as string[] | undefined)?.map(skill => resolve(dirname(file), skill)),
     builtInTools: (config.builtInTools as CodingTool[] | undefined) ?? [...codingTools],
-    requireApproval: (config.requireApproval as string[] | undefined) ?? [],
+    permissions,
     subagents: parseSubagents(config.subagents, file),
   };
 }
