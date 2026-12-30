@@ -57,7 +57,7 @@ export class ChatExchange {
 }
 
 function refusal(reason?: string): string {
-  return reason ? `Tool execution refused by the user: ${reason}` : "Tool execution refused.";
+  return reason ? `Tool execution refused. ${reason}` : "Tool execution refused.";
 }
 
 /** Use identical provider replies for live execution and JSONL replay. */

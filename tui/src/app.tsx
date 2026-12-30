@@ -125,7 +125,7 @@ function ApprovalPrompt({ approval }: { approval: Approval }) {
     <Text color="yellow" bold>Allow {approval.call.name}? <Text color="gray">{summary}</Text></Text>
     {refusing
       ? <Box><Text color="gray">Message for the agent (Enter to send, empty for none): </Text>
-          <TextInput value={message} onChange={setMessage} onSubmit={value => approval.resolve(value.trim() ? { reason: value.trim() } : false)} /></Box>
+          <TextInput value={message} onChange={setMessage} onSubmit={value => approval.resolve(value.trim() ? { reason: `The user said: ${value.trim()}` } : false)} /></Box>
       : <Text color="gray">y allow · n refuse</Text>}
   </Box>;
 }
