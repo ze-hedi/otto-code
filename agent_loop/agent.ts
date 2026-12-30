@@ -1,7 +1,7 @@
 import { Compactor, estimateTokens, type SummaryRequest } from "./utils/compaction.js";
 export type { CompactionSettings, CompactionResult, SummaryRequest } from "./utils/compaction.js";
 import { Value } from "@sinclair/typebox/value";
-import { ProviderError } from "./utils/errors.js";
+import { ProviderError, RETRYABLE_CODES } from "./utils/errors.js";
 export { ProviderError } from "./utils/errors.js";
 import { SessionLog, Storage, type ResumePoint } from "./utils/storage.js";
 import { toolSystemPrompt } from "./models/model.js";
@@ -33,6 +33,7 @@ export class Agent {
   readonly guardrails: Guardrails;
   private readonly model: ModelApi;
   private readonly tools = new Map<string, ToolInput>();
+  private readonly maxRetries: number;
   readonly systemPrompt: string;
   /** The prompt the model receives, including injected skills, subagents, and tool guidelines. */
   readonly assembledSystemPrompt: string;
@@ -57,6 +58,7 @@ export class Agent {
       return text;
     };
     this.guardrails = new Guardrails(settings.guardrails);
+    this.maxRetries = settings.maxRetries ?? 3;
     const separator = settings.model.indexOf("/");
     const provider = settings.model.slice(0, separator);
     const model = settings.model.slice(separator + 1);
@@ -117,22 +119,43 @@ export class Agent {
   }
 
   stream(message: string, conversation?: Conversation, signal?: AbortSignal, standalone = false): AsyncIterable<StreamEvent> {
-    const events = this.providerStream(this.model.stream(message, conversation, signal));
+    const events = this.providerStream(() => this.model.stream(message, conversation, signal), signal);
     return this.log ? this.recordStream(events, this.log, message, standalone) : events;
   }
 
-  continueWithTools(conversation: Conversation, results: ToolReply[]): AsyncIterable<StreamEvent> {
+  continueWithTools(conversation: Conversation, results: ToolReply[], signal?: AbortSignal): AsyncIterable<StreamEvent> {
     if (!conversation.next) throw new Error("Missing tool continuation");
-    const events = this.providerStream(conversation.next(results));
+    // next() appends the tool results once; its iterable starts a fresh request each time it is iterated.
+    const continuation = conversation.next(results);
+    const events = this.providerStream(() => continuation, signal);
     conversation.next = undefined;
     return this.log ? this.recordStream(events, this.log) : events;
   }
 
-  private async *providerStream(events: AsyncIterable<StreamEvent>): AsyncIterable<StreamEvent> {
-    try {
-      yield* events;
-    } catch (error) {
-      throw new ProviderError(error);
+  /** Retries failed requests until output starts; later failures would duplicate streamed output. */
+  private async *providerStream(request: () => AsyncIterable<StreamEvent>, signal?: AbortSignal): AsyncIterable<StreamEvent> {
+    for (let attempt = 1; ; attempt++) {
+      let started = false;
+      let failure: ProviderError;
+      try {
+        for await (const event of request()) {
+          started = true;
+          yield event;
+        }
+        return;
+      } catch (error) {
+        failure = error instanceof ProviderError ? error : new ProviderError(error);
+      }
+      if (started || signal?.aborted || attempt > this.maxRetries || !RETRYABLE_CODES.has(failure.code)) throw failure;
+      // Exponential backoff with jitter, unless the server said how long to wait.
+      const delayMs = Math.min(failure.retryAfterMs ?? 1000 * 2 ** (attempt - 1) * (0.8 + Math.random() * 0.4), 60_000);
+      yield { type: "retry", attempt, maxRetries: this.maxRetries, delayMs: Math.round(delayMs),
+        error: { code: failure.code, status: failure.status, message: failure.message } };
+      await new Promise<void>((done, fail) => {
+        const timer = setTimeout(() => { signal?.removeEventListener("abort", abort); done(); }, delayMs);
+        const abort = () => { clearTimeout(timer); fail(signal!.reason); };
+        signal?.addEventListener("abort", abort, { once: true });
+      });
     }
   }
 
@@ -146,6 +169,7 @@ export class Agent {
       for await (const event of events) {
         // Preserve a round boundary even when the SDK returns neither text nor usage.
         if (event.type === "finish" && !recorded) log.event({ type: "text", text: "" });
+        if (event.type === "retry") { yield event; continue; }
         if (event.type !== "provider_event") recorded = true;
         log.event(event);
         if (event.type === "finish" && !finished) {

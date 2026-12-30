@@ -180,3 +180,36 @@ test("context guardrails can withhold tool error details from live and resumed m
   await resumed.chat("next");
   resumed.closeSession();
 });
+
+test("agent emits a retry event per failed attempt, then succeeds", async t => {
+  const settings = setup(t);
+  const responses = [failure(429), failure(503), chunks(done)];
+  t.mock.method(OpenAI.prototype, "fetchWithTimeout", async () => responses.shift()!);
+  const runtime = new AgentRuntime(new Agent({ ...settings, maxRetries: 3 }));
+  const retries: AgentEvent[] = [];
+  await runtime.chat("go", event => { if (event.type === "retry") retries.push(event); });
+  assert.deepEqual(retries.map(event => event.type === "retry" && [event.attempt, event.maxRetries, event.delayMs, event.error.code]),
+    [[1, 3, 1, "rate_limit"], [2, 3, 1, "server"]]);
+  runtime.closeSession();
+});
+
+test("agent does not retry non-retryable errors", async t => {
+  const settings = setup(t);
+  let calls = 0;
+  t.mock.method(OpenAI.prototype, "fetchWithTimeout", async () => { calls++; return failure(401); });
+  const runtime = new AgentRuntime(new Agent({ ...settings, maxRetries: 3 }));
+  await assert.rejects(runtime.chat("go", () => {}), error => error instanceof ProviderError && error.code === "authentication");
+  assert.equal(calls, 1);
+  runtime.closeSession();
+});
+
+test("provider errors include OpenRouter upstream metadata", async t => {
+  const settings = setup(t);
+  t.mock.method(OpenAI.prototype, "fetchWithTimeout", async () => new Response(JSON.stringify({ error: {
+    message: "Provider returned error", code: 429, metadata: { provider_name: "Chutes", raw: "free tier limit reached" },
+  } }), { status: 429, headers: { "content-type": "application/json" } }));
+  const runtime = new AgentRuntime(new Agent({ ...settings, maxRetries: 0 }));
+  await assert.rejects(runtime.chat("go", () => {}),
+    error => error instanceof ProviderError && /Chutes: free tier limit reached/.test(error.message));
+  runtime.closeSession();
+});

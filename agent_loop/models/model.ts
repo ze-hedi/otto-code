@@ -56,7 +56,9 @@ export type StreamEvent =
   | { type: "tool_call"; id: string; name: string; arguments: string }
   | { type: "usage"; usage: TokenUsage }
   | { type: "finish"; reason: string }
-  | { type: "provider_event"; provider: string; event: unknown };
+  | { type: "provider_event"; provider: string; event: unknown }
+  /** A failed attempt that will be retried after delayMs; never stored or sent to the model. */
+  | { type: "retry"; attempt: number; maxRetries: number; delayMs: number; error: { code: string; status?: number; message: string } };
 
 /** Configuration shared by model providers. */
 export interface ModelApi {

@@ -67,6 +67,9 @@ export function applyEvent(exchange: Exchange, event: AgentEvent): Exchange {
     }
   } else if (event.type === "compaction") {
     blocks.push(compactionBlock(blocks.length, event.result));
+  } else if (event.type === "retry") {
+    const status = event.error.status ? ` ${event.error.status}` : "";
+    blocks.push({ kind: "notice", text: `⟳ ${event.error.code}${status}: ${event.error.message} · retrying in ${(event.delayMs / 1000).toFixed(1)}s (${event.attempt}/${event.maxRetries})` });
   } else if (event.type === "compaction_error") {
     blocks.push({ kind: "notice", text: event.message });
   }

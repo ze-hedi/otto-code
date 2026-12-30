@@ -3,16 +3,17 @@ import type { ToolInput } from "../models/model.js";
 import type { GuardrailSettings } from "./guardrails.js";
 
 interface RequestSettings {
-  /** Retry count per provider request. Omit to use the SDK default. */
+  /** Retries per provider request, done by Agent (SDK retries are off). Defaults to 3. */
   maxRetries?: number;
   /** SDK timeout per request attempt, in milliseconds. */
   timeoutMs?: number;
 }
 
-export function requestOptions({ maxRetries, timeoutMs }: RequestSettings, signal?: AbortSignal) {
+export function requestOptions({ timeoutMs }: RequestSettings, signal?: AbortSignal) {
   return {
     signal,
-    ...(maxRetries !== undefined && { maxRetries }),
+    // Agent retries itself so every attempt is visible as a retry event.
+    maxRetries: 0,
     ...(timeoutMs !== undefined && { timeout: timeoutMs }),
   };
 }

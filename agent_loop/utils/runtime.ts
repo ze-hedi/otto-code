@@ -330,7 +330,7 @@ export class AgentRuntime {
         return;
       }
       await emit({ type: "turn_end", turn, reason });
-      events = this.agent.continueWithTools(conversation, replies);
+      events = this.agent.continueWithTools(conversation, replies, signal);
       await compact(replies);
     }
   }

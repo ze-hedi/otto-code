@@ -1,4 +1,5 @@
 import { requestOptions, validateGenerationSettings, validateModelConfig } from "../utils/configs.js";
+import { providerMessage } from "../utils/errors.js";
 import type { ModelConfig } from "../utils/configs.js";
 import { openaiUsage, type TokenUsage } from "./usage.js";
 import OpenAI from "openai";
@@ -94,9 +95,13 @@ export class OpenAIModel implements ModelApi {
     let finishReason: string | undefined;
     let usage: TokenUsage | undefined;
     for await (const chunk of stream) {
+      // Check before yielding so an error-only first chunk leaves the attempt retryable.
+      const error = (chunk as unknown as { error?: { message?: string; code?: unknown } }).error;
+      if (error) {
+        const status = typeof error.code === "number" ? error.code : undefined;
+        throw Object.assign(new Error(providerMessage(error.message ?? `${this.provider} stream failed`, error)), { status });
+      }
       yield { type: "provider_event", provider: this.provider, event: chunk };
-      const error = (chunk as unknown as { error?: { message?: string } }).error;
-      if (error) throw new Error(error.message ?? `${this.provider} stream failed`);
       // OpenAI can send usage after the finish reason with an empty choices array.
       if (chunk.usage) usage = this.usageAdapter.normalize(chunk.usage);
       const choice = chunk.choices[0];

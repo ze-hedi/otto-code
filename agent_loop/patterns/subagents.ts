@@ -83,7 +83,7 @@ export function createSubagentTools(configs: SubagentConfig[], sessionPath?: (to
         const child = new AgentRuntime(childAgent);
         try {
           await child.chat((params as { task: string }).task, event => {
-            if (onUpdate && ["agent_start", "thinking", "text", "tool_call", "tool_execution_start", "tool_execution_update", "tool_result", "compaction", "compaction_error"].includes(event.type)) {
+            if (onUpdate && ["agent_start", "thinking", "text", "tool_call", "tool_execution_start", "tool_execution_update", "tool_result", "compaction", "compaction_error", "retry"].includes(event.type)) {
               onUpdate({ content: [], details: { type: "subagent_event", event } satisfies SubagentUpdate });
             }
           }, signal);
