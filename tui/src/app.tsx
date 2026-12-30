@@ -4,6 +4,7 @@ import TextInput from "ink-text-input";
 import type { AgentRuntime, ContextWindow } from "../../agent_loop/utils/runtime.js";
 import { applyEvent, failRunningTools, type Block, type Exchange } from "./session.js";
 import { Markdown } from "./markdown.js";
+import { Banner } from "./banner.js";
 
 type ToolBlock = Extract<Block, { kind: "tool" }>;
 type ScrollPanel = { node: DOMElement; move: (delta: number) => void; pageSize: number };
@@ -119,7 +120,7 @@ function Transcript({ exchange, waiting, expanded, selected, register, registerP
   </Box>;
 }
 
-function ChatSpace({ exchanges, waitingId, onToolFocus }: { exchanges: Exchange[]; waitingId: number | null; onToolFocus: (focused: boolean) => void }) {
+function ChatSpace({ cwd, exchanges, waitingId, onToolFocus }: { cwd: string; exchanges: Exchange[]; waitingId: number | null; onToolFocus: (focused: boolean) => void }) {
   const viewportRef = useRef(null);
   const contentRef = useRef(null);
   const toolRefs = useRef(new Map<string, DOMElement>());
@@ -253,6 +254,7 @@ function ChatSpace({ exchanges, waitingId, onToolFocus }: { exchanges: Exchange[
 
   return <Box ref={viewportRef} flexGrow={1} flexShrink={1} minHeight={1} overflow="hidden" contentOffsetY={scrollTop} flexDirection="column">
     <Box ref={contentRef} flexDirection="column" flexShrink={0} paddingX={1} paddingTop={1}>
+      <Banner cwd={cwd} />
       {exchanges.length === 0
         ? <Text color="gray">Start a conversation. The agent can read, write, edit, and run bash in this directory.</Text>
         : exchanges.map(exchange => <Transcript key={exchange.id} exchange={exchange} waiting={exchange.id === waitingId} expanded={visible} selected={selected}
@@ -362,10 +364,7 @@ export function App({ runtime, cwd, model, effort, initialExchanges = [] }: { ru
   };
 
   return <Box flexDirection="column" height={Math.max(8, rows)}>
-    <Box borderStyle="single" borderColor="cyan" paddingX={1} flexShrink={0}>
-      <Text bold color="cyan">otto </Text><Text color="gray"> {model} · {cwd}</Text>
-    </Box>
-    <ChatSpace exchanges={active ? [...completed, active] : completed} waitingId={active?.id ?? null} onToolFocus={setToolFocused} />
+    <ChatSpace cwd={cwd} exchanges={active ? [...completed, active] : completed} waitingId={active?.id ?? null} onToolFocus={setToolFocused} />
     <Box paddingX={1} flexShrink={0}><Text color="gray">{status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · /compact · /exit quit</Text></Box>
     <Box paddingX={1} flexShrink={0} borderStyle="single" borderColor="gray" borderLeft={false} borderRight={false}>
       <Text color="green">❯ </Text><TextInput value={input} onChange={setInput} onSubmit={submit} focus={!busy.current && !toolFocused} placeholder={busy.current ? "Agent is working…" : "Message Otto…"} />
