@@ -42,7 +42,7 @@ export function applyEvent(exchange: Exchange, event: AgentEvent): Exchange {
     else blocks.push({ kind: event.type, text: event.text });
   } else if (event.type === "tool_call") {
     blocks.push({ kind: "tool", id: event.call.id, name: event.call.name, args: event.call.arguments, status: "called" });
-  } else if (event.type === "tool_execution_start" || event.type === "tool_execution_update" || event.type === "tool_result") {
+  } else if (event.type === "tool_execution_start" || event.type === "tool_execution_update" || event.type === "tool_execution_complete" || event.type === "tool_result") {
     const block = blocks.find(item => item.kind === "tool" && item.id === event.call.id);
     if (block?.kind === "tool") {
       if (event.type === "tool_execution_start") block.status = "running";
@@ -54,6 +54,10 @@ export function applyEvent(exchange: Exchange, event: AgentEvent): Exchange {
         } else {
           block.output = displayResult(event.partialResult);
         }
+      }
+      if (event.type === "tool_execution_complete") {
+        block.status = event.result.status === "executed" && !event.result.result.isError ? "done" : "error";
+        block.output = event.result.status === "blocked" ? "Blocked" : displayResult(event.result.result);
       }
       if (event.type === "tool_result") {
         block.status = event.result.status === "executed" && !event.result.result.isError ? "done" : "error";

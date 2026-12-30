@@ -184,13 +184,15 @@ export class Agent {
     return result;
   }
 
-  async executeBatch(calls: ToolCall[], signal?: AbortSignal, onUpdate?: (call: ToolCall, partial: ToolResult) => void) {
+  async executeBatch(calls: ToolCall[], signal?: AbortSignal, onUpdate?: (call: ToolCall, partial: ToolResult) => void,
+    onComplete?: (call: ToolCall, result: Awaited<ReturnType<Agent["executeTool"]>>) => void) {
     if (calls.length > 1 && calls.some(call => !this.canRunInParallel(call.name))) {
       throw new Error("Only parallel tools may share a batch");
     }
     // Drain every started tool before releasing the session, even on failure.
     const settled = await Promise.allSettled(calls.map(call =>
-      this.invokeTool(call, signal, onUpdate && (partial => onUpdate(call, partial)))));
+      this.invokeTool(call, signal, onUpdate && (partial => onUpdate(call, partial)))
+        .then(result => { onComplete?.(call, result); return result; })));
     signal?.throwIfAborted();
     for (const [index, outcome] of settled.entries()) {
       if (outcome.status === "rejected") continue;

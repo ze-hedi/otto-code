@@ -30,6 +30,23 @@ test("failed tool result is visible", () => {
   assert.equal(exchange.blocks[0]?.kind === "tool" && exchange.blocks[0].status, "error");
 });
 
+test("parallel subagent completion updates its status before the final batch result", () => {
+  const first = { id: "first", name: "explorer", arguments: { task: "inspect" } };
+  const second = { id: "second", name: "explorer", arguments: { task: "review" } };
+  let exchange: Exchange = { id: 1, prompt: "delegate", blocks: [] };
+  for (const call of [first, second]) {
+    exchange = applyEvent(exchange, { type: "tool_call", call });
+    exchange = applyEvent(exchange, { type: "tool_execution_start", call });
+  }
+  exchange = applyEvent(exchange, { type: "tool_execution_update", call: first,
+    partialResult: { content: [], details: { type: "subagent_event", event: { type: "text", text: "Report" } } } });
+  exchange = applyEvent(exchange, { type: "tool_execution_complete", call: first,
+    result: { status: "executed", injectIntoContext: true, result: { content: [{ type: "text", text: "Report" }] } } });
+  assert.equal(exchange.blocks[0].kind === "tool" && exchange.blocks[0].status, "done");
+  assert.equal(exchange.blocks[1].kind === "tool" && exchange.blocks[1].status, "running");
+  assert.equal(exchange.blocks[0].kind === "tool" && exchange.blocks[0].output, "Report");
+});
+
 test("subagent updates remain inside the matching parent tool", () => {
   let exchange: Exchange = { id: 1, prompt: "delegate", blocks: [] };
   for (const id of ["a", "b"]) exchange = applyEvent(exchange, { type: "tool_call", call: { id, name: "reviewer", arguments: { task: id } } });

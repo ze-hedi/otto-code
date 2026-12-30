@@ -17,6 +17,48 @@ const echo: ToolInput = {
   execute: async id => ({ content: [id] }),
 };
 
+test("parallel completion is visible before the batch continues", async t => {
+  const key = process.env.DEEPSEEK_API_KEY;
+  process.env.DEEPSEEK_API_KEY = "test";
+  t.after(() => { if (key === undefined) delete process.env.DEEPSEEK_API_KEY; else process.env.DEEPSEEK_API_KEY = key; });
+  let releaseSecond!: () => void;
+  const secondGate = new Promise<void>(resolve => { releaseSecond = resolve; });
+  let sawFirst!: () => void;
+  const firstComplete = new Promise<void>(resolve => { sawFirst = resolve; });
+  let continued = false;
+  t.mock.method(Agent.prototype, "stream", async function* (_: string, conversation: Conversation) {
+    yield { type: "tool_call" as const, id: "first", name: "parallel", arguments: "{}" };
+    yield { type: "tool_call" as const, id: "second", name: "parallel", arguments: "{}" };
+    conversation.next = async function* (replies) {
+      continued = true;
+      assert.deepEqual(replies.map(reply => reply.id), ["first", "second"]);
+      yield { type: "text" as const, text: "Both arrived" };
+      yield { type: "finish" as const, reason: "stop" };
+    };
+    yield { type: "finish" as const, reason: "tool_calls" };
+  });
+  const runtime = new AgentRuntime(new Agent({ model: "deepseek/test", maxTokens: 100,
+    tools: [{ ...echo, name: "parallel", executionMode: "parallel", async execute(id) {
+      if (id === "second") await secondGate;
+      return { content: [id] };
+    } }] }));
+  const events: string[] = [];
+  const run = runtime.chat("go", event => {
+    events.push(`${event.type}:${"call" in event ? event.call.id : ""}`);
+    if (event.type === "tool_execution_complete" && event.call.id === "first") sawFirst();
+  });
+  await firstComplete;
+  assert.ok(events.includes("tool_execution_complete:first"));
+  assert.ok(!events.some(event => event.startsWith("tool_result:")));
+  assert.equal(continued, false);
+  releaseSecond();
+  await run;
+  assert.ok(events.includes("tool_execution_complete:second"));
+  assert.deepEqual(events.filter(event => event.startsWith("tool_result:")), ["tool_result:first", "tool_result:second"]);
+  assert.equal(continued, true);
+  runtime.closeSession();
+});
+
 test("DeepSeek continues through multiple tools and rounds, then stops once", async t => {
   const dir = mkdtempSync(join(tmpdir(), "otto-loop-"));
   const storagePath = join(dir, "run.jsonl");

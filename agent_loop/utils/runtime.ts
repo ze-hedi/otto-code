@@ -32,6 +32,7 @@ export type AgentEvent = RunEvent
   | { type: "turn_end"; turn: number; reason: string }
   | { type: "tool_execution_start"; call: ToolCall }
   | { type: "tool_execution_update"; call: ToolCall; partialResult: ToolResult }
+  | { type: "tool_execution_complete"; call: ToolCall; result: Awaited<ReturnType<Agent["executeTool"]>> }
   | { type: "agent_end"; reason: string; error?: { code: string; status?: number } };
 
 export type EventCallback = (event: AgentEvent) => void | Promise<void>;
@@ -356,7 +357,11 @@ export class AgentRuntime {
         updates = updates.then(() => emit({ type: "tool_execution_update", call, partialResult }));
         // Observe rejections immediately, then propagate them when the queue drains.
         updates.catch(() => {});
-      });
+      }, batch.length > 1 ? (call, result) => {
+        if (!active || signal.aborted) return;
+        updates = updates.then(() => emit({ type: "tool_execution_complete", call, result }));
+        updates.catch(() => {});
+      } : undefined);
     } finally {
       active = false;
       await updates;
