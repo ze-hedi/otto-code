@@ -39,17 +39,20 @@ export interface CliAgentConfig {
   skills?: string[];
   builtInTools: CodingTool[];
   permissions: Permissions;
-  subagents?: SubagentConfig[];
+  subagents?: CliSubagentConfig[];
 }
 
-function parseSubagents(value: unknown, file: string): SubagentConfig[] | undefined {
+/** A subagent with its own permissions for the tool calls it makes. */
+export type CliSubagentConfig = SubagentConfig & { permissions?: Permissions };
+
+function parseSubagents(value: unknown, file: string): CliSubagentConfig[] | undefined {
   if (value === undefined) return undefined;
   if (!Array.isArray(value)) throw new Error("subagents must be an array");
   return value.map((entry, index) => {
     const label = `subagents[${index}]`;
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error(`${label} must be an object`);
     const item = entry as Record<string, unknown>;
-    const allowed = new Set(["name", "description", "guidelines", "model", "systemPrompt", "reasoningEffort", "maxTokens", "playground", "builtInTools", "skills"]);
+    const allowed = new Set(["name", "description", "guidelines", "model", "systemPrompt", "reasoningEffort", "maxTokens", "playground", "builtInTools", "skills", "permissions"]);
     for (const key of Object.keys(item)) if (!allowed.has(key)) throw new Error(`Unknown ${label} field: ${key}`);
     for (const key of ["name", "description", "model", "systemPrompt", "playground"] as const) {
       if (typeof item[key] !== "string" || !item[key].trim()) throw new Error(`${label} requires ${key}`);
@@ -68,6 +71,9 @@ function parseSubagents(value: unknown, file: string): SubagentConfig[] | undefi
     if (item.reasoningEffort !== undefined && !efforts.includes(item.reasoningEffort as string)) {
       throw new Error(`${label}.reasoningEffort is invalid`);
     }
+    const permissions = item.permissions === undefined ? undefined : parsePermissions(item.permissions, undefined);
+    const unknown = permissions?.ask.find(tool => !(item.builtInTools as string[] | undefined)?.includes(tool));
+    if (unknown) throw new Error(`${label}.permissions.ask lists ${unknown}, which is not one of its builtInTools`);
     return {
       name: item.name as string,
       description: item.description as string,
@@ -79,6 +85,7 @@ function parseSubagents(value: unknown, file: string): SubagentConfig[] | undefi
       playground: resolve(dirname(file), item.playground as string),
       builtInTools: item.builtInTools as CodingTool[] | undefined,
       skills: (item.skills as string[] | undefined)?.map(skill => resolve(dirname(file), skill)),
+      ...(permissions && { permissions }),
     };
   });
 }

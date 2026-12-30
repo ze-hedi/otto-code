@@ -78,3 +78,17 @@ test("permissions accept bash rules and the legacy requireApproval list", () => 
   writeFileSync(path, JSON.stringify({ ...base, permissions: {}, requireApproval: [] }));
   assert.throws(() => loadAgentConfig(path), /permissions.ask/);
 });
+
+test("subagent permissions only list tools the subagent has", () => {
+  const dir = mkdtempSync(join(tmpdir(), "otto-agent-config-"));
+  const path = join(dir, "agent.json");
+  const tester = { name: "tester", description: "Test", model: "deepseek/test", systemPrompt: "Test", playground: ".", builtInTools: ["read", "bash"] };
+  const write = (permissions: unknown) => writeFileSync(path, JSON.stringify({ model: "deepseek/test", systemPrompt: "Lead", maxTokens: 2000,
+    subagents: [{ ...tester, permissions }, { ...tester, name: "explorer" }] }));
+  write({ ask: ["bash"], allowBash: ["npm test"] });
+  const [asking, free] = loadAgentConfig(path).subagents!;
+  assert.deepEqual(asking.permissions, { ask: ["bash"], allowBash: ["npm test"], denyBash: [] });
+  assert.equal(free.permissions, undefined);
+  write({ ask: ["edit"] });
+  assert.throws(() => loadAgentConfig(path), /subagents\[0\]\.permissions\.ask lists edit/);
+});

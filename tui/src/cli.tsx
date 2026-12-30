@@ -7,7 +7,7 @@ import { Agent, Storage } from "../../agent_loop/agent.js";
 import type { AgentSettings } from "../../agent_loop/utils/configs.js";
 import { createCodingTools } from "../../agent_loop/utils/tools.js";
 import { AgentRuntime } from "../../agent_loop/utils/runtime.js";
-import { cliPathsFromArgs, loadAgentConfig, loadModelOptions, modelContextWindow } from "./agent-config.js";
+import { cliPathsFromArgs, loadAgentConfig, loadModelOptions, modelContextWindow, type Permissions } from "./agent-config.js";
 import { loadTranscript } from "./session.js";
 import { readSession } from "../../agent_loop/utils/load.js";
 import { App, type ApprovalBridge } from "./app.js";
@@ -32,9 +32,13 @@ try {
   const tools = createCodingTools(cwd).filter(tool => !custom || custom.builtInTools.includes(tool.name as "read" | "write" | "edit" | "bash"));
   // The App installs the popup handler once it mounts; tool calls only start after that.
   const approvals: ApprovalBridge = { request: async () => false };
-  const guardrails = { tool_execution: [new UserApprovalStrategy(custom?.permissions.ask ?? [], (call, signal) => approvals.request(call, signal),
-    { allow: custom?.permissions.allowBash, deny: custom?.permissions.denyBash })] };
-  const settings: AgentSettings = saved ? { ...saved, contextWindow, tools, subagents: custom?.subagents, guardrails } : {
+  const approval = (permissions: Permissions, agent?: string) => ({ tool_execution: [new UserApprovalStrategy(permissions.ask,
+    (call, signal) => approvals.request(call, signal, agent), { allow: permissions.allowBash, deny: permissions.denyBash })] });
+  const guardrails = approval(custom?.permissions ?? { ask: [], allowBash: [], denyBash: [] });
+  // Each subagent asks through the same popup, labelled with its name.
+  const subagents = custom?.subagents?.map(({ permissions, ...subagent }) =>
+    permissions ? { ...subagent, guardrails: approval(permissions, subagent.name) } : subagent);
+  const settings: AgentSettings = saved ? { ...saved, contextWindow, tools, subagents, guardrails } : {
     storage: Storage.Disk,
     storagePath,
     model,
@@ -42,12 +46,12 @@ try {
     contextWindow,
     generation,
     skills: custom?.skills,
-    subagents: custom?.subagents,
+    subagents,
     systemPrompt: custom?.systemPrompt ?? `You are a coding agent working in ${cwd}. Read files before changing them. Make focused changes and report what you did.`,
     tools,
     guardrails,
   };
-  const runtime = resumePath ? AgentRuntime.loadSession(storagePath, { tools, subagents: custom?.subagents, contextWindow, guardrails }) : new AgentRuntime(new Agent(settings));
+  const runtime = resumePath ? AgentRuntime.loadSession(storagePath, { tools, subagents, contextWindow, guardrails }) : new AgentRuntime(new Agent(settings));
   try {
     const app = render(<App runtime={runtime} cwd={cwd} model={model} effort={effort} agent={settings} agentPath={agentPath} approvals={approvals} initialExchanges={initialExchanges} />, { exitOnCtrlC: false, alternateScreen: true });
     await app.waitUntilExit();
