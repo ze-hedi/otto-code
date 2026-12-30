@@ -5,6 +5,7 @@ import type { AgentRuntime, ContextWindow } from "../../agent_loop/utils/runtime
 import { applyEvent, failRunningTools, type Block, type Exchange } from "./session.js";
 import { Markdown } from "./markdown.js";
 import { Banner } from "./banner.js";
+import { EditView, WriteView } from "./code-view.js";
 
 type ToolBlock = Extract<Block, { kind: "tool" }>;
 type ScrollPanel = { node: DOMElement; move: (delta: number) => void; pageSize: number };
@@ -74,10 +75,20 @@ function ToolBox({ block, expanded, selected, register, registerPanel }: {
   const showDetails = expanded;
   const marker = block.child !== undefined && block.status === "running"
     ? ["◐", "◓", "◑", "◒"][spinnerFrame] : showDetails ? "▾" : "▸";
+  const args = block.args as Record<string, unknown> | undefined;
+  const code = block.name === "edit" && typeof args?.oldText === "string" && typeof args.newText === "string"
+    ? <EditView oldText={args.oldText} newText={args.newText} expanded={showDetails} />
+    : block.name === "write" && typeof args?.content === "string"
+      ? <WriteView content={args.content} expanded={showDetails} />
+      : null;
   return <Box flexDirection="column" paddingLeft={1} marginBottom={1}>
     <Box ref={register}><Text color={selected ? "cyan" : color}>{marker} {block.name} <Text color="gray">{toolSummary(block)}</Text> <Text dimColor>{block.status}</Text></Text></Box>
     {showDetails && block.child !== undefined && <SubagentPanel block={block} register={registerPanel} />}
-    {showDetails && block.child === undefined && <Box flexDirection="column" paddingLeft={2}>
+    {code && <Box flexDirection="column" paddingLeft={2}>
+      {code}
+      {showDetails && block.output !== undefined && <Text color={block.status === "error" ? "red" : "gray"}>{block.output || "(empty)"}</Text>}
+    </Box>}
+    {showDetails && !code && block.child === undefined && <Box flexDirection="column" paddingLeft={2}>
       <Text color="gray">Arguments</Text>
       <Text>{JSON.stringify(block.args, null, 2) ?? String(block.args)}</Text>
       {block.output !== undefined && <><Text color="gray">Output</Text><Text color={block.status === "error" ? "red" : undefined}>{block.output || "(empty)"}</Text></>}
