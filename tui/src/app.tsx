@@ -90,8 +90,18 @@ function ResultBlock({ block }: { block: Exclude<Block, ToolBlock> }) {
   return <Text color="yellow">{block.text}</Text>;
 }
 
-function Transcript({ exchange, expanded, selected, register, registerPanel }: {
+function WaitingIndicator() {
+  const [frame, setFrame] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setFrame(previous => (previous + 1) % 4), 120);
+    return () => clearInterval(timer);
+  }, []);
+  return <Text color="cyan">{["◐", "◓", "◑", "◒"][frame]} Working…</Text>;
+}
+
+function Transcript({ exchange, waiting, expanded, selected, register, registerPanel }: {
   exchange: Exchange;
+  waiting: boolean;
   expanded: Set<string>;
   selected: string | null;
   register: (key: string, node: DOMElement | null) => void;
@@ -99,6 +109,7 @@ function Transcript({ exchange, expanded, selected, register, registerPanel }: {
 }) {
   return <Box flexDirection="column" marginBottom={1}>
     <Text color="green" bold>❯ {exchange.prompt}</Text>
+    {waiting && exchange.blocks.length === 0 && <WaitingIndicator />}
     {exchange.blocks.map((block, index) => {
       if (block.kind !== "tool") return <ResultBlock key={index} block={block} />;
       const key = `${exchange.id}:${block.id}`;
@@ -108,7 +119,7 @@ function Transcript({ exchange, expanded, selected, register, registerPanel }: {
   </Box>;
 }
 
-function ChatSpace({ exchanges, onToolFocus }: { exchanges: Exchange[]; onToolFocus: (focused: boolean) => void }) {
+function ChatSpace({ exchanges, waitingId, onToolFocus }: { exchanges: Exchange[]; waitingId: number | null; onToolFocus: (focused: boolean) => void }) {
   const viewportRef = useRef(null);
   const contentRef = useRef(null);
   const toolRefs = useRef(new Map<string, DOMElement>());
@@ -244,7 +255,7 @@ function ChatSpace({ exchanges, onToolFocus }: { exchanges: Exchange[]; onToolFo
     <Box ref={contentRef} flexDirection="column" flexShrink={0} paddingX={1} paddingTop={1}>
       {exchanges.length === 0
         ? <Text color="gray">Start a conversation. The agent can read, write, edit, and run bash in this directory.</Text>
-        : exchanges.map(exchange => <Transcript key={exchange.id} exchange={exchange} expanded={visible} selected={selected}
+        : exchanges.map(exchange => <Transcript key={exchange.id} exchange={exchange} waiting={exchange.id === waitingId} expanded={visible} selected={selected}
             register={(key, node) => { if (node) toolRefs.current.set(key, node); else toolRefs.current.delete(key); }}
             registerPanel={(key, panel) => { if (panel) panelRefs.current.set(key, panel); else panelRefs.current.delete(key); }} />)}
     </Box>
@@ -354,7 +365,7 @@ export function App({ runtime, cwd, model, initialExchanges = [] }: { runtime: A
     <Box borderStyle="single" borderColor="cyan" paddingX={1} flexShrink={0}>
       <Text bold color="cyan">otto </Text><Text color="gray"> {model} · {cwd}</Text>
     </Box>
-    <ChatSpace exchanges={active ? [...completed, active] : completed} onToolFocus={setToolFocused} />
+    <ChatSpace exchanges={active ? [...completed, active] : completed} waitingId={active?.id ?? null} onToolFocus={setToolFocused} />
     <Box paddingX={1} flexShrink={0}><Text color="gray">{status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · /compact · /exit quit</Text></Box>
     <Box paddingX={1} flexShrink={0}>
       <Text color="green">❯ </Text><TextInput value={input} onChange={setInput} onSubmit={submit} focus={!busy.current && !toolFocused} placeholder={busy.current ? "Agent is working…" : "Message Otto…"} />
