@@ -2,7 +2,7 @@
   "model": "deepseek/deepseek-flash",
   "systemPrompt": "You are a coding agent. Delegate exploration, planning, implementation, and testing to the available subagents when useful. Give each subagent a self-contained task. Review their results and give the user a concise final answer.",
   "maxTokens": 4096,
-  "builtInTools": ["read"],
+  "builtInTools": ["read", "write", "edit", "bash"],
   "skills": ["./skills/frontend", "./skills/web-design"],
   "subagents": [
     {
