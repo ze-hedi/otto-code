@@ -136,14 +136,14 @@ export function AgentsPanel({ settings, systemPrompt, models, onModelChange, onE
     <Text><Text color="gray">Agents › </Text><Text bold>{breadcrumb.join(" › ")}</Text></Text>
     <Text color="gray">{open.description}</Text>
     {message ? <Text color={message.startsWith("Saved") ? "green" : "red"}>{message}</Text> : <Text> </Text>}
-    {open.fields.map((field, index) => <Text key={field.label}>
+    {open.fields.map((field, index) => <Text wrap="truncate-end" key={field.label}>
       {pointer(index)}<Text color={index === cursor ? "cyan" : "gray"}>{field.label.padEnd(width)}  </Text>
       <Text>{field.value}</Text>{field.editable && <Text color="gray" dimColor>  (Enter to change)</Text>}
     </Text>)}
     {open.subagents.length > 0 && <>
       <Text> </Text>
       <Text bold>Subagents</Text>
-      {open.subagents.map((subagent, index) => <Text key={subagent.name}>
+      {open.subagents.map((subagent, index) => <Text wrap="truncate-end" key={subagent.name}>
         {pointer(firstSubagentRow + index)}<Text bold color={firstSubagentRow + index === cursor ? "cyan" : undefined}>{subagent.name}</Text>
         <Text color="gray"> · {subagent.fields[0].value} · {subagent.description}</Text>
       </Text>)}
