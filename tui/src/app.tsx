@@ -1,12 +1,19 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Box, Text, measureElement, useApp, useBoxMetrics, useInput, useWindowSize, type DOMElement } from "ink";
 import TextInput from "ink-text-input";
-import type { AgentRuntime } from "../../agent_loop/utils/runtime.js";
+import type { AgentRuntime, ContextWindow } from "../../agent_loop/utils/runtime.js";
 import { applyEvent, failRunningTools, type Block, type Exchange } from "./session.js";
 import { Markdown } from "./markdown.js";
 
 type ToolBlock = Extract<Block, { kind: "tool" }>;
 type ScrollPanel = { node: DOMElement; move: (delta: number) => void; pageSize: number };
+
+function contextLabel(window: ContextWindow): string {
+  const used = `${window.estimated ? "~" : ""}${window.used.toLocaleString()}`;
+  const capacity = window.capacity?.toLocaleString() ?? "?";
+  const percent = window.utilizationPercent === undefined ? "" : ` (${window.utilizationPercent.toFixed(1)}%)`;
+  return `Context ${used} / ${capacity} tokens${percent}`;
+}
 
 function toolSummary(block: ToolBlock): string {
   const args = block.args && typeof block.args === "object" ? block.args as Record<string, unknown> : {};
@@ -251,6 +258,7 @@ export function App({ runtime, cwd, model, initialExchanges = [] }: { runtime: A
   const [completed, setCompleted] = useState<Exchange[]>(initialExchanges);
   const [active, setActive] = useState<Exchange | null>(null);
   const [status, setStatus] = useState("Ready");
+  const [context, setContext] = useState<ContextWindow>(() => runtime.getContextWindow());
   const [toolFocused, setToolFocused] = useState(false);
   const busy = useRef(false);
   const activeRef = useRef<Exchange | null>(null);
@@ -297,6 +305,7 @@ export function App({ runtime, cwd, model, initialExchanges = [] }: { runtime: A
         if (compact) {
           const instructions = message.slice("/compact".length).trim() || undefined;
           const result = await runtime.compact(instructions);
+          setContext(runtime.getContextWindow());
           const current = activeRef.current;
           if (current) {
             activeRef.current = { ...current, blocks: [{ kind: "notice", text: result
@@ -305,6 +314,13 @@ export function App({ runtime, cwd, model, initialExchanges = [] }: { runtime: A
             setActive(activeRef.current);
           }
         } else await runtime.chat(message, event => {
+          if (event.type === "usage") setContext(previous => ({
+            ...previous,
+            used: event.usage.context,
+            remaining: previous.capacity === undefined ? undefined : Math.max(0, previous.capacity - event.usage.context),
+            utilizationPercent: previous.capacity === undefined ? undefined : 100 * event.usage.context / previous.capacity,
+            estimated: false,
+          }));
           if (event.type === "tool_execution_start") setStatus(`Running ${event.call.name}…`);
           if (event.type === "thinking") setStatus("Thinking…");
           if (event.type === "text") setStatus("Responding…");
@@ -323,6 +339,7 @@ export function App({ runtime, cwd, model, initialExchanges = [] }: { runtime: A
           setActive(activeRef.current);
         }
       } finally {
+        setContext(runtime.getContextWindow());
         const finished = activeRef.current;
         if (finished) setCompleted(previous => [...previous, finished]);
         activeRef.current = null;
@@ -338,7 +355,7 @@ export function App({ runtime, cwd, model, initialExchanges = [] }: { runtime: A
       <Text bold color="cyan">otto </Text><Text color="gray"> {model} · {cwd}</Text>
     </Box>
     <ChatSpace exchanges={active ? [...completed, active] : completed} onToolFocus={setToolFocused} />
-    <Box paddingX={1} flexShrink={0}><Text color="gray">{status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · /compact · /exit quit</Text></Box>
+    <Box paddingX={1} flexShrink={0}><Text color="gray">{contextLabel(context)} · {status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · /compact · /exit quit</Text></Box>
     <Box paddingX={1} flexShrink={0}>
       <Text color="green">❯ </Text><TextInput value={input} onChange={setInput} onSubmit={submit} focus={!busy.current && !toolFocused} placeholder={busy.current ? "Agent is working…" : "Message Otto…"} />
     </Box>

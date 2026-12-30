@@ -25,6 +25,8 @@ To load a custom agent, run `otto --agent ./agent.json`. The working directory r
 
 Optional fields are `contextWindow`, `generation`, and `skills` (folder paths relative to the JSON file). Omit `builtInTools` to enable all four coding tools.
 
+The footer shows the current context tokens, the configured context window, and the percentage used. Set `contextWindow` to your model's token limit in the agent config to enable the percentage; without it, the limit appears as `?`. A `~` before the used count means it is estimated. Resumed sessions use the window saved in their session file.
+
 Add stateless subagents with `subagents`. Each subagent call starts a fresh agent in its own playground. Its live thinking, messages, and tool activity appear in a compact scrollable panel in the parent chat; the panel collapses when the call finishes. Scroll inside the panel with the mouse wheel, or select its header with Tab and use Up/Down or Page Up/Page Down.
 
 ```json
