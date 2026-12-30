@@ -24,11 +24,11 @@ test("custom agent config loads tool selection and skill paths", () => {
   const dir = mkdtempSync(join(tmpdir(), "otto-agent-config-"));
   const path = join(dir, "agent.json");
   writeFileSync(path, JSON.stringify({ model: "deepseek/deepseek-flash", systemPrompt: "Review code", maxTokens: 2000,
-    builtInTools: ["read", "bash"], skills: ["./skills/reviewer"] }));
+    builtInTools: ["read", "bash"], requireApproval: [], skills: ["./skills/reviewer"] }));
   assert.deepEqual(loadAgentConfig(path), {
     model: "deepseek/deepseek-flash", systemPrompt: "Review code", maxTokens: 2000,
     contextWindow: undefined, generation: undefined,
-    builtInTools: ["read", "bash"], skills: [join(dir, "skills/reviewer")], subagents: undefined,
+    builtInTools: ["read", "bash"], requireApproval: [], skills: [join(dir, "skills/reviewer")], subagents: undefined,
   });
 });
 

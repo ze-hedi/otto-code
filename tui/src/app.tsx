@@ -9,6 +9,12 @@ import { AgentsPanel } from "./agent-info.js";
 import { loadModelOptions, modelContextWindow, saveAgentModel, saveAgentEffort } from "./agent-config.js";
 import type { AgentSettings } from "../../agent_loop/utils/configs.js";
 import { EditView, WriteView } from "./code-view.js";
+import type { ToolCall } from "../../agent_loop/utils/runtime.js";
+import type { ExecutionVerdict } from "../../agent_loop/utils/guardrails.js";
+
+/** Lets the agent's approval guardrail ask the user through the TUI. */
+export interface ApprovalBridge { request: (call: ToolCall, signal?: AbortSignal) => Promise<ExecutionVerdict> }
+type Approval = { call: ToolCall; resolve: (verdict: ExecutionVerdict) => void };
 
 type ToolBlock = Extract<Block, { kind: "tool" }>;
 type ScrollPanel = { node: DOMElement; move: (delta: number) => void; pageSize: number };
@@ -104,6 +110,24 @@ function ResultBlock({ block }: { block: Exclude<Block, ToolBlock> }) {
   if (block.kind === "text") return <Markdown>{block.text}</Markdown>;
   if (block.kind === "thinking") return <Box flexDirection="column"><Text color="yellow" dimColor>Thinking</Text><Text color="gray">{block.text}</Text></Box>;
   return <Text color="yellow">{block.text}</Text>;
+}
+
+function ApprovalPrompt({ approval }: { approval: Approval }) {
+  const [refusing, setRefusing] = useState(false);
+  const [message, setMessage] = useState("");
+  useInput(key => {
+    if (refusing) return;
+    if (key === "y") approval.resolve(true);
+    if (key === "n") setRefusing(true);
+  });
+  const summary = toolSummary({ kind: "tool", id: approval.call.id, name: approval.call.name, args: approval.call.arguments, status: "running" } as ToolBlock);
+  return <Box flexDirection="column" paddingX={1} flexShrink={0} borderStyle="round" borderColor="yellow">
+    <Text color="yellow" bold>Allow {approval.call.name}? <Text color="gray">{summary}</Text></Text>
+    {refusing
+      ? <Box><Text color="gray">Message for the agent (Enter to send, empty for none): </Text>
+          <TextInput value={message} onChange={setMessage} onSubmit={value => approval.resolve(value.trim() ? { reason: value.trim() } : false)} /></Box>
+      : <Text color="gray">y allow · n refuse</Text>}
+  </Box>;
 }
 
 function WaitingIndicator() {
@@ -263,7 +287,7 @@ function ChatSpace({ cwd, exchanges, waitingId, onToolFocus }: { cwd: string; ex
   </Box>;
 }
 
-export function App({ runtime, cwd, model, effort, agent: initialAgent, agentPath, initialExchanges = [] }: { runtime: AgentRuntime; cwd: string; model: string; effort?: string; agent: AgentSettings; agentPath?: string; initialExchanges?: Exchange[] }) {
+export function App({ runtime, cwd, model, effort, agent: initialAgent, agentPath, approvals, initialExchanges = [] }: { runtime: AgentRuntime; cwd: string; model: string; effort?: string; agent: AgentSettings; agentPath?: string; approvals?: ApprovalBridge; initialExchanges?: Exchange[] }) {
   const { exit } = useApp();
   const { rows } = useWindowSize();
   const [input, setInput] = useState("");
@@ -320,6 +344,22 @@ export function App({ runtime, cwd, model, effort, agent: initialAgent, agentPat
   const activeRef = useRef<Exchange | null>(null);
   const nextId = useRef(initialExchanges.length);
   const ending = useRef(false);
+
+  // Parallel tool calls can wait for approval at once; they are asked one at a time.
+  const [approvalQueue, setApprovalQueue] = useState<Approval[]>([]);
+  useEffect(() => {
+    if (!approvals) return;
+    approvals.request = (call, signal) => new Promise(resolve => {
+      const approval: Approval = { call, resolve: verdict => {
+        signal?.removeEventListener("abort", onAbort);
+        setApprovalQueue(queue => queue.filter(item => item !== approval));
+        resolve(verdict);
+      } };
+      const onAbort = () => approval.resolve(false);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      setApprovalQueue(queue => [...queue, approval]);
+    });
+  }, [approvals]);
 
   const leave = () => {
     if (ending.current) return;
@@ -410,7 +450,8 @@ export function App({ runtime, cwd, model, effort, agent: initialAgent, agentPat
 
   return <Box flexDirection="column" height={Math.max(8, rows)}>
     {showAgents ? <AgentsPanel settings={agent} systemPrompt={runtime.getSystemPrompt()} models={models} onModelChange={changeModel} onEffortChange={changeEffort} onClose={() => setShowAgents(false)} /> : <ChatSpace cwd={cwd} exchanges={active ? [...completed, active] : completed} waitingId={active?.id ?? null} onToolFocus={setToolFocused} />}
-    <Box paddingX={1} flexShrink={0}><Text color="gray">{status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · /agents · /compact · /exit quit</Text></Box>
+    {approvalQueue[0] && <ApprovalPrompt key={approvalQueue[0].call.id} approval={approvalQueue[0]} />}
+    <Box paddingX={1} flexShrink={0}><Text color="gray">{approvalQueue[0] ? "Waiting for approval" : status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · /agents · /compact · /exit quit</Text></Box>
     <Box paddingX={1} flexShrink={0} borderStyle="single" borderColor="gray" borderLeft={false} borderRight={false}>
       <Text color="green">❯ </Text><TextInput value={input} onChange={setInput} onSubmit={submit} focus={!busy.current && !toolFocused && !showAgents} placeholder={busy.current ? "Agent is working…" : "Message Otto…"} />
     </Box>

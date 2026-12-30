@@ -14,6 +14,8 @@ export interface CliAgentConfig {
   generation?: AgentSettings["generation"];
   skills?: string[];
   builtInTools: CodingTool[];
+  /** Tool names that wait for the user's approval in the TUI before running. */
+  requireApproval: string[];
   subagents?: SubagentConfig[];
 }
 
@@ -85,7 +87,7 @@ export function loadAgentConfig(path: string): CliAgentConfig {
   }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Agent config must be a JSON object");
   const config = raw as Record<string, unknown>;
-  const allowed = new Set(["model", "systemPrompt", "maxTokens", "contextWindow", "generation", "skills", "builtInTools", "subagents"]);
+  const allowed = new Set(["model", "systemPrompt", "maxTokens", "contextWindow", "generation", "skills", "builtInTools", "requireApproval", "subagents"]);
   for (const key of Object.keys(config)) if (!allowed.has(key)) throw new Error(`Unknown agent config field: ${key}`);
   if (typeof config.model !== "string" || !config.model.trim()) throw new Error("Agent config requires model");
   if (typeof config.systemPrompt !== "string" || !config.systemPrompt.trim()) throw new Error("Agent config requires systemPrompt");
@@ -102,6 +104,10 @@ export function loadAgentConfig(path: string): CliAgentConfig {
   if (config.builtInTools !== undefined && (!Array.isArray(config.builtInTools) || config.builtInTools.some(tool => !codingTools.includes(tool)))) {
     throw new Error(`builtInTools must contain only ${codingTools.join(", ")}`);
   }
+  if (config.requireApproval !== undefined && (!Array.isArray(config.requireApproval)
+    || config.requireApproval.some(tool => typeof tool !== "string" || !tool.trim()))) {
+    throw new Error("requireApproval must be an array of tool names");
+  }
   return {
     model: config.model,
     systemPrompt: config.systemPrompt,
@@ -110,6 +116,7 @@ export function loadAgentConfig(path: string): CliAgentConfig {
     generation: config.generation as AgentSettings["generation"],
     skills: (config.skills as string[] | undefined)?.map(skill => resolve(dirname(file), skill)),
     builtInTools: (config.builtInTools as CodingTool[] | undefined) ?? [...codingTools],
+    requireApproval: (config.requireApproval as string[] | undefined) ?? [],
     subagents: parseSubagents(config.subagents, file),
   };
 }

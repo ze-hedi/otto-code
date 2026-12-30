@@ -10,7 +10,8 @@ import { AgentRuntime } from "../../agent_loop/utils/runtime.js";
 import { cliPathsFromArgs, loadAgentConfig, loadModelOptions, modelContextWindow } from "./agent-config.js";
 import { loadTranscript } from "./session.js";
 import { readSession } from "../../agent_loop/utils/load.js";
-import { App } from "./app.js";
+import { App, type ApprovalBridge } from "./app.js";
+import { UserApprovalStrategy } from "../../agent_loop/utils/guardrails.js";
 
 try {
   const { agent: agentPath, resume: resumePath } = cliPathsFromArgs(process.argv.slice(2));
@@ -29,7 +30,10 @@ try {
   const effort = saved ? saved.generation?.reasoningEffort : generation?.reasoningEffort;
   const initialExchanges = resumePath ? loadTranscript(storagePath) : [];
   const tools = createCodingTools(cwd).filter(tool => !custom || custom.builtInTools.includes(tool.name as "read" | "write" | "edit" | "bash"));
-  const settings: AgentSettings = saved ? { ...saved, contextWindow, tools, subagents: custom?.subagents } : {
+  // The App installs the popup handler once it mounts; tool calls only start after that.
+  const approvals: ApprovalBridge = { request: async () => false };
+  const guardrails = { tool_execution: [new UserApprovalStrategy(custom?.requireApproval ?? [], (call, signal) => approvals.request(call, signal))] };
+  const settings: AgentSettings = saved ? { ...saved, contextWindow, tools, subagents: custom?.subagents, guardrails } : {
     storage: Storage.Disk,
     storagePath,
     model,
@@ -40,10 +44,11 @@ try {
     subagents: custom?.subagents,
     systemPrompt: custom?.systemPrompt ?? `You are a coding agent working in ${cwd}. Read files before changing them. Make focused changes and report what you did.`,
     tools,
+    guardrails,
   };
-  const runtime = resumePath ? AgentRuntime.loadSession(storagePath, { tools, subagents: custom?.subagents, contextWindow }) : new AgentRuntime(new Agent(settings));
+  const runtime = resumePath ? AgentRuntime.loadSession(storagePath, { tools, subagents: custom?.subagents, contextWindow, guardrails }) : new AgentRuntime(new Agent(settings));
   try {
-    const app = render(<App runtime={runtime} cwd={cwd} model={model} effort={effort} agent={settings} agentPath={agentPath} initialExchanges={initialExchanges} />, { exitOnCtrlC: false, alternateScreen: true });
+    const app = render(<App runtime={runtime} cwd={cwd} model={model} effort={effort} agent={settings} agentPath={agentPath} approvals={approvals} initialExchanges={initialExchanges} />, { exitOnCtrlC: false, alternateScreen: true });
     await app.waitUntilExit();
   } finally {
     runtime.closeSession();
