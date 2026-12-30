@@ -6,7 +6,7 @@ import type OpenAI from "openai";
 import type { AgentSettings } from "./configs.js";
 import type { Conversation, ToolReply } from "../models/model.js";
 import { ChatExchange, toolReply, type AgentMessage } from "./messages.js";
-import { Storage, type NodeData } from "./storage.js";
+import { Storage, type NodeData, type SessionStore } from "./storage.js";
 
 export type LoadOptions = Pick<AgentSettings, "tools" | "subagents" | "guardrails" | "maxRetries" | "timeoutMs" | "compaction" | "contextWindow"> & { maxTokens?: number };
 
@@ -14,7 +14,21 @@ type Node = NodeData & { node_id: string; parent_id: string };
 
 export function readSession(path: string, options: LoadOptions) {
   const file = readFileSync(path, "utf8");
-  const [header, root, ...rows] = file.trimEnd().split("\n").map(line => JSON.parse(line));
+  return parseSession(file.trimEnd().split("\n").map(line => JSON.parse(line)), options,
+    { storage: Storage.Disk, storagePath: path }, { needsNewline: !file.endsWith("\n") });
+}
+
+export async function readDbSession(store: SessionStore, sessionId: string, options: LoadOptions) {
+  const entries = await store.readSession(sessionId);
+  if (!entries.length) throw new Error(`Session not found: ${sessionId}`);
+  return parseSession(entries, options, { storage: Storage.Db, store, sessionId }, { seq: entries.length });
+}
+
+type StorageSettings = { storage: Storage.Disk; storagePath: string } | { storage: Storage.Db; store: SessionStore; sessionId: string };
+
+function parseSession(entries: any[], options: LoadOptions, storage: StorageSettings,
+  resume: { needsNewline?: boolean; seq?: number }) {
+  const [header, root, ...rows] = entries;
   if (header?.type !== "session" || typeof header.model !== "string" || typeof header.system_prompt !== "string"
     || root?.type !== "root" || root.parent_id !== null || typeof root.node_id !== "string" || !root.node_id) {
     throw new Error("Invalid session header or root");
@@ -39,7 +53,8 @@ export function readSession(path: string, options: LoadOptions) {
   const branch: Node[] = [];
   for (let node = nodes.get(tip); node; node = nodes.get(node.parent_id)) branch.push(node);
   const settings: AgentSettings = {
-    storage: Storage.Disk, storagePath: path, model: header.model, systemPrompt: header.system_prompt,
+    ...storage, model: header.model, systemPrompt: header.system_prompt,
+    agentId: header.agent_id, agentVersion: header.agent_version,
     maxRetries: options.maxRetries ?? header.maxRetries, timeoutMs: options.timeoutMs ?? header.timeoutMs,
     maxTokens: options.maxTokens ?? header.max_tokens,
     generation: header.generation ?? (header.effort ? { reasoningEffort: header.effort } : undefined),
@@ -62,7 +77,7 @@ export function readSession(path: string, options: LoadOptions) {
     else if (history.format === "anthropic" && saved.format === "anthropic") history.messages.unshift(...saved.messages);
     else throw new Error("Invalid compaction provider");
   }
-  return { settings, metrics, usage: metrics.usage, resume: { tip, needsNewline: !file.endsWith("\n") },
+  return { settings, metrics, usage: metrics.usage, resume: { tip, ...resume },
     messages: transcript.messages, history, summary: checkpoint?.summary };
 }
 

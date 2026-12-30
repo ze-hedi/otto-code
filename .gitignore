@@ -12,6 +12,8 @@ runtime/node_modules/
 .otto-eval/
 # The local mongod's dbpath (storage/) and its backups
 storage*/
+# Local Postgres cluster for agent_loop Storage.Db
+storage_postgre/
 
 # Personal notes at the root, kept local only
 /TOOL_EXECUTION_GUIDE.md

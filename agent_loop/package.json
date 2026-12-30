@@ -7,6 +7,10 @@
     "@sinclair/typebox": "^0.27.10",
     "ajv": "^8.17.1",
     "dotenv": "^17.4.2",
-    "openai": "^4.93.0"
+    "openai": "^4.93.0",
+    "pg": "^8.11.3"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.11.0"
   }
 }

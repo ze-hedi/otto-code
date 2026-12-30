@@ -1,4 +1,4 @@
-import type { Storage } from "./storage.js";
+import type { SessionStore, Storage } from "./storage.js";
 import type { ToolInput } from "../models/model.js";
 import type { GuardrailSettings } from "./guardrails.js";
 
@@ -21,7 +21,14 @@ export function requestOptions({ timeoutMs }: RequestSettings, signal?: AbortSig
 export type AgentSettings = RequestSettings & (
   | { storage?: Storage.None; storagePath?: never }
   | { storage: Storage.Disk; storagePath: string }
+  /** `store` is a connected client, e.g. from `PostgresStore.connect`. */
+  | { storage: Storage.Db; store: SessionStore; sessionId: string; storagePath?: never;
+      /** Set for subagent sessions, which are stored apart from orchestrator sessions. */
+      parentSessionId?: string; toolCallNodeId?: string }
 ) & {
+  /** Optional reference to the agent definition this session runs; recorded in the session header. */
+  agentId?: string;
+  agentVersion?: string;
   contextWindow?: number;
   compaction?: import("./compaction.js").CompactionSettings;
   model: string;

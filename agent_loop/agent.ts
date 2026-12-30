@@ -6,6 +6,7 @@ export { ProviderError } from "./utils/errors.js";
 import { SessionLog, Storage, type ResumePoint } from "./utils/storage.js";
 import { toolSystemPrompt } from "./models/model.js";
 export { Storage } from "./utils/storage.js";
+export type { SessionInfo, SessionStore } from "./utils/storage.js";
 import { AnthropicModel } from "./models/anthropic.js";
 import { DeepSeekModel } from "./models/deepseek.js";
 import { OpenAIModel } from "./models/openai.js";
@@ -77,8 +78,8 @@ export class Agent {
       default: throw new Error(`Unknown model provider: ${provider}`);
     }
 
-    const subagentTools = createSubagentTools(settings.subagents ?? [], settings.storage === Storage.Disk
-      ? toolCallId => this.log?.subagentPath(toolCallId) : undefined);
+    const subagentTools = createSubagentTools(settings.subagents ?? [], settings.storage && settings.storage !== Storage.None
+      ? toolCallId => this.log?.subagentStorage(toolCallId) : undefined);
     const configuredTools = settings.tools ?? [];
     const names = new Set(configuredTools.map(tool => tool.name));
     for (const tool of subagentTools) {
@@ -92,9 +93,8 @@ export class Agent {
     for (const tool of [...configuredTools, ...subagentTools]) this.set_tool(tool);
     this.assembledSystemPrompt = resume ? this.systemPrompt : toolSystemPrompt(this.systemPrompt, this.tools.values());
     this.storage = settings.storage ?? Storage.None;
-    if (settings.storage === Storage.Disk) {
-      this.log = new SessionLog(settings.storagePath, settings,
-        this.assembledSystemPrompt, resume);
+    if (this.storage !== Storage.None) {
+      this.log = new SessionLog(settings, this.assembledSystemPrompt, resume);
     }
   }
 
@@ -160,7 +160,7 @@ export class Agent {
   }
 
   private async *recordStream(events: AsyncIterable<StreamEvent>, log: SessionLog, message?: string, standalone = false): AsyncIterable<StreamEvent> {
-    if (this.streaming) throw new Error("Finish the current stream before starting another disk-backed turn");
+    if (this.streaming) throw new Error("Finish the current stream before starting another stored turn");
     this.streaming = true;
     try {
       let finished = false;
@@ -190,6 +190,11 @@ export class Agent {
 
   flush(): void {
     this.log?.flush();
+  }
+
+  /** Resolves once all session writes have reached storage; rejects if any failed. */
+  async flushed(): Promise<void> {
+    await this.log?.flushed();
   }
 
   terminatesRun(name: string): boolean {

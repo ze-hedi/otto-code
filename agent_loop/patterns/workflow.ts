@@ -185,7 +185,7 @@ export class CompiledWorkflow {
           ? last.content.filter(block => block.type === "text").map(block => block.text).join("").trim() : "";
       } finally {
         runtime.closeSession();
-        agent.flush();
+        await agent.flushed();
       }
     };
 

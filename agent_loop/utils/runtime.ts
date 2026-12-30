@@ -2,7 +2,8 @@ import { SessionMetrics, type ContextWindow, type SessionStats } from "./stats.j
 export type { ContextWindow, SessionStats } from "./stats.js";
 import { SummaryError, estimateTokens, type CompactionResult } from "./compaction.js";
 import { Agent, ProviderError, Storage } from "../agent.js";
-import { readSession, type LoadOptions } from "./load.js";
+import { readDbSession, readSession, type LoadOptions } from "./load.js";
+import type { SessionStore } from "./storage.js";
 import type { TokenUsage } from "../models/usage.js";
 import type { Conversation, StreamEvent, ToolReply, ToolResult } from "../models/model.js";
 
@@ -50,7 +51,15 @@ export class AgentRuntime {
   constructor(private readonly agent: Agent) {}
 
   static loadSession(path: string, options: LoadOptions = {}): AgentRuntime {
-    const saved = readSession(path, options);
+    return AgentRuntime.fromSaved(readSession(path, options));
+  }
+
+  /** Resume a Storage.Db session on any process that can reach the store. */
+  static async loadDbSession(store: SessionStore, sessionId: string, options: LoadOptions = {}): Promise<AgentRuntime> {
+    return AgentRuntime.fromSaved(await readDbSession(store, sessionId, options));
+  }
+
+  private static fromSaved(saved: ReturnType<typeof readSession>): AgentRuntime {
     const runtime = new AgentRuntime(new Agent(saved.settings, saved.resume));
     runtime.summary = saved.summary;
     runtime.history = saved.history;
@@ -61,6 +70,11 @@ export class AgentRuntime {
 
   flush(): void {
     this.agent.flush();
+  }
+
+  /** Resolves once all session writes have reached storage. */
+  flushed(): Promise<void> {
+    return this.agent.flushed();
   }
 
   /** Flush the final partial batch once, after all runs have finished. */
@@ -220,8 +234,8 @@ export class AgentRuntime {
   }
 
   private beginRun(external?: AbortSignal) {
-    if (this.active.size && this.agent.storage === Storage.Disk) {
-      throw new Error("Finish the current disk-backed run first");
+    if (this.active.size && this.agent.storage !== Storage.None) {
+      throw new Error("Finish the current stored run first");
     }
     const { controller, signal } = this.begin(external);
     const rollback = this.agent.checkpoint();

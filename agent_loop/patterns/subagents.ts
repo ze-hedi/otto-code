@@ -4,7 +4,7 @@ import { toolSystemPrompt, type ToolInput } from "../models/model.js";
 import { loadSkills, skillSystemPrompt } from "../utils/skills.js";
 import type { GenerationSettings } from "../utils/configs.js";
 import type { AgentEvent } from "../utils/runtime.js";
-import { Storage } from "../utils/storage.js";
+import { Storage, type SubagentStorage } from "../utils/storage.js";
 import { createCodingTools } from "../utils/tools.js";
 
 export interface SubagentConfig {
@@ -48,7 +48,7 @@ export function subagentAssembledSystemPrompt(config: SubagentConfig): string {
   return toolSystemPrompt(skillSystemPrompt(config.systemPrompt, loadSkills(config.skills)), subagentTools(config));
 }
 
-export function createSubagentTools(configs: SubagentConfig[], sessionPath?: (toolCallId: string) => string | undefined): ToolInput[] {
+export function createSubagentTools(configs: SubagentConfig[], sessionStorage?: (toolCallId: string) => SubagentStorage | undefined): ToolInput[] {
   const names = new Set<string>();
   return configs.map(config => {
     if (!/^[a-zA-Z][a-zA-Z0-9_]*$/.test(config.name)) throw new Error(`Invalid subagent name: ${config.name}`);
@@ -72,8 +72,7 @@ export function createSubagentTools(configs: SubagentConfig[], sessionPath?: (to
         signal?.throwIfAborted();
         const { Agent } = await import("../agent.js");
         const { AgentRuntime } = await import("../utils/runtime.js");
-        const path = sessionPath?.(toolCallId);
-        const storage = path ? { storage: Storage.Disk as const, storagePath: path } : { storage: Storage.None as const };
+        const storage = sessionStorage?.(toolCallId) ?? { storage: Storage.None as const };
         const childAgent = new Agent({
           model: config.model, maxTokens: config.maxTokens, systemPrompt: config.systemPrompt,
           generation: config.reasoningEffort ? { reasoningEffort: config.reasoningEffort } : undefined,
@@ -95,6 +94,7 @@ export function createSubagentTools(configs: SubagentConfig[], sessionPath?: (to
           return { content: [{ type: "text" as const, text: answer }] };
         } finally {
           child.closeSession();
+          await childAgent.flushed();
         }
       },
     } satisfies ToolInput;
