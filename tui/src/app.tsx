@@ -350,14 +350,15 @@ export function App({ runtime, cwd, model, initialExchanges = [] }: { runtime: A
     })();
   };
 
-  return <Box flexDirection="column" height={Math.max(8, rows)} paddingBottom={2}>
+  return <Box flexDirection="column" height={Math.max(8, rows)}>
     <Box borderStyle="single" borderColor="cyan" paddingX={1} flexShrink={0}>
       <Text bold color="cyan">otto </Text><Text color="gray"> {model} · {cwd}</Text>
     </Box>
     <ChatSpace exchanges={active ? [...completed, active] : completed} onToolFocus={setToolFocused} />
-    <Box paddingX={1} flexShrink={0}><Text color="gray">{contextLabel(context)} · {status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · /compact · /exit quit</Text></Box>
+    <Box paddingX={1} flexShrink={0}><Text color="gray">{status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · /compact · /exit quit</Text></Box>
     <Box paddingX={1} flexShrink={0}>
       <Text color="green">❯ </Text><TextInput value={input} onChange={setInput} onSubmit={submit} focus={!busy.current && !toolFocused} placeholder={busy.current ? "Agent is working…" : "Message Otto…"} />
     </Box>
+    <Box paddingX={1} flexShrink={0} justifyContent="flex-end"><Text color="blue">{contextLabel(context)}</Text></Box>
   </Box>;
 }
