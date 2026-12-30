@@ -14,8 +14,9 @@ import type { ApprovalAnswer } from "../../agent_loop/utils/guardrails.js";
 import { bashPrefix } from "../../agent_loop/utils/bash-rules.js";
 
 /** Lets the agent's approval guardrail ask the user through the TUI. */
-export interface ApprovalBridge { request: (call: ToolCall, signal?: AbortSignal) => Promise<ApprovalAnswer> }
-type Approval = { call: ToolCall; resolve: (answer: ApprovalAnswer) => void };
+/** agent names the subagent asking; it is undefined for the main agent. */
+export interface ApprovalBridge { request: (call: ToolCall, signal?: AbortSignal, agent?: string) => Promise<ApprovalAnswer> }
+type Approval = { call: ToolCall; agent?: string; resolve: (answer: ApprovalAnswer) => void };
 
 type ToolBlock = Extract<Block, { kind: "tool" }>;
 type ScrollPanel = { node: DOMElement; move: (delta: number) => void; pageSize: number };
@@ -116,7 +117,20 @@ function ResultBlock({ block }: { block: Exclude<Block, ToolBlock> }) {
 function ApprovalPrompt({ approval }: { approval: Approval }) {
   const [refusing, setRefusing] = useState(false);
   const [message, setMessage] = useState("");
-  useInput(key => {
+  const { rows } = useWindowSize();
+  const viewportRef = useRef<DOMElement | null>(null);
+  const contentRef = useRef<DOMElement | null>(null);
+  const viewport = useBoxMetrics(viewportRef);
+  const content = useBoxMetrics(contentRef);
+  const [scrollTop, setScrollTop] = useState(0);
+  const maxScroll = Math.max(0, content.height - viewport.clientHeight);
+  const top = Math.min(scrollTop, maxScroll);
+  const scroll = (delta: number) => setScrollTop(Math.max(0, Math.min(maxScroll, top + delta)));
+  useInput((key, keys) => {
+    if (keys.upArrow) return scroll(-1);
+    if (keys.downArrow) return scroll(1);
+    if (keys.pageUp) return scroll(-Math.max(1, viewport.clientHeight - 1));
+    if (keys.pageDown) return scroll(Math.max(1, viewport.clientHeight - 1));
     if (refusing) return;
     if (key === "y") approval.resolve(true);
     if (key === "a") approval.resolve("always");
@@ -126,14 +140,22 @@ function ApprovalPrompt({ approval }: { approval: Approval }) {
   const args = (approval.call.arguments ?? {}) as Record<string, unknown>;
   const command = name === "bash" && typeof args.command === "string" ? args.command : undefined;
   const always = command === undefined ? `${name} this session` : `\`${bashPrefix(command) ?? command}\` commands this session`;
-  const summary = toolSummary({ kind: "tool", id: approval.call.id, name, args, status: "running" } as ToolBlock);
+  // A call to a subagent carries its task; show it as text instead of JSON.
+  const task = !["read", "write", "edit", "bash"].includes(name) && typeof args.task === "string" ? args.task : undefined;
+  const summary = task !== undefined ? "" : toolSummary({ kind: "tool", id: approval.call.id, name, args, status: "running" } as ToolBlock);
   const detail = command !== undefined ? <Text>{command}</Text>
+    : task !== undefined ? <Text>{task}</Text>
     : name === "edit" && typeof args.oldText === "string" && typeof args.newText === "string"
-      ? <EditView path={typeof args.path === "string" ? args.path : undefined} oldText={args.oldText} newText={args.newText} done={false} expanded={false} />
-      : name === "write" && typeof args.content === "string" ? <WriteView content={args.content} expanded={false} /> : null;
+      ? <EditView path={typeof args.path === "string" ? args.path : undefined} oldText={args.oldText} newText={args.newText} done={false} expanded />
+      : name === "write" && typeof args.content === "string" ? <WriteView content={args.content} expanded /> : null;
   return <Box flexDirection="column" paddingX={1} flexShrink={0} borderStyle="round" borderColor="yellow">
-    <Text color="yellow" bold>Allow {name}? {command === undefined && <Text color="gray">{summary}</Text>}</Text>
-    {detail && <Box flexDirection="column" paddingLeft={2}>{detail}</Box>}
+    <Text color="yellow" bold>{approval.agent ? `Allow ${approval.agent} to run ${name}?` : task !== undefined ? `Run subagent ${name}?` : `Allow ${name}?`} {command === undefined && <Text color="gray">{summary}</Text>}</Text>
+    {/* Long calls scroll inside a box capped at half the screen. */}
+    {detail && <Box ref={viewportRef} flexDirection="column" paddingLeft={2} flexShrink={0} overflow="hidden"
+      height={Math.min(content.height || 1, Math.max(3, Math.floor(rows / 2)))} contentOffsetY={top}>
+      <Box ref={contentRef} flexDirection="column" flexShrink={0}>{detail}</Box>
+    </Box>}
+    {maxScroll > 0 && <Text color="gray">↑/↓ PgUp/PgDn scroll · {top + viewport.clientHeight}/{content.height} lines</Text>}
     {refusing
       ? <Box><Text color="gray">Message for the agent (Enter to send, empty for none): </Text>
           <TextInput value={message} onChange={setMessage} onSubmit={value => approval.resolve(value.trim() ? { reason: `The user said: ${value.trim()}` } : false)} /></Box>
@@ -170,7 +192,7 @@ function Transcript({ exchange, waiting, expanded, selected, register, registerP
   </Box>;
 }
 
-function ChatSpace({ cwd, exchanges, waitingId, onToolFocus }: { cwd: string; exchanges: Exchange[]; waitingId: number | null; onToolFocus: (focused: boolean) => void }) {
+function ChatSpace({ cwd, exchanges, waitingId, onToolFocus, paused = false }: { cwd: string; exchanges: Exchange[]; waitingId: number | null; onToolFocus: (focused: boolean) => void; paused?: boolean }) {
   const viewportRef = useRef(null);
   const contentRef = useRef(null);
   const toolRefs = useRef(new Map<string, DOMElement>());
@@ -224,7 +246,7 @@ function ChatSpace({ cwd, exchanges, waitingId, onToolFocus }: { cwd: string; ex
       select(next);
     } else if (key.return && selected) toggle(selected);
     else if (key.escape && selected) select(null);
-  });
+  }, { isActive: !paused });
 
   const clickRef = useRef((_x: number, _y: number) => {});
   clickRef.current = (x, y) => {
@@ -360,8 +382,8 @@ export function App({ runtime, cwd, model, effort, agent: initialAgent, agentPat
   const [approvalQueue, setApprovalQueue] = useState<Approval[]>([]);
   useEffect(() => {
     if (!approvals) return;
-    approvals.request = (call, signal) => new Promise(resolve => {
-      const approval: Approval = { call, resolve: verdict => {
+    approvals.request = (call, signal, agent) => new Promise(resolve => {
+      const approval: Approval = { call, agent, resolve: verdict => {
         signal?.removeEventListener("abort", onAbort);
         setApprovalQueue(queue => queue.filter(item => item !== approval));
         resolve(verdict);
@@ -460,7 +482,7 @@ export function App({ runtime, cwd, model, effort, agent: initialAgent, agentPat
   };
 
   return <Box flexDirection="column" height={Math.max(8, rows)}>
-    {showAgents ? <AgentsPanel settings={agent} systemPrompt={runtime.getSystemPrompt()} models={models} onModelChange={changeModel} onEffortChange={changeEffort} onClose={() => setShowAgents(false)} /> : <ChatSpace cwd={cwd} exchanges={active ? [...completed, active] : completed} waitingId={active?.id ?? null} onToolFocus={setToolFocused} />}
+    {showAgents ? <AgentsPanel settings={agent} systemPrompt={runtime.getSystemPrompt()} models={models} onModelChange={changeModel} onEffortChange={changeEffort} onClose={() => setShowAgents(false)} /> : <ChatSpace cwd={cwd} exchanges={active ? [...completed, active] : completed} waitingId={active?.id ?? null} onToolFocus={setToolFocused} paused={approvalQueue.length > 0} />}
     {approvalQueue[0] && <ApprovalPrompt key={approvalQueue[0].call.id} approval={approvalQueue[0]} />}
     <Box paddingX={1} flexShrink={0}><Text color="gray">{approvalQueue[0] ? "Waiting for approval" : status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · /agents · /compact · /exit quit</Text></Box>
     <Box paddingX={1} flexShrink={0} borderStyle="single" borderColor="gray" borderLeft={false} borderRight={false}>
