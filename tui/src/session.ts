@@ -1,5 +1,6 @@
 import type { AgentEvent } from "../../agent_loop/utils/runtime.js";
 import type { SubagentUpdate } from "../../agent_loop/patterns/subagents.js";
+import type { CompactionResult } from "../../agent_loop/utils/compaction.js";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -65,7 +66,7 @@ export function applyEvent(exchange: Exchange, event: AgentEvent): Exchange {
       }
     }
   } else if (event.type === "compaction") {
-    blocks.push({ kind: "notice", text: "Context compacted" });
+    blocks.push(compactionBlock(blocks.length, event.result));
   } else if (event.type === "compaction_error") {
     blocks.push({ kind: "notice", text: event.message });
   }
@@ -129,11 +130,17 @@ export function loadTranscript(path: string): Exchange[] {
         block.status = node.status === "executed" && !(node.result as { isError?: boolean })?.isError ? "done" : "error";
         block.output = node.status === "blocked" ? "Blocked" : displayResult(node.result);
       }
-    } else if (node.type === "compaction") current.blocks.push({ kind: "notice", text: "Context compacted" });
+    } else if (node.type === "compaction") current.blocks.push(compactionBlock(current.blocks.length, node as unknown as CompactionResult));
   }
   for (const exchange of exchanges) {
     const finished = failRunningTools(exchange, "Interrupted before session was resumed");
     exchange.blocks = finished.blocks;
   }
   return exchanges;
+}
+
+// Compactions render as a pseudo tool block so the summary can be expanded like tool output.
+export function compactionBlock(index: number, result: CompactionResult): Block {
+  return { kind: "tool", id: `compaction-${index}`, name: "compact", status: "done", output: result.summary,
+    args: { task: `Context compacted (${result.tokensBefore} → ${result.tokensAfter} tokens)` } };
 }

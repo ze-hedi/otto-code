@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Box, Text, measureElement, useApp, useBoxMetrics, useInput, useWindowSize, type DOMElement } from "ink";
 import TextInput from "ink-text-input";
 import type { AgentRuntime, ContextWindow } from "../../agent_loop/utils/runtime.js";
-import { applyEvent, failRunningTools, type Block, type Exchange } from "./session.js";
+import { applyEvent, compactionBlock, failRunningTools, type Block, type Exchange } from "./session.js";
 import { Markdown } from "./markdown.js";
 import { Banner } from "./banner.js";
 import { EditView, WriteView } from "./code-view.js";
@@ -88,7 +88,8 @@ function ToolBox({ block, expanded, selected, register, registerPanel }: {
       {code}
       {showDetails && block.output !== undefined && <Text color={block.status === "error" ? "red" : "gray"}>{block.output || "(empty)"}</Text>}
     </Box>}
-    {showDetails && !code && block.child === undefined && <Box flexDirection="column" paddingLeft={2}>
+    {showDetails && block.name === "compact" && <Box paddingLeft={2}><Markdown>{block.output ?? ""}</Markdown></Box>}
+    {showDetails && !code && block.name !== "compact" && block.child === undefined && <Box flexDirection="column" paddingLeft={2}>
       <Text color="gray">Arguments</Text>
       <Text>{JSON.stringify(block.args, null, 2) ?? String(block.args)}</Text>
       {block.output !== undefined && <><Text color="gray">Output</Text><Text color={block.status === "error" ? "red" : undefined}>{block.output || "(empty)"}</Text></>}
@@ -332,9 +333,7 @@ export function App({ runtime, cwd, model, effort, initialExchanges = [] }: { ru
           setContext(runtime.getContextWindow());
           const current = activeRef.current;
           if (current) {
-            activeRef.current = { ...current, blocks: [{ kind: "notice", text: result
-              ? `Context compacted (${result.tokensBefore} → ${result.tokensAfter} tokens)`
-              : "Nothing to compact yet" }] };
+            activeRef.current = { ...current, blocks: [result ? compactionBlock(0, result) : { kind: "notice", text: "Nothing to compact yet" }] };
             setActive(activeRef.current);
           }
         } else await runtime.chat(message, event => {
