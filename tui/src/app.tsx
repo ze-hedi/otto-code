@@ -10,11 +10,12 @@ import { loadModelOptions, modelContextWindow, saveAgentModel, saveAgentEffort }
 import type { AgentSettings } from "../../agent_loop/utils/configs.js";
 import { EditView, WriteView } from "./code-view.js";
 import type { ToolCall } from "../../agent_loop/utils/runtime.js";
-import type { ExecutionVerdict } from "../../agent_loop/utils/guardrails.js";
+import type { ApprovalAnswer } from "../../agent_loop/utils/guardrails.js";
+import { bashPrefix } from "../../agent_loop/utils/bash-rules.js";
 
 /** Lets the agent's approval guardrail ask the user through the TUI. */
-export interface ApprovalBridge { request: (call: ToolCall, signal?: AbortSignal) => Promise<ExecutionVerdict> }
-type Approval = { call: ToolCall; resolve: (verdict: ExecutionVerdict) => void };
+export interface ApprovalBridge { request: (call: ToolCall, signal?: AbortSignal) => Promise<ApprovalAnswer> }
+type Approval = { call: ToolCall; resolve: (answer: ApprovalAnswer) => void };
 
 type ToolBlock = Extract<Block, { kind: "tool" }>;
 type ScrollPanel = { node: DOMElement; move: (delta: number) => void; pageSize: number };
@@ -118,15 +119,25 @@ function ApprovalPrompt({ approval }: { approval: Approval }) {
   useInput(key => {
     if (refusing) return;
     if (key === "y") approval.resolve(true);
+    if (key === "a") approval.resolve("always");
     if (key === "n") setRefusing(true);
   });
-  const summary = toolSummary({ kind: "tool", id: approval.call.id, name: approval.call.name, args: approval.call.arguments, status: "running" } as ToolBlock);
+  const { name } = approval.call;
+  const args = (approval.call.arguments ?? {}) as Record<string, unknown>;
+  const command = name === "bash" && typeof args.command === "string" ? args.command : undefined;
+  const always = command === undefined ? `${name} this session` : `\`${bashPrefix(command) ?? command}\` commands this session`;
+  const summary = toolSummary({ kind: "tool", id: approval.call.id, name, args, status: "running" } as ToolBlock);
+  const detail = command !== undefined ? <Text>{command}</Text>
+    : name === "edit" && typeof args.oldText === "string" && typeof args.newText === "string"
+      ? <EditView path={typeof args.path === "string" ? args.path : undefined} oldText={args.oldText} newText={args.newText} done={false} expanded={false} />
+      : name === "write" && typeof args.content === "string" ? <WriteView content={args.content} expanded={false} /> : null;
   return <Box flexDirection="column" paddingX={1} flexShrink={0} borderStyle="round" borderColor="yellow">
-    <Text color="yellow" bold>Allow {approval.call.name}? <Text color="gray">{summary}</Text></Text>
+    <Text color="yellow" bold>Allow {name}? {command === undefined && <Text color="gray">{summary}</Text>}</Text>
+    {detail && <Box flexDirection="column" paddingLeft={2}>{detail}</Box>}
     {refusing
       ? <Box><Text color="gray">Message for the agent (Enter to send, empty for none): </Text>
           <TextInput value={message} onChange={setMessage} onSubmit={value => approval.resolve(value.trim() ? { reason: `The user said: ${value.trim()}` } : false)} /></Box>
-      : <Text color="gray">y allow · n refuse</Text>}
+      : <Text color="gray">y allow · a always allow {always} · n refuse</Text>}
   </Box>;
 }
 
