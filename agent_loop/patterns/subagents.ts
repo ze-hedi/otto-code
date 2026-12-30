@@ -13,7 +13,7 @@ export interface SubagentConfig {
   model: string;
   systemPrompt: string;
   reasoningEffort?: GenerationSettings["reasoningEffort"];
-  maxTokens: number;
+  maxTokens?: number;
   playground: string;
   builtInTools?: ("read" | "write" | "edit" | "bash")[];
   tools?: ToolInput[];
@@ -46,7 +46,7 @@ export function createSubagentTools(configs: SubagentConfig[], sessionPath?: (to
     if (!config.description?.trim() || !config.model?.trim() || !config.systemPrompt?.trim() || !config.playground?.trim()) {
       throw new Error(`Subagent ${config.name} requires description, model, systemPrompt, and playground`);
     }
-    if (!Number.isSafeInteger(config.maxTokens) || config.maxTokens <= 0) throw new Error(`Subagent ${config.name} requires positive maxTokens`);
+    if (config.maxTokens !== undefined && (!Number.isSafeInteger(config.maxTokens) || config.maxTokens <= 0)) throw new Error(`Subagent ${config.name} requires positive maxTokens`);
     if (config.guidelines?.some(guideline => !guideline.trim())) throw new Error(`Subagent ${config.name} has an empty guideline`);
     const playground = resolve(config.playground);
     const builtIn = createCodingTools(playground).filter(tool => config.builtInTools?.includes(tool.name as "read" | "write" | "edit" | "bash"));

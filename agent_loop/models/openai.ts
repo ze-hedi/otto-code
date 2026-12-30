@@ -77,7 +77,7 @@ export class OpenAIModel implements ModelApi {
     const systemPrompt = this.assembled ? this.systemPrompt : toolSystemPrompt(this.systemPrompt, this.toolInputs.values());
     const stream = await this.client.chat.completions.create({
       model,
-      ...(this.provider === "openai" ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens }),
+      ...(maxTokens !== undefined && (this.provider === "openai" ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens })),
       ...options,
       messages: [
         ...(systemPrompt ? [{ role: "system" as const, content: systemPrompt }] : []),

@@ -29,7 +29,7 @@ function parseSubagents(value: unknown, file: string): SubagentConfig[] | undefi
     for (const key of ["name", "description", "model", "systemPrompt", "playground"] as const) {
       if (typeof item[key] !== "string" || !item[key].trim()) throw new Error(`${label} requires ${key}`);
     }
-    if (!Number.isSafeInteger(item.maxTokens) || (item.maxTokens as number) <= 0) throw new Error(`${label} requires positive maxTokens`);
+    if (item.maxTokens !== undefined && (!Number.isSafeInteger(item.maxTokens) || (item.maxTokens as number) <= 0)) throw new Error(`${label} requires positive maxTokens`);
     if (item.guidelines !== undefined && (!Array.isArray(item.guidelines) || item.guidelines.some(guideline => typeof guideline !== "string" || !guideline.trim()))) {
       throw new Error(`${label}.guidelines must be an array of non-empty strings`);
     }
@@ -59,14 +59,20 @@ function parseSubagents(value: unknown, file: string): SubagentConfig[] | undefi
 }
 
 export function agentPathFromArgs(args: string[]): string | undefined {
+  return cliPathsFromArgs(args).agent;
+}
+
+export function cliPathsFromArgs(args: string[]): { agent?: string; resume?: string } {
   let path: string | undefined;
+  let resume: string | undefined;
   for (let i = 0; i < args.length; i++) {
-    if (args[i] !== "--agent" || path !== undefined || !args[i + 1] || args[i + 1].startsWith("--")) {
-      throw new Error("Usage: otto [--agent <file>.json]");
-    }
-    path = args[++i];
+    const option = args[i];
+    if ((option !== "--agent" && option !== "--resume") || (option === "--agent" ? path : resume) !== undefined
+      || !args[i + 1] || args[i + 1].startsWith("--")) throw new Error("Usage: otto [--agent <file>.json] [--resume <session>.jsonl]");
+    if (option === "--agent") path = args[++i];
+    else resume = args[++i];
   }
-  return path;
+  return { agent: path, resume };
 }
 
 export function loadAgentConfig(path: string): CliAgentConfig {

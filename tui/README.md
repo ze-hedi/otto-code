@@ -10,6 +10,8 @@ npm link
 
 Run `otto` from the directory you want the agent to work in. The session is saved under that directory's `.otto-sessions/`. Set `OTTO_MODEL=provider/model` to choose another supported model.
 
+Resume a saved session with `otto --resume .otto-sessions/<session-id>.jsonl`. The TUI restores the selected conversation branch, tool results, and available subagent logs, then appends new turns to the same file. Run it from the original working directory so coding tools use the same project. If the session used custom subagents or tool selection, pass its config too: `otto --agent ./agent.json --resume .otto-sessions/<session-id>.jsonl`.
+
 To load a custom agent, run `otto --agent ./agent.json`. The working directory remains the coding playground. Example `agent.json`:
 
 ```json
@@ -44,6 +46,7 @@ Add stateless subagents with `subagents`. Each subagent call starts a fresh agen
 ```
 
 Subagent `playground` and `skills` paths are relative to the JSON file. Optional subagent fields are `guidelines`, `reasoningEffort`, `builtInTools`, and `skills`. Omit `builtInTools` for a subagent with no built-in coding tools.
+`maxTokens` is also optional for subagents using OpenAI-compatible providers, including DeepSeek; omitting it leaves the output limit to the provider. Anthropic requires an explicit `maxTokens` value.
 
 Disk sessions save each child run in `.otto-sessions/sub-agents/<tool-call-node-id>.jsonl`, beside the main session file. The filename matches the main session's `tool_call` node ID (distinct from the provider's `tool_call_id`). The main JSONL keeps only its own tool call and result. Older sessions with embedded `subagent_call` nodes still load.
 

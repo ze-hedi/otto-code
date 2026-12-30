@@ -1,5 +1,7 @@
 import type { AgentEvent } from "../../agent_loop/utils/runtime.js";
 import type { SubagentUpdate } from "../../agent_loop/patterns/subagents.js";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 export type Block =
   | { kind: "text"; text: string }
@@ -71,4 +73,63 @@ export function failRunningTools(exchange: Exchange, reason: string): Exchange {
     block.kind === "tool" && (block.status === "called" || block.status === "running")
       ? { ...block, status: "error" as const, output: reason }
       : block) };
+}
+
+type SavedNode = Record<string, unknown> & { node_id: string; parent_id: string; type: string };
+
+function savedBranch(path: string): SavedNode[] {
+  const rows = readFileSync(path, "utf8").trimEnd().split("\n").slice(2).map(line => JSON.parse(line) as SavedNode);
+  const nodes = new Map(rows.map(row => [row.node_id, row]));
+  const branch: SavedNode[] = [];
+  // Rollback markers point at the last completed turn. Show the interrupted
+  // attempt too, even though the runtime will continue from that checkpoint.
+  const last = rows.at(-1);
+  const tip = last && (last.type === "aborted" || last.type === "failed") ? rows.at(-2) : last;
+  for (let node = tip; node; node = nodes.get(node.parent_id)) branch.push(node);
+  return branch.reverse();
+}
+
+/** Restore the visible branch without executing recorded calls. */
+export function loadTranscript(path: string): Exchange[] {
+  const exchanges: Exchange[] = [];
+  let current: Exchange | undefined;
+  const toolBlock = (id: string) => current?.blocks.find(block => block.kind === "tool" && block.id === id);
+  for (const node of savedBranch(path)) {
+    if (node.type === "message" && node.role === "user") {
+      if (node.standalone) continue;
+      current = { id: exchanges.length + 1, prompt: String(node.text), blocks: [] };
+      exchanges.push(current);
+    } else if (!current) continue;
+    else if (node.type === "message" && node.role === "assistant" || node.type === "thinking") {
+      current = applyEvent(current, { type: node.type === "thinking" ? "thinking" : "text", text: String(node.text) });
+      exchanges[exchanges.length - 1] = current;
+    } else if (node.type === "tool_call") {
+      const id = String(node.tool_call_id);
+      current = applyEvent(current, { type: "tool_call", call: { id, name: String(node.tool_name), arguments: node.arguments } });
+      exchanges[exchanges.length - 1] = current;
+      const block = current.blocks.at(-1);
+      const childPath = join(dirname(path), "sub-agents", `${node.node_id}.jsonl`);
+      if (existsSync(childPath) && block?.kind === "tool") {
+        block.child = loadTranscript(childPath).flatMap(exchange => [{ kind: "notice" as const, text: `❯ ${exchange.prompt}` }, ...exchange.blocks]);
+      }
+    } else if (node.type === "subagent_call") {
+      const block = toolBlock(String(node.tool_call_id));
+      if (block?.kind === "tool" && Array.isArray((node.session as { events?: unknown[] })?.events)) {
+        let child: Exchange = { id: 0, prompt: "", blocks: [] };
+        for (const event of (node.session as { events: AgentEvent[] }).events) child = applyEvent(child, event);
+        block.child = child.blocks;
+      }
+    } else if (node.type === "tool_result") {
+      const block = toolBlock(String(node.tool_call_id));
+      if (block?.kind === "tool") {
+        block.status = node.status === "executed" && !(node.result as { isError?: boolean })?.isError ? "done" : "error";
+        block.output = node.status === "blocked" ? "Blocked" : displayResult(node.result);
+      }
+    } else if (node.type === "compaction") current.blocks.push({ kind: "notice", text: "Context compacted" });
+  }
+  for (const exchange of exchanges) {
+    const finished = failRunningTools(exchange, "Interrupted before session was resumed");
+    exchange.blocks = finished.blocks;
+  }
+  return exchanges;
 }

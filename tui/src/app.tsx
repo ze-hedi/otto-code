@@ -34,7 +34,7 @@ function SubagentPanel({ block, register }: { block: ToolBlock; register: (panel
   const panelHeight = Math.max(4, Math.min(7, Math.floor(rows / 3)));
 
   return <Box ref={node => { viewportRef.current = node; register(node ? { node, move, pageSize: Math.max(1, viewport.clientHeight - 1) } : null); }}
-    flexDirection="column" borderStyle="single" borderColor="gray" marginLeft={2} height={panelHeight}
+    flexDirection="column" marginLeft={2} height={panelHeight}
     flexShrink={0} overflow="hidden" contentOffsetY={scrollTop}>
     <Box ref={contentRef} flexDirection="column" flexShrink={0} paddingX={1}>
       {block.child?.length === 0 && <Text color="gray">Starting…</Text>}
@@ -56,10 +56,18 @@ function ToolBox({ block, expanded, selected, register, registerPanel }: {
   register: (node: DOMElement | null) => void;
   registerPanel: (panel: ScrollPanel | null) => void;
 }) {
+  const [spinnerFrame, setSpinnerFrame] = useState(0);
+  useEffect(() => {
+    if (block.child === undefined || block.status !== "running") return;
+    const timer = setInterval(() => setSpinnerFrame(frame => (frame + 1) % 4), 120);
+    return () => clearInterval(timer);
+  }, [block.child !== undefined, block.status]);
   const color = block.status === "error" ? "red" : block.status === "done" ? "green" : "magenta";
   const showDetails = expanded;
+  const marker = block.child !== undefined && block.status === "running"
+    ? ["◐", "◓", "◑", "◒"][spinnerFrame] : showDetails ? "▾" : "▸";
   return <Box flexDirection="column" paddingLeft={1} marginBottom={1}>
-    <Box ref={register}><Text color={selected ? "cyan" : color}>{showDetails ? "▾" : "▸"} {block.name} <Text color="gray">{toolSummary(block)}</Text> <Text dimColor>{block.status}</Text></Text></Box>
+    <Box ref={register}><Text color={selected ? "cyan" : color}>{marker} {block.name} <Text color="gray">{toolSummary(block)}</Text> <Text dimColor>{block.status}</Text></Text></Box>
     {showDetails && block.child !== undefined && <SubagentPanel block={block} register={registerPanel} />}
     {showDetails && block.child === undefined && <Box flexDirection="column" paddingLeft={2}>
       <Text color="gray">Arguments</Text>
@@ -236,17 +244,17 @@ function ChatSpace({ exchanges, onToolFocus }: { exchanges: Exchange[]; onToolFo
   </Box>;
 }
 
-export function App({ runtime, cwd, model }: { runtime: AgentRuntime; cwd: string; model: string }) {
+export function App({ runtime, cwd, model, initialExchanges = [] }: { runtime: AgentRuntime; cwd: string; model: string; initialExchanges?: Exchange[] }) {
   const { exit } = useApp();
   const { rows } = useWindowSize();
   const [input, setInput] = useState("");
-  const [completed, setCompleted] = useState<Exchange[]>([]);
+  const [completed, setCompleted] = useState<Exchange[]>(initialExchanges);
   const [active, setActive] = useState<Exchange | null>(null);
   const [status, setStatus] = useState("Ready");
   const [toolFocused, setToolFocused] = useState(false);
   const busy = useRef(false);
   const activeRef = useRef<Exchange | null>(null);
-  const nextId = useRef(0);
+  const nextId = useRef(initialExchanges.length);
   const ending = useRef(false);
 
   const leave = () => {

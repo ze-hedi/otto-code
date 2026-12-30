@@ -3,13 +3,21 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { agentPathFromArgs, loadAgentConfig } from "../src/agent-config.js";
+import { agentPathFromArgs, cliPathsFromArgs, loadAgentConfig } from "../src/agent-config.js";
 
 test("agent argument accepts one JSON path", () => {
   assert.equal(agentPathFromArgs([]), undefined);
   assert.equal(agentPathFromArgs(["--agent", "my-agent.json"]), "my-agent.json");
   assert.throws(() => agentPathFromArgs(["--agent"]), /Usage/);
   assert.throws(() => agentPathFromArgs(["--agent", "a.json", "--agent", "b.json"]), /Usage/);
+});
+
+test("resume accepts a session path alongside an agent config", () => {
+  assert.deepEqual(cliPathsFromArgs(["--resume", "run.jsonl"]), { agent: undefined, resume: "run.jsonl" });
+  assert.deepEqual(cliPathsFromArgs(["--agent", "agent.json", "--resume", "run.jsonl"]),
+    { agent: "agent.json", resume: "run.jsonl" });
+  assert.throws(() => cliPathsFromArgs(["--resume"]), /Usage/);
+  assert.throws(() => cliPathsFromArgs(["--resume", "a", "--resume", "b"]), /Usage/);
 });
 
 test("custom agent config loads tool selection and skill paths", () => {
@@ -44,4 +52,13 @@ test("subagent config resolves its playground and skills beside the JSON file", 
     systemPrompt: "Review the task", reasoningEffort: undefined, maxTokens: 1000,
     playground: join(dir, "review"), builtInTools: ["read"], skills: [join(dir, "skills/reviewer")],
   }]);
+});
+
+test("subagent config may omit an output token limit", () => {
+  const dir = mkdtempSync(join(tmpdir(), "otto-agent-config-"));
+  const path = join(dir, "agent.json");
+  writeFileSync(path, JSON.stringify({ model: "deepseek/test", systemPrompt: "Lead", maxTokens: 2000,
+    subagents: [{ name: "explorer", description: "Explore", model: "deepseek/test",
+      systemPrompt: "Inspect", playground: "." }] }));
+  assert.equal(loadAgentConfig(path).subagents?.[0].maxTokens, undefined);
 });

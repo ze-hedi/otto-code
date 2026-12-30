@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyEvent, failRunningTools, type Exchange } from "../src/session.js";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { applyEvent, failRunningTools, loadTranscript, type Exchange } from "../src/session.js";
 
 test("streamed thinking, tool calls, results and response stay in order", () => {
   let exchange: Exchange = { id: 1, prompt: "inspect", blocks: [] };
@@ -57,4 +60,52 @@ test("interrupted subagent calls stop displaying as running", () => {
   assert.equal(failed.blocks[0]?.kind === "tool" && failed.blocks[0].status, "error");
   assert.equal(failed.blocks[0]?.kind === "tool" && failed.blocks[0].output, "Cancelled");
   assert.equal(exchange.blocks[0]?.kind === "tool" && exchange.blocks[0].status, "running");
+});
+
+test("resume restores the selected branch and child tool activity", () => {
+  const dir = mkdtempSync(join(tmpdir(), "otto-resume-"));
+  const header = { type: "session", model: "deepseek/test", system_prompt: "Test" };
+  const root = { type: "root", node_id: "root", parent_id: null };
+  const rows = [
+    { node_id: "user", parent_id: "root", type: "message", role: "user", text: "delegate" },
+    { node_id: "call", parent_id: "user", type: "tool_call", tool_name: "reviewer", tool_call_id: "c1", arguments: { task: "inspect" } },
+    { node_id: "result", parent_id: "call", type: "tool_result", tool_name: "reviewer", tool_call_id: "c1", status: "executed", result: { content: [{ type: "text", text: "reviewed" }] } },
+    { node_id: "reply", parent_id: "result", type: "message", role: "assistant", text: "Done" },
+    { node_id: "abandoned", parent_id: "user", type: "message", role: "assistant", text: "Wrong branch" },
+    { node_id: "tip", parent_id: "reply", type: "usage", usage: {} },
+    { node_id: "rollback", parent_id: "root", type: "aborted" },
+  ];
+  const path = join(dir, "main.jsonl");
+  writeFileSync(path, [header, root, ...rows].map(row => JSON.stringify(row)).join("\n") + "\n");
+  mkdirSync(join(dir, "sub-agents"));
+  writeFileSync(join(dir, "sub-agents", "call.jsonl"), [header, root,
+    { node_id: "child-user", parent_id: "root", type: "message", role: "user", text: "inspect" },
+    { node_id: "child-call", parent_id: "child-user", type: "tool_call", tool_name: "read", tool_call_id: "r1", arguments: { path: "a.ts" } },
+    { node_id: "child-result", parent_id: "child-call", type: "tool_result", tool_name: "read", tool_call_id: "r1", status: "executed", result: { content: [{ type: "text", text: "source" }] } },
+    { node_id: "child-reply", parent_id: "child-result", type: "message", role: "assistant", text: "Reviewed" },
+  ].map(row => JSON.stringify(row)).join("\n") + "\n");
+  const transcript = loadTranscript(path);
+  assert.equal(transcript.length, 1);
+  const reply = transcript[0].blocks.at(-1);
+  assert.equal(reply?.kind === "text" && reply.text, "Done");
+  const tool = transcript[0].blocks[0];
+  assert.equal(tool.kind, "tool");
+  if (tool.kind === "tool") {
+    assert.equal(tool.status, "done");
+    assert.equal(tool.output, "reviewed");
+    assert.equal(tool.child?.[1]?.kind === "tool" && tool.child[1].output, "source");
+  }
+});
+
+test("an aborted turn is visible after its runtime checkpoint rolls back", () => {
+  const dir = mkdtempSync(join(tmpdir(), "otto-aborted-"));
+  const path = join(dir, "run.jsonl");
+  writeFileSync(path, [
+    { type: "session", model: "deepseek/test", system_prompt: "Test" },
+    { type: "root", node_id: "root", parent_id: null },
+    { type: "message", node_id: "user", parent_id: "root", role: "user", text: "hello" },
+    { type: "thinking", node_id: "thinking", parent_id: "user", text: "Working" },
+    { type: "aborted", node_id: "rollback", parent_id: "root" },
+  ].map(row => JSON.stringify(row)).join("\n") + "\n");
+  assert.deepEqual(loadTranscript(path), [{ id: 1, prompt: "hello", blocks: [{ kind: "thinking", text: "Working" }] }]);
 });

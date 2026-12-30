@@ -41,7 +41,7 @@ export function readSession(path: string, options: LoadOptions) {
   const settings: AgentSettings = {
     storage: Storage.Disk, storagePath: path, model: header.model, systemPrompt: header.system_prompt,
     maxRetries: options.maxRetries ?? header.maxRetries, timeoutMs: options.timeoutMs ?? header.timeoutMs,
-    maxTokens: options.maxTokens ?? header.max_tokens ?? 1024,
+    maxTokens: options.maxTokens ?? header.max_tokens,
     generation: header.generation ?? (header.effort ? { reasoningEffort: header.effort } : undefined),
     contextWindow: options.contextWindow ?? header.contextWindow,
     compaction: { ...header.compaction, ...options.compaction },

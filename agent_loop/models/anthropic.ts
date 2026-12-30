@@ -20,6 +20,7 @@ export class AnthropicModel implements ModelApi {
   set_config(config: ModelConfig): void {
     validateModelConfig(config);
     validateGenerationSettings(config.generation, "anthropic");
+    if (config.maxTokens === undefined) throw new Error("Anthropic requires maxTokens");
     if (config.generation?.thinking?.type === "enabled" && config.generation.thinking.budgetTokens! >= config.maxTokens) {
       throw new Error("Anthropic thinking budgetTokens must be less than maxTokens");
     }
@@ -55,7 +56,7 @@ export class AnthropicModel implements ModelApi {
     const systemPrompt = this.assembled ? this.systemPrompt : toolSystemPrompt(this.systemPrompt, this.toolInputs.values());
     const stream = this.client.messages.stream({
       model,
-      max_tokens: maxTokens,
+      max_tokens: maxTokens!,
       ...(g.temperature !== undefined && { temperature: g.temperature }),
       ...(g.topP !== undefined && { top_p: g.topP }),
       ...(g.topK !== undefined && { top_k: g.topK }),

@@ -5,17 +5,21 @@ import { render } from "ink";
 import { Agent, Storage } from "../../agent_loop/agent.js";
 import { createCodingTools } from "../../agent_loop/utils/tools.js";
 import { AgentRuntime } from "../../agent_loop/utils/runtime.js";
-import { agentPathFromArgs, loadAgentConfig } from "./agent-config.js";
+import { cliPathsFromArgs, loadAgentConfig } from "./agent-config.js";
+import { loadTranscript } from "./session.js";
+import { readSession } from "../../agent_loop/utils/load.js";
 import { App } from "./app.js";
 
 try {
-  const agentPath = agentPathFromArgs(process.argv.slice(2));
+  const { agent: agentPath, resume: resumePath } = cliPathsFromArgs(process.argv.slice(2));
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("otto needs an interactive terminal");
   const cwd = process.cwd();
   const custom = agentPath ? loadAgentConfig(agentPath) : undefined;
-  const model = custom?.model ?? process.env.OTTO_MODEL ?? "deepseek/deepseek-flash";
-  const storagePath = resolve(cwd, `.otto-sessions/${randomUUID()}.jsonl`);
-  const runtime = new AgentRuntime(new Agent({
+  const storagePath = resumePath ? resolve(cwd, resumePath) : resolve(cwd, `.otto-sessions/${randomUUID()}.jsonl`);
+  const model = resumePath ? readSession(storagePath, {}).settings.model : custom?.model ?? process.env.OTTO_MODEL ?? "deepseek/deepseek-flash";
+  const initialExchanges = resumePath ? loadTranscript(storagePath) : [];
+  const tools = createCodingTools(cwd).filter(tool => !custom || custom.builtInTools.includes(tool.name as "read" | "write" | "edit" | "bash"));
+  const runtime = resumePath ? AgentRuntime.loadSession(storagePath, { tools, subagents: custom?.subagents }) : new AgentRuntime(new Agent({
     storage: Storage.Disk,
     storagePath,
     model,
@@ -25,10 +29,10 @@ try {
     skills: custom?.skills,
     subagents: custom?.subagents,
     systemPrompt: custom?.systemPrompt ?? `You are a coding agent working in ${cwd}. Read files before changing them. Make focused changes and report what you did.`,
-    tools: createCodingTools(cwd).filter(tool => !custom || custom.builtInTools.includes(tool.name as "read" | "write" | "edit" | "bash")),
+    tools,
   }));
   try {
-    const app = render(<App runtime={runtime} cwd={cwd} model={model} />, { exitOnCtrlC: false, alternateScreen: true });
+    const app = render(<App runtime={runtime} cwd={cwd} model={model} initialExchanges={initialExchanges} />, { exitOnCtrlC: false, alternateScreen: true });
     await app.waitUntilExit();
   } finally {
     runtime.closeSession();

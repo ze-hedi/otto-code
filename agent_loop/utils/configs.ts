@@ -24,7 +24,7 @@ export type AgentSettings = RequestSettings & (
   contextWindow?: number;
   compaction?: import("./compaction.js").CompactionSettings;
   model: string;
-  maxTokens: number;
+  maxTokens?: number;
   generation?: GenerationSettings;
   systemPrompt?: string;
   /** Paths to skill folders containing SKILL.md. */
@@ -37,7 +37,7 @@ export type AgentSettings = RequestSettings & (
 
 export interface ModelConfig extends RequestSettings {
   model: string;
-  maxTokens: number;
+  maxTokens?: number;
   generation?: GenerationSettings;
 }
 
@@ -101,7 +101,7 @@ export function validateModelConfig(config: ModelConfig): void {
     throw new Error("timeoutMs must be a positive 32-bit integer");
   }
   if (!config.model.trim()) throw new Error("A model name is required");
-  if (!Number.isInteger(config.maxTokens) || config.maxTokens <= 0) {
+  if (config.maxTokens !== undefined && (!Number.isInteger(config.maxTokens) || config.maxTokens <= 0)) {
     throw new Error("maxTokens must be a positive integer");
   }
 }
