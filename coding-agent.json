@@ -8,11 +8,29 @@
     "edit",
     "bash"
   ],
-  "requireApproval": [
-    "write",
-    "edit",
-    "bash"
-  ],
+  "permissions": {
+    "ask": [
+      "write",
+      "edit",
+      "bash"
+    ],
+    "allowBash": [
+      "ls",
+      "cat",
+      "grep",
+      "rg",
+      "pwd",
+      "git status",
+      "git diff",
+      "git log",
+      "npm test"
+    ],
+    "denyBash": [
+      "rm -rf /",
+      "git push --force",
+      "git reset --hard"
+    ]
+  },
   "skills": [
     "./skills/frontend",
     "./skills/web-design"
