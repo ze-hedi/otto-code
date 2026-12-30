@@ -367,7 +367,7 @@ export function App({ runtime, cwd, model, initialExchanges = [] }: { runtime: A
     </Box>
     <ChatSpace exchanges={active ? [...completed, active] : completed} waitingId={active?.id ?? null} onToolFocus={setToolFocused} />
     <Box paddingX={1} flexShrink={0}><Text color="gray">{status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · /compact · /exit quit</Text></Box>
-    <Box paddingX={1} flexShrink={0}>
+    <Box paddingX={1} flexShrink={0} borderStyle="single" borderColor="gray" borderLeft={false} borderRight={false}>
       <Text color="green">❯ </Text><TextInput value={input} onChange={setInput} onSubmit={submit} focus={!busy.current && !toolFocused} placeholder={busy.current ? "Agent is working…" : "Message Otto…"} />
     </Box>
     <Box paddingX={1} flexShrink={0} justifyContent="flex-end"><Text color="blue">{contextLabel(context)}</Text></Box>
