@@ -369,6 +369,6 @@ export function App({ runtime, cwd, model, effort, initialExchanges = [] }: { ru
     <Box paddingX={1} flexShrink={0} borderStyle="single" borderColor="gray" borderLeft={false} borderRight={false}>
       <Text color="green">❯ </Text><TextInput value={input} onChange={setInput} onSubmit={submit} focus={!busy.current && !toolFocused} placeholder={busy.current ? "Agent is working…" : "Message Otto…"} />
     </Box>
-    <Box paddingX={1} flexShrink={0} justifyContent="space-between"><Text color="gray">{model}{effort ? ` · ${effort}` : ""}</Text><Text color="blue">{contextLabel(context)}</Text></Box>
+    <Box paddingX={1} flexShrink={0} justifyContent="space-between"><Text color="gray">{model} · effort: {effort ?? "default"}</Text><Text color="blue">{contextLabel(context)}</Text></Box>
   </Box>;
 }

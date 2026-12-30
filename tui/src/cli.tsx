@@ -18,7 +18,11 @@ try {
   const storagePath = resumePath ? resolve(cwd, resumePath) : resolve(cwd, `.otto-sessions/${randomUUID()}.jsonl`);
   const saved = resumePath ? readSession(storagePath, {}).settings : undefined;
   const model = saved ? saved.model : custom?.model ?? process.env.OTTO_MODEL ?? "deepseek/deepseek-flash";
-  const effort = saved ? saved.generation?.reasoningEffort : custom?.generation?.reasoningEffort;
+  // DECISION: default effort to medium; Anthropic has no reasoningEffort setting yet.
+  const generation = model.startsWith("anthropic/") || custom?.generation?.reasoningEffort
+    ? custom?.generation
+    : { ...custom?.generation, reasoningEffort: "medium" as const };
+  const effort = saved ? saved.generation?.reasoningEffort : generation?.reasoningEffort;
   const initialExchanges = resumePath ? loadTranscript(storagePath) : [];
   const tools = createCodingTools(cwd).filter(tool => !custom || custom.builtInTools.includes(tool.name as "read" | "write" | "edit" | "bash"));
   const runtime = resumePath ? AgentRuntime.loadSession(storagePath, { tools, subagents: custom?.subagents }) : new AgentRuntime(new Agent({
@@ -27,7 +31,7 @@ try {
     model,
     maxTokens: custom?.maxTokens ?? 4096,
     contextWindow: custom?.contextWindow,
-    generation: custom?.generation,
+    generation,
     skills: custom?.skills,
     subagents: custom?.subagents,
     systemPrompt: custom?.systemPrompt ?? `You are a coding agent working in ${cwd}. Read files before changing them. Make focused changes and report what you did.`,
