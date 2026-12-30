@@ -80,7 +80,7 @@ function ToolBox({ block, expanded, selected, register, registerPanel }: {
     ? ["◐", "◓", "◑", "◒"][spinnerFrame] : showDetails ? "▾" : "▸";
   const args = block.args as Record<string, unknown> | undefined;
   const code = block.name === "edit" && typeof args?.oldText === "string" && typeof args.newText === "string"
-    ? <EditView oldText={args.oldText} newText={args.newText} expanded={showDetails} />
+    ? <EditView path={typeof args.path === "string" ? args.path : undefined} oldText={args.oldText} newText={args.newText} done={block.status === "done"} expanded={showDetails} />
     : block.name === "write" && typeof args?.content === "string"
       ? <WriteView content={args.content} expanded={showDetails} />
       : null;

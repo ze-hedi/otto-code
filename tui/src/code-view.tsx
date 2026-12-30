@@ -1,4 +1,6 @@
-import React from "react";
+import React, { useMemo } from "react";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { Box, Text } from "ink";
 
 const PREVIEW_LINES = 10;
@@ -22,12 +24,30 @@ export function diffLines(oldText: string, newText: string): DiffLine[] {
   ];
 }
 
+// The edit tool only gets the changed fragment; widen it to whole lines using the edited file.
+// Falls back to the fragment if the file can't be read or no longer contains newText.
+export function fullLines(path: string | undefined, oldText: string, newText: string): [string, string] {
+  try {
+    const content = readFileSync(resolve(path ?? ""), "utf8");
+    const at = content.indexOf(newText);
+    if (!path || at < 0) return [oldText, newText];
+    const end = content.indexOf("\n", at + newText.length);
+    const prefix = content.slice(content.lastIndexOf("\n", at - 1) + 1, at);
+    const suffix = content.slice(at + newText.length, end < 0 ? undefined : end);
+    return [prefix + oldText + suffix, prefix + newText + suffix];
+  } catch {
+    return [oldText, newText];
+  }
+}
+
 function More({ hidden }: { hidden: number }) {
   return hidden > 0 ? <Text color="gray">… {hidden} more lines (Tab+Enter or click to show all)</Text> : null;
 }
 
-export function EditView({ oldText, newText, expanded }: { oldText: string; newText: string; expanded: boolean }) {
-  const lines = diffLines(oldText, newText);
+export function EditView({ path, oldText, newText, done, expanded }: { path?: string; oldText: string; newText: string; done: boolean; expanded: boolean }) {
+  // Read once the edit has landed; memoized so later edits to the file don't change this view.
+  const [before, after] = useMemo(() => done ? fullLines(path, oldText, newText) : [oldText, newText], [done]);
+  const lines = diffLines(before, after);
   const shown = expanded ? lines : lines.slice(0, PREVIEW_LINES * 2);
   return <Box flexDirection="column" borderStyle="single" borderColor="gray" borderLeft={false} borderRight={false}>
     {shown.map((line, index) => line.sign === " "
