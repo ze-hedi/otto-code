@@ -6,7 +6,7 @@ import { applyEvent, compactionBlock, failRunningTools, type Block, type Exchang
 import { Markdown } from "./markdown.js";
 import { Banner } from "./banner.js";
 import { AgentsPanel } from "./agent-info.js";
-import { loadModelOptions, saveAgentModel } from "./agent-config.js";
+import { loadModelOptions, saveAgentModel, saveAgentEffort } from "./agent-config.js";
 import type { AgentSettings } from "../../agent_loop/utils/configs.js";
 import { EditView, WriteView } from "./code-view.js";
 
@@ -282,6 +282,18 @@ export function App({ runtime, cwd, model, effort, agent: initialAgent, agentPat
       : { ...previous, subagents: previous.subagents?.map((item, index) => index === subagent ? { ...item, model: next } : item) });
     return undefined;
   };
+  const changeEffort = (next: string, subagent?: number) => {
+    if (!agentPath) return "Start with --agent <file>.json to save effort changes";
+    try {
+      saveAgentEffort(agentPath, next, subagent);
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+    const effort = next as NonNullable<AgentSettings["generation"]>["reasoningEffort"];
+    setAgent(previous => subagent === undefined ? { ...previous, generation: { ...previous.generation, reasoningEffort: effort } }
+      : { ...previous, subagents: previous.subagents?.map((item, index) => index === subagent ? { ...item, reasoningEffort: effort } : item) });
+    return undefined;
+  };
   const [completed, setCompleted] = useState<Exchange[]>(initialExchanges);
   const [active, setActive] = useState<Exchange | null>(null);
   const [status, setStatus] = useState("Ready");
@@ -380,7 +392,7 @@ export function App({ runtime, cwd, model, effort, agent: initialAgent, agentPat
   };
 
   return <Box flexDirection="column" height={Math.max(8, rows)}>
-    {showAgents ? <AgentsPanel settings={agent} systemPrompt={runtime.getSystemPrompt()} models={models} onModelChange={changeModel} onClose={() => setShowAgents(false)} /> : <ChatSpace cwd={cwd} exchanges={active ? [...completed, active] : completed} waitingId={active?.id ?? null} onToolFocus={setToolFocused} />}
+    {showAgents ? <AgentsPanel settings={agent} systemPrompt={runtime.getSystemPrompt()} models={models} onModelChange={changeModel} onEffortChange={changeEffort} onClose={() => setShowAgents(false)} /> : <ChatSpace cwd={cwd} exchanges={active ? [...completed, active] : completed} waitingId={active?.id ?? null} onToolFocus={setToolFocused} />}
     <Box paddingX={1} flexShrink={0}><Text color="gray">{status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · /agents · /compact · /exit quit</Text></Box>
     <Box paddingX={1} flexShrink={0} borderStyle="single" borderColor="gray" borderLeft={false} borderRight={false}>
       <Text color="green">❯ </Text><TextInput value={input} onChange={setInput} onSubmit={submit} focus={!busy.current && !toolFocused && !showAgents} placeholder={busy.current ? "Agent is working…" : "Message Otto…"} />

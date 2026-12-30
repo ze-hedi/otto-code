@@ -134,3 +134,13 @@ export function saveAgentModel(path: string, model: string, subagent?: number): 
   else throw new Error(`No subagent ${subagent} in ${file}`);
   writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`, "utf8");
 }
+
+/** Writes a reasoning effort into the agent config file; subagent is an index into its subagents. */
+export function saveAgentEffort(path: string, effort: string, subagent?: number): void {
+  const file = resolve(path);
+  const config = JSON.parse(readFileSync(file, "utf8")) as { generation?: Record<string, unknown>; subagents?: { reasoningEffort?: string }[] };
+  if (subagent === undefined) config.generation = { ...config.generation, reasoningEffort: effort };
+  else if (config.subagents?.[subagent]) config.subagents[subagent].reasoningEffort = effort;
+  else throw new Error(`No subagent ${subagent} in ${file}`);
+  writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`, "utf8");
+}
