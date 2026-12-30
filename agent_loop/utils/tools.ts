@@ -24,6 +24,8 @@ export function createCodingTools(cwd: string): ToolInput[] {
   const read: ToolInput = {
     name: "read", label: "Read", executionMode: "parallel",
     description: "Read up to 200 lines of a UTF-8 file. Use offset to continue reading.",
+    promptSnippet: "read: Read file contents",
+    promptGuidelines: ["Use read to examine files instead of cat or sed."],
     parameters: Type.Object({ path: Type.String(), offset: Type.Optional(Type.Integer({ minimum: 1 })), limit: Type.Optional(Type.Integer({ minimum: 1 })) }),
     execute: async (_, input, signal) => {
       const { path, offset = 1, limit = 200 } = input as { path: string; offset?: number; limit?: number };
@@ -41,6 +43,8 @@ export function createCodingTools(cwd: string): ToolInput[] {
   };
   const write: ToolInput = {
     name: "write", label: "Write", description: "Write UTF-8 content to a file, creating parent directories.",
+    promptSnippet: "write: Create or overwrite files",
+    promptGuidelines: ["Use write only for new files or complete rewrites."],
     parameters: Type.Object({ path: Type.String(), content: Type.String() }),
     execute: async (_, input, signal) => {
       const { path, content } = input as { path: string; content: string };
@@ -54,6 +58,8 @@ export function createCodingTools(cwd: string): ToolInput[] {
   };
   const edit: ToolInput = {
     name: "edit", label: "Edit", description: "Replace one unique exact text match in a UTF-8 file.",
+    promptSnippet: "edit: Make precise file edits with exact text replacement",
+    promptGuidelines: ["Use edit for targeted changes.", "oldText must exactly and uniquely match the file. Keep it short; do not include large unchanged regions."],
     parameters: Type.Object({ path: Type.String(), oldText: Type.String(), newText: Type.String() }),
     execute: async (_, input, signal) => {
       const { path, oldText, newText } = input as { path: string; oldText: string; newText: string };
@@ -71,6 +77,7 @@ export function createCodingTools(cwd: string): ToolInput[] {
   };
   const bash: ToolInput = {
     name: "bash", label: "Bash", description: "Run a bash command in the working directory. Output is capped at 200 lines or 50 KB.",
+    promptSnippet: "bash: Execute bash commands (ls, grep, find, etc.)",
     parameters: Type.Object({ command: Type.String(), timeout: Type.Optional(Type.Number({ minimum: 0 })) }),
     execute: (_, input, signal) => new Promise((done, reject) => {
       const { command, timeout = 600 } = input as { command: string; timeout?: number };
