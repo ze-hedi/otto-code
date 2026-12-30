@@ -8,6 +8,7 @@ import { DeepSeekModel } from "../models/deepseek.js";
 import type { Conversation } from "../models/model.js";
 import { createSubagentTools, type SubagentConfig } from "../patterns/subagents.js";
 import { AgentRuntime } from "../utils/runtime.js";
+import { UserApprovalStrategy } from "../utils/guardrails.js";
 
 test("stateless subagent gets its own playground and returns only its final answer", async t => {
   const dir = mkdtempSync(join(tmpdir(), "otto-child-"));
@@ -273,4 +274,26 @@ test("cancelled child keeps its own audit file outside the resumed parent branch
   const resumed = AgentRuntime.loadSession(storagePath);
   assert.deepEqual(await resumed.getMessages(), []);
   resumed.closeSession();
+});
+
+test("subagent guardrails check its own tool calls", async t => {
+  const key = process.env.DEEPSEEK_API_KEY;
+  process.env.DEEPSEEK_API_KEY = "test";
+  t.after(() => { if (key === undefined) delete process.env.DEEPSEEK_API_KEY; else process.env.DEEPSEEK_API_KEY = key; });
+  t.mock.method(DeepSeekModel.prototype, "stream", async function* (_message: string, conversation?: Conversation) {
+    yield { type: "tool_call" as const, id: "b", name: "bash", arguments: JSON.stringify({ command: "npm install" }) };
+    conversation!.next = async function* (replies) {
+      yield { type: "text" as const, text: `Got: ${replies[0].content}` };
+      yield { type: "finish" as const, reason: "stop" };
+    };
+    yield { type: "finish" as const, reason: "tool_calls" };
+  });
+  const asked: string[] = [];
+  const config: SubagentConfig = { name: "tester", description: "Test", model: "deepseek/test", systemPrompt: "Test.",
+    maxTokens: 100, playground: "/tmp", builtInTools: ["bash"],
+    guardrails: { tool_execution: [new UserApprovalStrategy(["bash"], async call => { asked.push(call.name); return { reason: "Not now" }; })] } };
+  const runtime = new AgentRuntime(new Agent({ model: "deepseek/test", maxTokens: 100, systemPrompt: "Parent", subagents: [config] }));
+  const outcome = await runtime.executeTool({ id: "t", name: "tester", arguments: { task: "Install" } });
+  assert.deepEqual(asked, ["bash"]);
+  assert.match(JSON.stringify(outcome), /Tool execution refused\. Not now/);
 });

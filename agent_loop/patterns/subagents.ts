@@ -3,6 +3,7 @@ import { Type } from "@sinclair/typebox";
 import { toolSystemPrompt, type ToolInput } from "../models/model.js";
 import { loadSkills, skillSystemPrompt } from "../utils/skills.js";
 import type { GenerationSettings } from "../utils/configs.js";
+import type { GuardrailSettings } from "../utils/guardrails.js";
 import type { AgentEvent } from "../utils/runtime.js";
 import { Storage, type SubagentStorage } from "../utils/storage.js";
 import { createCodingTools } from "../utils/tools.js";
@@ -19,6 +20,8 @@ export interface SubagentConfig {
   builtInTools?: ("read" | "write" | "edit" | "bash")[];
   tools?: ToolInput[];
   skills?: string[];
+  /** Checks the subagent's own tool calls, e.g. a user approval strategy. */
+  guardrails?: GuardrailSettings;
 }
 
 /** A child event carried by the parent tool's update channel, never sent to the model. */
@@ -76,7 +79,7 @@ export function createSubagentTools(configs: SubagentConfig[], sessionStorage?: 
         const childAgent = new Agent({
           model: config.model, maxTokens: config.maxTokens, systemPrompt: config.systemPrompt,
           generation: config.reasoningEffort ? { reasoningEffort: config.reasoningEffort } : undefined,
-          skills: config.skills, tools: childTools,
+          skills: config.skills, tools: childTools, guardrails: config.guardrails,
           ...storage,
         });
         const child = new AgentRuntime(childAgent);
