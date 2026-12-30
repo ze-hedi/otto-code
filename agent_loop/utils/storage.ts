@@ -38,7 +38,7 @@ export type NodeData =
   | { type: "tool_call"; tool_name: string; tool_call_id: string; arguments: unknown }
   /** Legacy embedded child runs; new sessions use a separate file named after the tool-call node. */
   | { type: "subagent_call"; tool_call_node_id: string; tool_call_id: string; subagent_name: string; session: { events: unknown[] } }
-  | { type: "tool_result"; tool_name: string; tool_call_id: string; status: "blocked" | "executed" | "error" | "skipped"; injectIntoContext?: boolean; result?: ToolResult };
+  | { type: "tool_result"; tool_name: string; tool_call_id: string; status: "blocked" | "executed" | "error" | "skipped"; injectIntoContext?: boolean; result?: ToolResult; reason?: string };
 
 /** `seq` is the next entry number, used by database sessions. */
 export interface ResumePoint { tip: string; needsNewline?: boolean; seq?: number }

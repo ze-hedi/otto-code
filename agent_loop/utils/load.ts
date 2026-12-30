@@ -121,7 +121,7 @@ function replay(branch: Node[], metrics?: SessionMetrics) {
       const call = { id: node.tool_call_id, name: node.tool_name, arguments: {} };
       if (node.status !== "blocked" && !Array.isArray(node.result?.content)) throw new Error("Invalid recorded tool result");
       // Legacy logs did not record whether the context guardrail approved this result.
-      const result = node.status === "blocked" ? { status: node.status } :
+      const result = node.status === "blocked" ? { status: node.status, reason: node.reason } :
         { status: node.status, result: node.result!, injectIntoContext: node.injectIntoContext === true };
       record({ type: "tool_result", call, result });
       replies.push(toolReply(call.id, result));

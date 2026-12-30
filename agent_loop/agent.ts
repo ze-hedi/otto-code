@@ -305,7 +305,7 @@ export class Agent {
   }
 
   private async invokeTool(call: ToolCall, signal?: AbortSignal, onUpdate?: (partial: ToolResult) => void): Promise<
-    { status: "blocked" } | { status: "executed" | "error"; result: ToolResult; injectIntoContext: boolean }
+    { status: "blocked"; reason?: string } | { status: "executed" | "error"; result: ToolResult; injectIntoContext: boolean }
   > {
     signal?.throwIfAborted();
     const tool = this.tools.get(call.name);
@@ -324,7 +324,8 @@ export class Agent {
         result = { content: [customIssue ? `Invalid tool arguments: ${customIssue}`
           : `Invalid tool arguments at ${typeboxIssue?.path || "/"}: ${typeboxIssue?.message}`] };
       } else {
-      if (!(await this.guardrails.allowExecution(call, signal))) return { status: "blocked" };
+      const allowed = await this.guardrails.allowExecution(call, signal);
+      if (allowed !== true) return { status: "blocked", ...allowed };
       signal?.throwIfAborted();
       try {
         result = await tool.execute(call.id, args, signal, onUpdate);

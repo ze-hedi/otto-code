@@ -1,8 +1,11 @@
 import type { ToolResult } from "../models/model.js";
 import type { ToolCall } from "./runtime.js";
 
+/** false or { reason } refuses the call; the reason is passed to the model. */
+export type ExecutionVerdict = boolean | { reason: string };
+
 export interface ToolExecutionStrategy {
-  check(call: ToolCall, signal?: AbortSignal): Promise<boolean>;
+  check(call: ToolCall, signal?: AbortSignal): Promise<ExecutionVerdict>;
 }
 
 export interface ToolCallStrategy {
@@ -15,17 +18,17 @@ export class UserApprovalStrategy implements ToolExecutionStrategy {
 
   constructor(
     tools: string[],
-    private readonly requestApproval: (call: ToolCall, signal?: AbortSignal) => Promise<boolean>,
+    private readonly requestApproval: (call: ToolCall, signal?: AbortSignal) => Promise<ExecutionVerdict>,
   ) {
     this.tools = new Set(tools);
   }
 
-  async check(call: ToolCall, signal?: AbortSignal): Promise<boolean> {
+  async check(call: ToolCall, signal?: AbortSignal): Promise<ExecutionVerdict> {
     if (signal?.aborted) throw signal.reason;
     if (!this.tools.has(call.name)) return true;
-    const approved = await this.requestApproval(call, signal);
+    const verdict = await this.requestApproval(call, signal);
     if (signal?.aborted) throw signal.reason;
-    return approved === true;
+    return typeof verdict === "object" ? verdict : verdict === true;
   }
 }
 
@@ -43,10 +46,12 @@ export class Guardrails {
     this.tool_call = [...(settings.tool_call ?? [])];
   }
 
-  async allowExecution(call: ToolCall, signal?: AbortSignal): Promise<boolean> {
+  /** true when every strategy allows the call, otherwise the refusal (with the reason, if one was given). */
+  async allowExecution(call: ToolCall, signal?: AbortSignal): Promise<true | { reason?: string }> {
     for (const strategy of this.tool_execution) {
       signal?.throwIfAborted();
-      if (!(await strategy.check(call, signal))) return false;
+      const verdict = await strategy.check(call, signal);
+      if (verdict !== true) return typeof verdict === "object" ? verdict : {};
     }
     return true;
   }

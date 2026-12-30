@@ -44,7 +44,7 @@ export class ChatExchange {
         break;
       case "tool_result": {
         const { call, result } = event;
-        const content = result.status === "blocked" ? ["Tool execution refused."]
+        const content = result.status === "blocked" ? [refusal(result.reason)]
           : result.injectIntoContext ? result.result.content : ["Tool result withheld."];
         this.messages.push({
           role: "toolResult", toolCallId: call.id, toolName: call.name,
@@ -56,9 +56,13 @@ export class ChatExchange {
   }
 }
 
+function refusal(reason?: string): string {
+  return reason ? `Tool execution refused by the user: ${reason}` : "Tool execution refused.";
+}
+
 /** Use identical provider replies for live execution and JSONL replay. */
 export function toolReply(id: string, outcome: Extract<RunEvent, { type: "tool_result" }>["result"]): ToolReply {
-  if (outcome.status === "blocked") return { id, blocked: true, content: "Tool execution refused." };
+  if (outcome.status === "blocked") return { id, blocked: true, content: refusal(outcome.reason) };
   if (!outcome.injectIntoContext) return { id, blocked: true, content: "Tool result withheld." };
   const failed = outcome.status !== "executed";
   const content = JSON.stringify(outcome.result.content);
