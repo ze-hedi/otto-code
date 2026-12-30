@@ -262,7 +262,7 @@ function ChatSpace({ exchanges, waitingId, onToolFocus }: { exchanges: Exchange[
   </Box>;
 }
 
-export function App({ runtime, cwd, model, initialExchanges = [] }: { runtime: AgentRuntime; cwd: string; model: string; initialExchanges?: Exchange[] }) {
+export function App({ runtime, cwd, model, effort, initialExchanges = [] }: { runtime: AgentRuntime; cwd: string; model: string; effort?: string; initialExchanges?: Exchange[] }) {
   const { exit } = useApp();
   const { rows } = useWindowSize();
   const [input, setInput] = useState("");
@@ -370,6 +370,6 @@ export function App({ runtime, cwd, model, initialExchanges = [] }: { runtime: A
     <Box paddingX={1} flexShrink={0} borderStyle="single" borderColor="gray" borderLeft={false} borderRight={false}>
       <Text color="green">❯ </Text><TextInput value={input} onChange={setInput} onSubmit={submit} focus={!busy.current && !toolFocused} placeholder={busy.current ? "Agent is working…" : "Message Otto…"} />
     </Box>
-    <Box paddingX={1} flexShrink={0} justifyContent="flex-end"><Text color="blue">{contextLabel(context)}</Text></Box>
+    <Box paddingX={1} flexShrink={0} justifyContent="space-between"><Text color="gray">{model}{effort ? ` · ${effort}` : ""}</Text><Text color="blue">{contextLabel(context)}</Text></Box>
   </Box>;
 }

@@ -16,7 +16,9 @@ try {
   const cwd = process.cwd();
   const custom = agentPath ? loadAgentConfig(agentPath) : undefined;
   const storagePath = resumePath ? resolve(cwd, resumePath) : resolve(cwd, `.otto-sessions/${randomUUID()}.jsonl`);
-  const model = resumePath ? readSession(storagePath, {}).settings.model : custom?.model ?? process.env.OTTO_MODEL ?? "deepseek/deepseek-flash";
+  const saved = resumePath ? readSession(storagePath, {}).settings : undefined;
+  const model = saved ? saved.model : custom?.model ?? process.env.OTTO_MODEL ?? "deepseek/deepseek-flash";
+  const effort = saved ? saved.generation?.reasoningEffort : custom?.generation?.reasoningEffort;
   const initialExchanges = resumePath ? loadTranscript(storagePath) : [];
   const tools = createCodingTools(cwd).filter(tool => !custom || custom.builtInTools.includes(tool.name as "read" | "write" | "edit" | "bash"));
   const runtime = resumePath ? AgentRuntime.loadSession(storagePath, { tools, subagents: custom?.subagents }) : new AgentRuntime(new Agent({
@@ -32,7 +34,7 @@ try {
     tools,
   }));
   try {
-    const app = render(<App runtime={runtime} cwd={cwd} model={model} initialExchanges={initialExchanges} />, { exitOnCtrlC: false, alternateScreen: true });
+    const app = render(<App runtime={runtime} cwd={cwd} model={model} effort={effort} initialExchanges={initialExchanges} />, { exitOnCtrlC: false, alternateScreen: true });
     await app.waitUntilExit();
   } finally {
     runtime.closeSession();
