@@ -10,10 +10,11 @@ Done:
 - Bash commands are split on `&&`, `||`, `;`, `|`; they run without asking only if every part is allowed.
   `$(...)`, backticks and `>` always ask. Denied commands are refused without asking.
 - Popup: `y` allow, `a` always allow for the session (the bash prefix or the tool), `n` refuse with an optional message.
-  It shows the full bash command or the edit diff.
+  It shows the full bash command, the edit diff, or a subagent's task.
+- Subagents: list a subagent's name in `ask` to approve each call to it. A subagent's own `permissions` block
+  checks the tool calls it makes; the popup says which subagent is asking.
 
 Missing:
-- **Approval for subagents**: their tool calls currently run without asking. Pass the guardrail through `patterns/subagents.ts`.
 - **Save "always allow" to disk**: the session list is lost on exit (needs settings files, item 6).
 - **Path rules for edit/write**, e.g. allow `src/**` only.
 - **Sandboxing**: prefix rules are not isolation; an allowed `npm test` can still run any script.

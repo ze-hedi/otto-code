@@ -85,7 +85,28 @@
       "skills": [
         "./skills/frontend",
         "./skills/web-design"
-      ]
+      ],
+      "permissions": {
+        "ask": [
+          "write",
+          "edit",
+          "bash"
+        ],
+        "allowBash": [
+          "ls",
+          "cat",
+          "grep",
+          "rg",
+          "git status",
+          "git diff",
+          "npm test"
+        ],
+        "denyBash": [
+          "rm -rf /",
+          "git push --force",
+          "git reset --hard"
+        ]
+      }
     },
     {
       "name": "tester",
@@ -99,7 +120,26 @@
       "builtInTools": [
         "read",
         "bash"
-      ]
+      ],
+      "permissions": {
+        "ask": [
+          "bash"
+        ],
+        "allowBash": [
+          "ls",
+          "cat",
+          "grep",
+          "rg",
+          "git status",
+          "git diff",
+          "npm test"
+        ],
+        "denyBash": [
+          "rm -rf /",
+          "git push --force",
+          "git reset --hard"
+        ]
+      }
     }
   ],
   "generation": {
