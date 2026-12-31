@@ -100,9 +100,32 @@ async def graph_stats(graph: str) -> dict:
         return await s.execute_read(work)
 
 
-async def open_graph(name: str, source_root: str | None = None) -> dict:
-    """Load the graph if it exists, otherwise create it."""
+async def _name_for_root(source_root: str) -> str:
+    """The graph bound to this repository, or a free name made from its folder name."""
+    root = Path(source_root).expanduser().resolve()
+    rows = await db.read(
+        "MATCH (g:Graph {source_root: $root}) RETURN g.name AS name ORDER BY g.created_at LIMIT 1",
+        root=str(root),
+    )
+    if rows:
+        return rows[0]["name"]
+    base = re.sub(r"[^a-z0-9]+", "_", root.name.lower()).strip("_")
+    base = (base if base[:1].isalpha() else f"g_{base}")[:60].rstrip("_") or "graph"
+    name, n = base, 2
+    while await _graph(name) is not None:  # the name is taken by another repository
+        name, n = f"{base}_{n}", n + 1
+    return name
+
+
+async def open_graph(name: str | None = None, source_root: str | None = None) -> dict:
+    """Load the graph if it exists, otherwise create it. Without a name, the graph is the one
+    bound to source_root (created on first use, named after the repository folder)."""
     source_root = (source_root or "").strip() or None
+    name = (name or "").strip() or None
+    if name is None:
+        if not source_root:
+            raise KGError("pass a graph name, or source_root to use the repository's graph")
+        name = await _name_for_root(source_root)
     if not GRAPH_NAME_RE.match(name):
         raise KGError(
             "graph name must be snake_case: lowercase letters, digits and _, "

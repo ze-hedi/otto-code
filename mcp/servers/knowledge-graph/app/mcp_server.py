@@ -46,24 +46,35 @@ async def _guard(call: Awaitable[Any]) -> Any:
 
 @tool(mcp)
 async def open_graph(
-    name: Annotated[str, Field(description="Graph name, snake_case (e.g. benders_decomposition).")],
     source_root: Annotated[
         str | None,
         Field(
             min_length=1,
-            description="Absolute path of the repository. Required when the graph is new.",
+            description="Absolute path of the repository. Required when the graph is new, or "
+            "when no name is given.",
+        ),
+    ] = None,
+    name: Annotated[
+        str | None,
+        Field(
+            min_length=1,
+            description="Graph name, snake_case (e.g. benders_decomposition). Leave it out to "
+            "use the graph bound to source_root.",
         ),
     ] = None,
 ) -> dict:
-    """Create or load a knowledge graph by name.
+    """Create or load a knowledge graph.
 
-    If the graph exists it is loaded: you get its stats, the commit it was last synced to, and
-    `mode: "update"` (or `"build"` when no run has finished yet). Otherwise it is created.
+    With only source_root, you get the graph bound to that repository; on first use it is
+    created and named after the repository folder. With a name, that graph is loaded or created.
+    If the graph exists you get its stats, the commit it was last synced to, and
+    `mode: "update"` (or `"build"` when no run has finished yet). The returned `graph` is the
+    name every other tool takes.
 
     ---pi-agent---
-    snippet: open_graph(name, source_root?): create or load a graph; returns mode (build/update), synced commit, stats
+    snippet: open_graph(source_root, name?): load the repository's graph, or create it; returns its name, mode (build/update), synced commit, stats
     guidelines:
-      - Call open_graph before any other knowledge-graph tool, and pass the same graph name to every later call.
+      - Call open_graph before any other knowledge-graph tool, and pass the `graph` name it returns to every later call.
     ---
     """
     return await _guard(store.open_graph(name, source_root))

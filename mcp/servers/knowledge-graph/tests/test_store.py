@@ -143,6 +143,25 @@ async def test_open_graph_creates_then_loads(repo):
     await store.delete_graph(name)
 
 
+async def test_open_graph_by_source_root_binds_one_graph_per_repo(tmp_path):
+    with pytest.raises(store.KGError, match="source_root"):
+        await store.open_graph()
+    tag = uuid.uuid4().hex[:8]
+    repo_a, repo_b = tmp_path / "a" / f"My-Repo.{tag}", tmp_path / "b" / f"My-Repo.{tag}"
+    repo_a.mkdir(parents=True)
+    repo_b.mkdir(parents=True)
+    first = await store.open_graph(source_root=str(repo_a))
+    assert first["created"] and first["graph"] == f"my_repo_{tag}"
+    again = await store.open_graph(source_root=str(repo_a) + "/")
+    assert not again["created"] and again["graph"] == first["graph"]
+    # same folder name, other repository: its own graph
+    other = await store.open_graph(source_root=str(repo_b))
+    assert other["created"] and other["graph"] == f"my_repo_{tag}_2"
+    assert other["source_root"] == str(repo_b)
+    for g in (first, other):
+        await store.delete_graph(g["graph"])
+
+
 async def test_upsert_and_get_class(graph, line):
     out = await store.upsert_class(graph, shape(line))
     assert out["methods"] == 3 and out["attributes"] == 1

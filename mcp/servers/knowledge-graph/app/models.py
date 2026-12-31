@@ -117,7 +117,7 @@ class QueryIn(BaseModel):
 
 
 class GraphIn(BaseModel):
-    name: str
+    name: str | None = None
     source_root: str | None = None
 
 
