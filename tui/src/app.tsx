@@ -1,4 +1,4 @@
-import React, { useEffect, useReducer, useRef, useState } from "react";
+import React, { memo, useCallback, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { Box, Text, measureElement, useApp, useBoxMetrics, useInput, useWindowSize, type DOMElement } from "ink";
 import TextInput from "ink-text-input";
 import type { ContextWindow } from "../../agent_loop/utils/runtime.js";
@@ -175,7 +175,32 @@ function WaitingIndicator() {
   return <Text color="cyan">{["◐", "◓", "◑", "◒"][frame]} Working…</Text>;
 }
 
-function Transcript({ exchange, waiting, expanded, selected, register, registerPanel }: {
+/**
+ * Ink wraps and writes every text node on each frame, even scrolled-away ones.
+ * An exchange more than a screen away is drawn as blank space of its last measured height instead.
+ */
+function Offscreen({ content, scrollTop, viewportHeight, pinned, children }: {
+  content: unknown;
+  scrollTop: number;
+  viewportHeight: number;
+  pinned: boolean;
+  children: ReactNode;
+}) {
+  const ref = useRef<DOMElement | null>(null);
+  const { top, height, hasMeasured } = useBoxMetrics(ref);
+  // State, not a ref: saving the height must re-render so a far exchange can turn blank.
+  const [measured, setMeasured] = useState<{ content: unknown; height: number } | null>(null);
+  const far = top + height < scrollTop - viewportHeight || top > scrollTop + 2 * viewportHeight;
+  const hidden = measured?.content === content && hasMeasured && far && !pinned;
+  useEffect(() => {
+    if (!hidden && hasMeasured && (measured?.content !== content || measured?.height !== height)) setMeasured({ content, height });
+  }, [hidden, hasMeasured, content, height, measured]);
+  return hidden
+    ? <Box ref={ref} height={measured!.height} flexShrink={0} />
+    : <Box ref={ref} flexDirection="column" flexShrink={0}>{children}</Box>;
+}
+
+const Transcript = memo(function Transcript({ exchange, waiting, expanded, selected, register, registerPanel }: {
   exchange: Exchange;
   waiting: boolean;
   expanded: Set<string>;
@@ -193,7 +218,7 @@ function Transcript({ exchange, waiting, expanded, selected, register, registerP
         register={node => register(key, node)} registerPanel={panel => registerPanel(key, panel)} />;
     })}
   </Box>;
-}
+});
 
 function ChatSpace({ cwd, exchanges, waitingId, onToolFocus, paused = false }: { cwd: string; exchanges: Exchange[]; waitingId: number | null; onToolFocus: (focused: boolean) => void; paused?: boolean }) {
   const viewportRef = useRef(null);
@@ -202,6 +227,7 @@ function ChatSpace({ cwd, exchanges, waitingId, onToolFocus, paused = false }: {
   const panelRefs = useRef(new Map<string, ScrollPanel>());
   const viewport = useBoxMetrics(viewportRef);
   const content = useBoxMetrics(contentRef);
+  const { columns } = useWindowSize();
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [selected, setSelected] = useState<string | null>(null);
   const toolBlocks: Map<string, ToolBlock> = new Map(exchanges.flatMap(exchange => exchange.blocks.filter((block): block is ToolBlock => block.kind === "tool")
@@ -250,6 +276,15 @@ function ChatSpace({ cwd, exchanges, waitingId, onToolFocus, paused = false }: {
     } else if (key.return && selected) toggle(selected);
     else if (key.escape && selected) select(null);
   }, { isActive: !paused });
+
+  const registerTool = useCallback((key: string, node: DOMElement | null) => {
+    if (node) toolRefs.current.set(key, node);
+    else toolRefs.current.delete(key);
+  }, []);
+  const registerPanel = useCallback((key: string, panel: ScrollPanel | null) => {
+    if (panel) panelRefs.current.set(key, panel);
+    else panelRefs.current.delete(key);
+  }, []);
 
   const clickRef = useRef((_x: number, _y: number) => {});
   clickRef.current = (x, y) => {
@@ -317,17 +352,43 @@ function ChatSpace({ cwd, exchanges, waitingId, onToolFocus, paused = false }: {
       <Banner cwd={cwd} animate={scrollTop < 16} />
       {exchanges.length === 0
         ? <Text color="gray">Start a conversation. The agent can read, write, edit, and run bash in this directory.</Text>
-        : exchanges.map(exchange => <Transcript key={exchange.id} exchange={exchange} waiting={exchange.id === waitingId} expanded={visible} selected={selected}
-            register={(key, node) => { if (node) toolRefs.current.set(key, node); else toolRefs.current.delete(key); }}
-            registerPanel={(key, panel) => { if (panel) panelRefs.current.set(key, panel); else panelRefs.current.delete(key); }} />)}
+        // Keyed by width too: a resize changes wrapping, so saved heights start over.
+        : exchanges.map(exchange => <Offscreen key={`${exchange.id}:${columns}`} content={exchange} scrollTop={scrollTop} viewportHeight={viewport.clientHeight}
+            pinned={exchange.id === waitingId || (selected?.startsWith(`${exchange.id}:`) ?? false)}>
+            <Transcript exchange={exchange} waiting={exchange.id === waitingId} expanded={visible} selected={selected} register={registerTool} registerPanel={registerPanel} />
+          </Offscreen>)}
     </Box>
+  </Box>;
+}
+
+/** Holds the typed text itself, so a keystroke re-renders this line and not the whole transcript. */
+function PromptInput({ restore, onSubmit, focus, placeholder }: {
+  restore: { id: number; text: string };
+  onSubmit: (message: string) => void;
+  focus: boolean;
+  placeholder: string;
+}) {
+  const [input, setInput] = useState("");
+  // Remounting the input puts its cursor at the end after queued text is restored.
+  const [inputKey, setInputKey] = useState(0);
+  useEffect(() => {
+    if (!restore.text) return;
+    setInput(previous => [restore.text, previous].filter(Boolean).join(" "));
+    setInputKey(previous => previous + 1);
+  }, [restore]);
+  const submit = (value: string) => {
+    if (!value.trim()) return;
+    setInput("");
+    onSubmit(value.trim());
+  };
+  return <Box paddingX={1} flexShrink={0} borderStyle="single" borderColor="gray" borderLeft={false} borderRight={false}>
+    <Text color="green">❯ </Text><TextInput key={inputKey} value={input} onChange={setInput} onSubmit={submit} focus={focus} placeholder={placeholder} />
   </Box>;
 }
 
 export function App({ sessions, cwd, approvals }: { sessions: AgentSession[]; cwd: string; approvals?: ApprovalBridge }) {
   const { exit } = useApp();
   const { rows } = useWindowSize();
-  const [input, setInput] = useState("");
   const [showAgents, setShowAgents] = useState(false);
   const [showStats, setShowStats] = useState(false);
   const [showPicker, setShowPicker] = useState(false);
@@ -343,8 +404,7 @@ export function App({ sessions, cwd, approvals }: { sessions: AgentSession[]; cw
     return () => unsubscribe.forEach(stop => stop());
   }, [sessions]);
   const ending = useRef(false);
-  // Remounting the input puts its cursor at the end after queued text is restored.
-  const [inputKey, setInputKey] = useState(0);
+  const [restore, setRestore] = useState({ id: 0, text: "" });
 
   // Edits made in /agents. A main agent switches from the next message; subagents only change in the config file.
   const updateSettings = (target: AgentSession, change: (settings: AgentSettings) => AgentSettings) => {
@@ -440,10 +500,7 @@ export function App({ sessions, cwd, approvals }: { sessions: AgentSession[]; cw
   // Cancelling hands queued messages back to the input instead of running them.
   const cancel = () => {
     const pending = session.cancel();
-    if (pending.length) {
-      setInput(previous => [...pending, previous].filter(Boolean).join(" "));
-      setInputKey(previous => previous + 1);
-    }
+    if (pending.length) setRestore(previous => ({ id: previous.id + 1, text: pending.join(" ") }));
   };
 
   const approval = approvalQueue[0];
@@ -464,10 +521,7 @@ export function App({ sessions, cwd, approvals }: { sessions: AgentSession[]; cw
     }
   }, [sessions]);
 
-  const submit = (value: string) => {
-    const message = value.trim();
-    if (!message) return;
-    setInput("");
+  const submit = (message: string) => {
     if (message === "/exit" || message === "/quit") return leave();
     // These open a panel while the turn keeps streaming behind it.
     if (message === "/agents") {
@@ -504,9 +558,7 @@ export function App({ sessions, cwd, approvals }: { sessions: AgentSession[]; cw
     {session.queue.map((message, index) => <Box key={index} paddingX={1} flexShrink={0}><Text color="gray" wrap="truncate-end">Queued ❯ {message}</Text></Box>)}
     <Box paddingX={1} flexShrink={0}><Text color="gray" wrap="truncate-end">{status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · /agent · /agents · /stats · /compact · /exit</Text></Box>
     <AgentBar agents={tabs} current={current} onSelect={switchTo} />
-    <Box paddingX={1} flexShrink={0} borderStyle="single" borderColor="gray" borderLeft={false} borderRight={false}>
-      <Text color="green">❯ </Text><TextInput key={inputKey} value={input} onChange={setInput} onSubmit={submit} focus={!toolFocused && !panelOpen && !approval} placeholder={session.running ? "Agent is working… Enter queues a message" : `Message ${session.name}…`} />
-    </Box>
+    <PromptInput restore={restore} onSubmit={submit} focus={!toolFocused && !panelOpen && !approval} placeholder={session.running ? "Agent is working… Enter queues a message" : `Message ${session.name}…`} />
     <Box paddingX={1} flexShrink={0} justifyContent="space-between"><Text color="gray">{settings.model} · effort: {settings.generation?.reasoningEffort ?? "default"}</Text><Text color="blue">{contextLabel(session.context)}</Text></Box>
   </Box>;
 }
