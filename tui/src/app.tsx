@@ -379,6 +379,13 @@ export function App({ runtime, cwd, model, effort, agent: initialAgent, agentPat
   const activeRef = useRef<Exchange | null>(null);
   const nextId = useRef(initialExchanges.length);
   const ending = useRef(false);
+  // Messages sent during a turn wait here; the next one starts when the turn ends.
+  const queue = useRef<string[]>([]);
+  const [queued, setQueued] = useState<string[]>([]);
+  const setQueue = (messages: string[]) => { queue.current = messages; setQueued(messages); };
+  const exitAfterRun = useRef(false);
+  // Remounting the input puts its cursor at the end after queued text is restored.
+  const [inputKey, setInputKey] = useState(0);
 
   // Parallel tool calls can wait for approval at once; they are asked one at a time.
   const [approvalQueue, setApprovalQueue] = useState<Approval[]>([]);
@@ -403,29 +410,44 @@ export function App({ runtime, cwd, model, effort, agent: initialAgent, agentPat
     exit();
   };
 
+  // Cancelling hands queued messages back to the input instead of running them.
+  const cancel = () => {
+    setStatus("Cancelling…");
+    const pending = queue.current;
+    if (pending.length) {
+      setQueue([]);
+      setInput(previous => [...pending, previous].filter(Boolean).join(" "));
+      setInputKey(previous => previous + 1);
+    }
+    runtime.abort(new Error("Cancelled"));
+  };
+
+  const approval = approvalQueue[0];
+  const panelOpen = (showAgents || showStats) && !approval;
   useInput((key, modifiers) => {
     if (modifiers.ctrl && key === "c") {
-      if (busy.current) {
-        setStatus("Cancelling…");
-        runtime.abort(new Error("Cancelled"));
-      } else leave();
+      if (busy.current) cancel();
+      else leave();
     }
-    // Esc also unselects a tool; it only cancels when none is selected.
-    if (modifiers.escape && busy.current && !toolFocused) {
-      setStatus("Cancelling…");
-      runtime.abort(new Error("Cancelled"));
-    }
+    // Esc also closes panels and unselects tools; it only cancels outside them.
+    if (modifiers.escape && busy.current && !panelOpen && !toolFocused) cancel();
   });
 
   useEffect(() => () => {
+    queue.current = [];
     if (busy.current) runtime.abort(new Error("TUI closed"));
   }, [runtime]);
 
   const submit = (value: string) => {
     const message = value.trim();
-    if (!message || busy.current) return;
+    if (!message) return;
     setInput("");
-    if (message === "/exit" || message === "/quit") return leave();
+    if (message === "/exit" || message === "/quit") {
+      if (!busy.current) return leave();
+      exitAfterRun.current = true;
+      return cancel();
+    }
+    // These open a panel while the turn keeps streaming behind it.
     if (message === "/agents") {
       setShowAgents(true);
       return;
@@ -434,6 +456,14 @@ export function App({ runtime, cwd, model, effort, agent: initialAgent, agentPat
       setShowStats(true);
       return;
     }
+    if (busy.current) {
+      setQueue([...queue.current, message]);
+      return;
+    }
+    start(message);
+  };
+
+  const start = (message: string) => {
     const compact = message === "/compact" || message.startsWith("/compact ");
     busy.current = true;
     const exchange: Exchange = { id: ++nextId.current, prompt: message, blocks: [] };
@@ -484,18 +514,28 @@ export function App({ runtime, cwd, model, effort, agent: initialAgent, agentPat
         setActive(null);
         busy.current = false;
         setStatus("Ready");
+        if (exitAfterRun.current) leave();
+        else {
+          const [next, ...rest] = queue.current;
+          if (next !== undefined) {
+            setQueue(rest);
+            start(next);
+          }
+        }
       }
     })();
   };
 
   return <Box flexDirection="column" height={Math.max(8, rows)}>
-    {showAgents ? <AgentsPanel settings={agent} systemPrompt={runtime.getSystemPrompt()} models={models} onModelChange={changeModel} onEffortChange={changeEffort} onClose={() => setShowAgents(false)} />
-      : showStats ? <StatsPanel stats={runtime.getSessionStats()} context={runtime.getContextWindow()} settings={agent} onClose={() => setShowStats(false)} />
-      : <ChatSpace cwd={cwd} exchanges={active ? [...completed, active] : completed} waitingId={active?.id ?? null} onToolFocus={setToolFocused} paused={approvalQueue.length > 0} />}
-    {approvalQueue[0] && <ApprovalPrompt key={approvalQueue[0].call.id} approval={approvalQueue[0]} />}
-    <Box paddingX={1} flexShrink={0}><Text color="gray" wrap="truncate-end">{approvalQueue[0] ? "Waiting for approval" : status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · /agents · /stats · /compact · /exit</Text></Box>
+    {/* An approval hides the panels so its keys don't reach them; they come back after. */}
+    {panelOpen && showAgents ? <AgentsPanel settings={agent} systemPrompt={runtime.getSystemPrompt()} models={models} onModelChange={changeModel} onEffortChange={changeEffort} onClose={() => setShowAgents(false)} />
+      : panelOpen ? <StatsPanel stats={runtime.getSessionStats()} context={runtime.getContextWindow()} settings={agent} onClose={() => setShowStats(false)} />
+      : <ChatSpace cwd={cwd} exchanges={active ? [...completed, active] : completed} waitingId={active?.id ?? null} onToolFocus={setToolFocused} paused={approval !== undefined} />}
+    {approval && <ApprovalPrompt key={approval.call.id} approval={approval} />}
+    {queued.map((message, index) => <Box key={index} paddingX={1} flexShrink={0}><Text color="gray" wrap="truncate-end">Queued ❯ {message}</Text></Box>)}
+    <Box paddingX={1} flexShrink={0}><Text color="gray" wrap="truncate-end">{approval ? "Waiting for approval" : status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · /agents · /stats · /compact · /exit</Text></Box>
     <Box paddingX={1} flexShrink={0} borderStyle="single" borderColor="gray" borderLeft={false} borderRight={false}>
-      <Text color="green">❯ </Text><TextInput value={input} onChange={setInput} onSubmit={submit} focus={!busy.current && !toolFocused && !showAgents && !showStats} placeholder={busy.current ? "Agent is working…" : "Message Otto…"} />
+      <Text color="green">❯ </Text><TextInput key={inputKey} value={input} onChange={setInput} onSubmit={submit} focus={!toolFocused && !panelOpen && !approval} placeholder={busy.current ? "Agent is working… Enter queues a message" : "Message Otto…"} />
     </Box>
     <Box paddingX={1} flexShrink={0} justifyContent="space-between"><Text color="gray">{agent.model} · effort: {agent.generation?.reasoningEffort ?? "default"}</Text><Text color="blue">{contextLabel(context)}</Text></Box>
   </Box>;

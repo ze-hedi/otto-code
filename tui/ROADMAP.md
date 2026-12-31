@@ -28,9 +28,12 @@ Missing:
 
 ## 3. Interrupt and steer
 
-Today: Esc or Ctrl+C can only cancel a run.
+Done:
+- The input stays active during a run. Messages are queued and each starts the next turn when the current one ends.
+- `/agents`, `/stats` and `/exit` run immediately; the turn keeps streaming behind the panel.
+- Cancelling moves queued messages back into the input.
 
-Missing: let the user type while the agent works. The message is queued and added to the next turn, so the user can redirect the agent without starting over.
+Missing: steer a running turn. Inject a queued message between tool rounds so the agent sees it before its turn ends.
 
 ## 4. Checkpoints and undo
 
