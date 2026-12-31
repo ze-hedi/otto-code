@@ -147,5 +147,5 @@ test("{{REPO}} is filled with the launch folder in prompts and subagent playgrou
 
 test("--webview runs alone", () => {
   assert.deepEqual(cliPathsFromArgs(["--webview"]), { agents: [], webview: true });
-  assert.throws(() => cliPathsFromArgs(["--webview", "--agent", "a.json"]), /otto --webview/);
+  assert.throws(() => cliPathsFromArgs(["--webview", "--agent", "a.json"]), /meri-code --webview/);
 });

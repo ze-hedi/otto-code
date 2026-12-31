@@ -1,9 +1,9 @@
 {
-  "name": "otto-tui",
+  "name": "meri-code",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "bin": { "otto": "./bin/otto.js" },
+  "bin": { "meri-code": "./bin/meri-code.js" },
   "scripts": {
     "start": "tsx src/cli.tsx",
     "typecheck": "tsc --noEmit",

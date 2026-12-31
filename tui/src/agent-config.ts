@@ -118,19 +118,19 @@ function parseSubagents(value: unknown, file: string): CliSubagentConfig[] | und
   });
 }
 
-/** Fills {{REPO}} in the prompts and subagent playgrounds with the folder otto was started in. */
+/** Fills {{REPO}} in the prompts and subagent playgrounds with the folder meri-code was started in. */
 export function withRepo(config: CliAgentConfig, repo: string): CliAgentConfig {
   const fill = (text: string) => text.replaceAll("{{REPO}}", repo);
   return { ...config, systemPrompt: fill(config.systemPrompt),
     subagents: config.subagents?.map(subagent => ({ ...subagent, systemPrompt: fill(subagent.systemPrompt), playground: fill(subagent.playground) })) };
 }
 
-/** The name otto shows for an agent config: its file name without .json. */
+/** The name meri-code shows for an agent config: its file name without .json. */
 export function agentName(path: string): string {
   return basename(path).replace(/\.json$/i, "");
 }
 
-const USAGE = "Usage: otto [--agent <file>.json]... [--resume <session>.jsonl] | otto --webview";
+const USAGE = "Usage: meri-code [--agent <file>.json]... [--resume <session>.jsonl] | meri-code --webview";
 
 export function cliPathsFromArgs(args: string[]): { agents: string[]; resume?: string; webview?: true } {
   if (args.includes("--webview")) {

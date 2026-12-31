@@ -37,7 +37,7 @@ async function webview(repo: string): Promise<void> {
   const app = resolve(import.meta.dirname, "../../meri-code-web");
   if (!existsSync(resolve(app, "node_modules"))) throw new Error(`Install the web viewer first: cd ${app} && npm install`);
   const vite = spawn("npx", ["vite", "--open"], { cwd: app, stdio: "inherit", env: { ...process.env, OTTO_REPO: repo } });
-  // Ctrl+C reaches vite through the shared terminal; otto just waits for it to stop.
+  // Ctrl+C reaches vite through the shared terminal; meri-code just waits for it to stop.
   process.on("SIGINT", () => {});
   const code = await new Promise<number | null>((done, fail) => vite.on("error", fail).on("exit", done));
   if (code) process.exitCode = code;
@@ -102,7 +102,7 @@ try {
     await webview(process.cwd());
     process.exit();
   }
-  if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("otto needs an interactive terminal");
+  if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("meri-code needs an interactive terminal");
   const cwd = process.cwd();
   const locks = new FileLocks();
   // The App installs the popup handler once it mounts; tool calls only start after that.
@@ -119,7 +119,7 @@ try {
     for (const session of sessions) {
       session.runtime.closeSession();
       const { configPath, storagePath } = session;
-      if (existsSync(storagePath)) console.log(`Resume ${session.name} with: otto${configPath ? ` --agent ${resolve(cwd, configPath)}` : ""} --resume ${storagePath}`);
+      if (existsSync(storagePath)) console.log(`Resume ${session.name} with: meri-code${configPath ? ` --agent ${resolve(cwd, configPath)}` : ""} --resume ${storagePath}`);
     }
   }
 } catch (error) {
