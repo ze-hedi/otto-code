@@ -1,0 +1,125 @@
+import type { AgentRuntime, ContextWindow } from "../../agent_loop/utils/runtime.js";
+import type { AgentSettings } from "../../agent_loop/utils/configs.js";
+import { applyEvent, compactionBlock, failRunningTools, type Exchange } from "./session.js";
+
+/**
+ * One loaded agent and its chat, kept outside React so it keeps running while another agent is on screen.
+ * The TUI subscribes to it and re-renders on every change.
+ */
+export class AgentSession {
+  completed: Exchange[];
+  active: Exchange | null = null;
+  status = "Ready";
+  context: ContextWindow;
+  /** Messages sent during a turn; the next one starts when the turn ends. */
+  queue: string[] = [];
+  private nextId: number;
+  private readonly listeners = new Set<() => void>();
+  private idle = Promise.resolve();
+
+  constructor(
+    readonly name: string,
+    readonly runtime: AgentRuntime,
+    /** The settings shown in /agents; model and effort edits update them. */
+    public settings: AgentSettings,
+    /** The agent config file, when there is one, so /agents edits can be saved. */
+    readonly configPath: string | undefined,
+    readonly storagePath: string,
+    initialExchanges: Exchange[] = [],
+    /** Runs after every turn, e.g. to release the files the agent claimed. */
+    private readonly onTurnEnd?: () => void,
+  ) {
+    this.completed = initialExchanges;
+    this.nextId = initialExchanges.length;
+    this.context = runtime.getContextWindow();
+  }
+
+  get running(): boolean {
+    return this.active !== null;
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  /** Call after changing the runtime's model or effort so the view picks it up. */
+  changed(): void {
+    for (const listener of this.listeners) listener();
+  }
+
+  /** Starts a turn, or queues the message while one is running. */
+  send(message: string): void {
+    if (this.running) {
+      this.queue = [...this.queue, message];
+      this.changed();
+    } else this.start(message);
+  }
+
+  /** Stops the current turn; returns the queued messages instead of running them. */
+  cancel(): string[] {
+    const pending = this.queue;
+    this.queue = [];
+    if (this.running) {
+      this.status = "Cancelling…";
+      this.runtime.abort(new Error("Cancelled"));
+    }
+    this.changed();
+    return pending;
+  }
+
+  /** Cancels and waits until the turn has ended. */
+  async stop(): Promise<void> {
+    this.cancel();
+    await this.idle;
+  }
+
+  private update(exchange: Exchange) {
+    this.active = exchange;
+    this.changed();
+  }
+
+  private start(message: string) {
+    const compact = message === "/compact" || message.startsWith("/compact ");
+    this.active = { id: ++this.nextId, prompt: message, blocks: [] };
+    this.status = compact ? "Compacting…" : "Thinking…";
+    this.changed();
+    this.idle = this.run(message, compact);
+  }
+
+  private async run(message: string, compact: boolean) {
+    try {
+      if (compact) {
+        const result = await this.runtime.compact(message.slice("/compact".length).trim() || undefined);
+        this.context = this.runtime.getContextWindow();
+        this.update({ ...this.active!, blocks: [result ? compactionBlock(0, result) : { kind: "notice", text: "Nothing to compact yet" }] });
+      } else await this.runtime.chat(message, event => {
+        if (event.type === "usage") {
+          const { capacity } = this.context;
+          const used = event.usage.context;
+          this.context = { ...this.context, used, estimated: false,
+            remaining: capacity === undefined ? undefined : Math.max(0, capacity - used),
+            utilizationPercent: capacity === undefined ? undefined : 100 * used / capacity };
+        }
+        if (event.type === "tool_execution_start") this.status = `Running ${event.call.name}…`;
+        if (event.type === "thinking") this.status = "Thinking…";
+        if (event.type === "text") this.status = "Responding…";
+        this.update(applyEvent(this.active!, event));
+      });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      const failed = failRunningTools(this.active!, reason);
+      this.update({ ...failed, blocks: [...failed.blocks, { kind: "notice", text: reason }] });
+    } finally {
+      this.onTurnEnd?.();
+      this.context = this.runtime.getContextWindow();
+      this.completed = [...this.completed, this.active!];
+      this.active = null;
+      this.status = "Ready";
+      const [next, ...rest] = this.queue;
+      this.queue = rest;
+      if (next !== undefined) this.start(next);
+      else this.changed();
+    }
+  }
+}

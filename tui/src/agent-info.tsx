@@ -5,7 +5,9 @@ import { subagentAssembledSystemPrompt } from "../../agent_loop/patterns/subagen
 import type { ModelOption } from "./agent-config.js";
 
 type Field = { label: string; value: string; editable?: boolean };
-type AgentView = { name: string; description: string; fields: Field[]; systemPrompt: string; subagents: AgentView[] };
+type AgentView = { name: string; description: string; fields: Field[]; systemPrompt: string; subagents: AgentView[]; running?: boolean };
+/** A loaded agent as /agents lists it. */
+export type LoadedAgent = { name: string; settings: AgentSettings; systemPrompt: string; running: boolean };
 
 // "none" is what the config stores for "no thinking".
 const efforts = ["none", "low", "medium", "high", "xhigh"] as const;
@@ -13,9 +15,9 @@ const effortLabel = (effort: string) => effort === "none" ? "no thinking" : effo
 
 const list = (items: string[] | undefined) => items?.length ? items.join(", ") : "none";
 
-function agentView(settings: AgentSettings, systemPrompt: string): AgentView {
+function agentView({ name, settings, systemPrompt, running }: LoadedAgent, chatting: boolean): AgentView {
   return {
-    name: "main", description: "The agent you are chatting with",
+    name, running, description: chatting ? "The agent you are chatting with" : "Tab in the agent list to chat with it",
     systemPrompt: systemPrompt || "(none)",
     fields: [
       { label: "Model", value: settings.model, editable: true },
@@ -41,17 +43,19 @@ function agentView(settings: AgentSettings, systemPrompt: string): AgentView {
 }
 
 // /agents browser; it lives only in the TUI and never reaches the model.
-// The top level lists loaded agents (one for now); subagents are nested inside their agent.
-// Enter on a Model row opens a picker; onModelChange saves the choice to the agent config.
-export function AgentsPanel({ settings, systemPrompt, models, onModelChange, onEffortChange, onClose }: {
-  settings: AgentSettings;
-  systemPrompt: string;
+// The top level lists loaded agents; subagents are nested inside their agent.
+// Enter on a Model row opens a picker; onModelChange saves the choice to that agent's config.
+// Tab on the top level puts that agent in the chat.
+export function AgentsPanel({ agents: loaded, current, models, onModelChange, onEffortChange, onSwitch, onClose }: {
+  agents: LoadedAgent[];
+  current: number;
   models: ModelOption[];
-  onModelChange: (model: string, subagent?: number) => string | undefined;
-  onEffortChange: (effort: string, subagent?: number) => string | undefined;
+  onModelChange: (agent: number, model: string, subagent?: number) => string | undefined;
+  onEffortChange: (agent: number, effort: string, subagent?: number) => string | undefined;
+  onSwitch: (agent: number) => void;
   onClose: () => void;
 }) {
-  const agents = [agentView(settings, systemPrompt)];
+  const agents = loaded.map((agent, index) => agentView(agent, index === current));
   // Open picker: which field it edits and the highlighted option.
   const [picker, setPicker] = useState<{ field: "model" | "effort"; index: number } | null>(null);
   const options = picker?.field === "effort" ? efforts.map(effort => effortLabel(effort)) : models.map(option => `${option.provider}/${option.name}`);
@@ -73,25 +77,26 @@ export function AgentsPanel({ settings, systemPrompt, models, onModelChange, onE
       else if (key.escape || key.leftArrow) setPicker(null);
       else if (key.return) {
         const subagent = path.length > 1 ? path[1] : undefined;
-        const error = picker.field === "effort" ? onEffortChange(efforts[picker.index], subagent)
-          : onModelChange(options[picker.index], subagent);
+        const error = picker.field === "effort" ? onEffortChange(path[0], efforts[picker.index], subagent)
+          : onModelChange(path[0], options[picker.index], subagent);
         setMessage(error ?? "Saved to agent config · applies on next start");
         setPicker(null);
       }
       return;
     }
     setMessage(null);
-    if (key.upArrow) setCursor(current => (current - 1 + rows) % rows);
-    else if (key.downArrow) setCursor(current => (current + 1) % rows);
+    if (key.upArrow) setCursor(previous => (previous - 1 + rows) % rows);
+    else if (key.downArrow) setCursor(previous => (previous + 1) % rows);
+    else if (key.tab && !open) onSwitch(cursor);
     else if (key.return) {
       if (!open) { setPath([cursor]); setCursor(0); }
       else if (cursor === 0 && models.length) {
-        const current = models.findIndex(option => `${option.provider}/${option.name}` === open.fields[0].value);
-        setPicker({ field: "model", index: Math.max(0, current) });
+        const selected = models.findIndex(option => `${option.provider}/${option.name}` === open.fields[0].value);
+        setPicker({ field: "model", index: Math.max(0, selected) });
       }
       else if (cursor === 1) {
-        const current = efforts.findIndex(effort => effortLabel(effort) === open.fields[1].value);
-        setPicker({ field: "effort", index: current >= 0 ? current : efforts.indexOf("medium") });
+        const selected = efforts.findIndex(effort => effortLabel(effort) === open.fields[1].value);
+        setPicker({ field: "effort", index: selected >= 0 ? selected : efforts.indexOf("medium") });
       }
       else if (cursor >= firstSubagentRow && cursor < promptRow) { setPath([...path, cursor - firstSubagentRow]); setCursor(0); }
     } else if (key.escape || key.leftArrow) {
@@ -114,9 +119,10 @@ export function AgentsPanel({ settings, systemPrompt, models, onModelChange, onE
     <Text> </Text>
     {agents.map((agent, index) => <Text key={agent.name}>
       {pointer(index)}<Text bold color={index === cursor ? "cyan" : undefined}>{agent.name}</Text>
-      <Text color="gray"> · {agent.fields[0].value} · {agent.subagents.length} subagents</Text>
+      {agent.running ? <Text color="magenta"> ● running</Text> : <Text color="gray"> ○ idle</Text>}
+      <Text color="gray"> · {agent.fields[0].value} · {agent.subagents.length} subagents{index === current ? " · in chat" : ""}</Text>
     </Text>)}
-  </>, "↑↓ navigate · Enter open · Esc close");
+  </>, "↑↓ navigate · Enter open · Tab chat with it · Esc close");
 
   const breadcrumb = path.map((_, depth) => path.slice(0, depth + 1)
     .reduce<AgentView | null>((view, index) => view ? view.subagents[index] : agents[index], null)!.name);
@@ -133,7 +139,7 @@ export function AgentsPanel({ settings, systemPrompt, models, onModelChange, onE
 
   const width = Math.max(...open.fields.map(field => field.label.length));
   return frame(<>
-    <Text><Text color="gray">Agents › </Text><Text bold>{breadcrumb.join(" › ")}</Text></Text>
+    <Text><Text color="gray">Agents › </Text><Text bold>{breadcrumb.join(" › ")}</Text>{open.running && <Text color="magenta"> ● running</Text>}</Text>
     <Text color="gray">{open.description}</Text>
     {message ? <Text color={message.startsWith("Saved") ? "green" : "red"}>{message}</Text> : <Text> </Text>}
     {open.fields.map((field, index) => <Text wrap="truncate-end" key={field.label}>

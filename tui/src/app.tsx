@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useReducer, useRef, useState } from "react";
 import { Box, Text, measureElement, useApp, useBoxMetrics, useInput, useWindowSize, type DOMElement } from "ink";
 import TextInput from "ink-text-input";
-import type { AgentRuntime, ContextWindow } from "../../agent_loop/utils/runtime.js";
-import { applyEvent, compactionBlock, failRunningTools, type Block, type Exchange } from "./session.js";
+import type { ContextWindow } from "../../agent_loop/utils/runtime.js";
+import type { Block, Exchange } from "./session.js";
+import type { AgentSession } from "./agent-session.js";
 import { Markdown } from "./markdown.js";
 import { Banner } from "./banner.js";
 import { AgentsPanel } from "./agent-info.js";
@@ -15,7 +16,7 @@ import type { ApprovalAnswer } from "../../agent_loop/utils/guardrails.js";
 import { bashPrefix } from "../../agent_loop/utils/bash-rules.js";
 
 /** Lets the agent's approval guardrail ask the user through the TUI. */
-/** agent names the subagent asking; it is undefined for the main agent. */
+/** agent names who is asking ("kg › class_extractor"); it is undefined for a lone main agent. */
 export interface ApprovalBridge { request: (call: ToolCall, signal?: AbortSignal, agent?: string) => Promise<ApprovalAnswer> }
 type Approval = { call: ToolCall; agent?: string; resolve: (answer: ApprovalAnswer) => void };
 
@@ -321,71 +322,75 @@ function ChatSpace({ cwd, exchanges, waitingId, onToolFocus, paused = false }: {
   </Box>;
 }
 
-export function App({ runtime, cwd, model, effort, agent: initialAgent, agentPath, approvals, initialExchanges = [] }: { runtime: AgentRuntime; cwd: string; model: string; effort?: string; agent: AgentSettings; agentPath?: string; approvals?: ApprovalBridge; initialExchanges?: Exchange[] }) {
+export function App({ sessions, cwd, approvals }: { sessions: AgentSession[]; cwd: string; approvals?: ApprovalBridge }) {
   const { exit } = useApp();
   const { rows } = useWindowSize();
   const [input, setInput] = useState("");
   const [showAgents, setShowAgents] = useState(false);
   const [showStats, setShowStats] = useState(false);
-  // Edits made in /agents. The main agent switches from the next message; subagents only change in the config file.
-  const [agent, setAgent] = useState(initialAgent);
-  const applyToMain = (change: () => void) => {
+  const [toolFocused, setToolFocused] = useState(false);
+  // The agent on screen; the others keep running behind it.
+  const [current, setCurrent] = useState(0);
+  const session = sessions[current];
+  const { runtime } = session;
+  // Re-render whenever any session changes, so running badges stay live.
+  const [, rerender] = useReducer((count: number) => count + 1, 0);
+  useEffect(() => {
+    const unsubscribe = sessions.map(item => item.subscribe(rerender));
+    return () => unsubscribe.forEach(stop => stop());
+  }, [sessions]);
+  const ending = useRef(false);
+  // Remounting the input puts its cursor at the end after queued text is restored.
+  const [inputKey, setInputKey] = useState(0);
+
+  // Edits made in /agents. A main agent switches from the next message; subagents only change in the config file.
+  const updateSettings = (target: AgentSession, change: (settings: AgentSettings) => AgentSettings) => {
+    target.settings = change(target.settings);
+    target.changed();
+  };
+  const applyToMain = (target: AgentSession, change: () => void) => {
     try {
       change();
     } catch (error) {
       return error instanceof Error ? error.message : String(error);
     }
-    const { model, generation, contextWindow } = runtime.getModel();
-    setAgent(previous => ({ ...previous, model, generation, contextWindow }));
-    setContext(runtime.getContextWindow());
+    const { model, generation, contextWindow } = target.runtime.getModel();
+    target.context = target.runtime.getContextWindow();
+    updateSettings(target, previous => ({ ...previous, model, generation, contextWindow }));
     return undefined;
   };
   const [models] = useState(() => { try { return loadModelOptions(); } catch { return []; } });
-  const changeModel = (next: string, subagent?: number) => {
+  const changeModel = (index: number, next: string, subagent?: number) => {
+    const target = sessions[index];
     if (subagent === undefined) {
-      const error = applyToMain(() => runtime.setModel(next, modelContextWindow(models, next)));
-      if (error || !agentPath) return error;
+      const error = applyToMain(target, () => target.runtime.setModel(next, modelContextWindow(models, next)));
+      if (error || !target.configPath) return error;
     }
-    if (!agentPath) return "Start with --agent <file>.json to save model changes";
+    if (!target.configPath) return "Start with --agent <file>.json to save model changes";
     try {
-      saveAgentModel(agentPath, next, subagent);
+      saveAgentModel(target.configPath, next, subagent);
     } catch (error) {
       return error instanceof Error ? error.message : String(error);
     }
-    if (subagent !== undefined) setAgent(previous => ({ ...previous, subagents: previous.subagents?.map((item, index) => index === subagent ? { ...item, model: next } : item) }));
+    if (subagent !== undefined) updateSettings(target, previous => ({ ...previous, subagents: previous.subagents?.map((item, i) => i === subagent ? { ...item, model: next } : item) }));
     return undefined;
   };
-  const changeEffort = (next: string, subagent?: number) => {
+  const changeEffort = (index: number, next: string, subagent?: number) => {
+    const target = sessions[index];
     const effort = next as NonNullable<NonNullable<AgentSettings["generation"]>["reasoningEffort"]>;
     if (subagent === undefined) {
-      const error = applyToMain(() => runtime.setEffort(effort));
-      if (error || !agentPath) return error;
+      const error = applyToMain(target, () => target.runtime.setEffort(effort));
+      if (error || !target.configPath) return error;
     }
-    if (!agentPath) return "Start with --agent <file>.json to save effort changes";
+    if (!target.configPath) return "Start with --agent <file>.json to save effort changes";
     try {
-      saveAgentEffort(agentPath, next, subagent);
+      saveAgentEffort(target.configPath, next, subagent);
     } catch (error) {
       return error instanceof Error ? error.message : String(error);
     }
-    if (subagent !== undefined) setAgent(previous => ({ ...previous, subagents: previous.subagents?.map((item, index) => index === subagent ? { ...item, reasoningEffort: effort } : item) }));
+    if (subagent !== undefined) updateSettings(target, previous => ({ ...previous, subagents: previous.subagents?.map((item, i) => i === subagent ? { ...item, reasoningEffort: effort } : item) }));
     return undefined;
   };
-  const [completed, setCompleted] = useState<Exchange[]>(initialExchanges);
-  const [active, setActive] = useState<Exchange | null>(null);
-  const [status, setStatus] = useState("Ready");
-  const [context, setContext] = useState<ContextWindow>(() => runtime.getContextWindow());
-  const [toolFocused, setToolFocused] = useState(false);
-  const busy = useRef(false);
-  const activeRef = useRef<Exchange | null>(null);
-  const nextId = useRef(initialExchanges.length);
-  const ending = useRef(false);
-  // Messages sent during a turn wait here; the next one starts when the turn ends.
-  const queue = useRef<string[]>([]);
-  const [queued, setQueued] = useState<string[]>([]);
-  const setQueue = (messages: string[]) => { queue.current = messages; setQueued(messages); };
-  const exitAfterRun = useRef(false);
-  // Remounting the input puts its cursor at the end after queued text is restored.
-  const [inputKey, setInputKey] = useState(0);
 
   // Parallel tool calls can wait for approval at once; they are asked one at a time.
   const [approvalQueue, setApprovalQueue] = useState<Approval[]>([]);
@@ -403,50 +408,48 @@ export function App({ runtime, cwd, model, effort, agent: initialAgent, agentPat
     });
   }, [approvals]);
 
+  // Quitting stops every agent first, so their sessions are saved whole.
   const leave = () => {
     if (ending.current) return;
     ending.current = true;
-    runtime.closeSession();
-    exit();
+    void Promise.all(sessions.map(item => item.stop())).then(() => {
+      for (const item of sessions) item.runtime.closeSession();
+      exit();
+    });
   };
 
   // Cancelling hands queued messages back to the input instead of running them.
   const cancel = () => {
-    setStatus("Cancelling…");
-    const pending = queue.current;
+    const pending = session.cancel();
     if (pending.length) {
-      setQueue([]);
       setInput(previous => [...pending, previous].filter(Boolean).join(" "));
       setInputKey(previous => previous + 1);
     }
-    runtime.abort(new Error("Cancelled"));
   };
 
   const approval = approvalQueue[0];
   const panelOpen = (showAgents || showStats) && !approval;
   useInput((key, modifiers) => {
     if (modifiers.ctrl && key === "c") {
-      if (busy.current) cancel();
+      if (session.running) cancel();
       else leave();
     }
     // Esc also closes panels and unselects tools; it only cancels outside them.
-    if (modifiers.escape && busy.current && !panelOpen && !toolFocused) cancel();
+    if (modifiers.escape && session.running && !panelOpen && !toolFocused) cancel();
   });
 
   useEffect(() => () => {
-    queue.current = [];
-    if (busy.current) runtime.abort(new Error("TUI closed"));
-  }, [runtime]);
+    for (const item of sessions) {
+      item.queue = [];
+      if (item.running) item.runtime.abort(new Error("TUI closed"));
+    }
+  }, [sessions]);
 
   const submit = (value: string) => {
     const message = value.trim();
     if (!message) return;
     setInput("");
-    if (message === "/exit" || message === "/quit") {
-      if (!busy.current) return leave();
-      exitAfterRun.current = true;
-      return cancel();
-    }
+    if (message === "/exit" || message === "/quit") return leave();
     // These open a panel while the turn keeps streaming behind it.
     if (message === "/agents") {
       setShowAgents(true);
@@ -456,87 +459,25 @@ export function App({ runtime, cwd, model, effort, agent: initialAgent, agentPat
       setShowStats(true);
       return;
     }
-    if (busy.current) {
-      setQueue([...queue.current, message]);
-      return;
-    }
-    start(message);
+    session.send(message);
   };
 
-  const start = (message: string) => {
-    const compact = message === "/compact" || message.startsWith("/compact ");
-    busy.current = true;
-    const exchange: Exchange = { id: ++nextId.current, prompt: message, blocks: [] };
-    activeRef.current = exchange;
-    setActive(exchange);
-    setStatus(compact ? "Compacting…" : "Thinking…");
-    void (async () => {
-      try {
-        if (compact) {
-          const instructions = message.slice("/compact".length).trim() || undefined;
-          const result = await runtime.compact(instructions);
-          setContext(runtime.getContextWindow());
-          const current = activeRef.current;
-          if (current) {
-            activeRef.current = { ...current, blocks: [result ? compactionBlock(0, result) : { kind: "notice", text: "Nothing to compact yet" }] };
-            setActive(activeRef.current);
-          }
-        } else await runtime.chat(message, event => {
-          if (event.type === "usage") setContext(previous => ({
-            ...previous,
-            used: event.usage.context,
-            remaining: previous.capacity === undefined ? undefined : Math.max(0, previous.capacity - event.usage.context),
-            utilizationPercent: previous.capacity === undefined ? undefined : 100 * event.usage.context / previous.capacity,
-            estimated: false,
-          }));
-          if (event.type === "tool_execution_start") setStatus(`Running ${event.call.name}…`);
-          if (event.type === "thinking") setStatus("Thinking…");
-          if (event.type === "text") setStatus("Responding…");
-          const current = activeRef.current;
-          if (current) {
-            activeRef.current = applyEvent(current, event);
-            setActive(activeRef.current);
-          }
-        });
-      } catch (error) {
-        const current = activeRef.current;
-        if (current) {
-          const reason = error instanceof Error ? error.message : String(error);
-          const failed = failRunningTools(current, reason);
-          activeRef.current = { ...failed, blocks: [...failed.blocks, { kind: "notice", text: reason }] };
-          setActive(activeRef.current);
-        }
-      } finally {
-        setContext(runtime.getContextWindow());
-        const finished = activeRef.current;
-        if (finished) setCompleted(previous => [...previous, finished]);
-        activeRef.current = null;
-        setActive(null);
-        busy.current = false;
-        setStatus("Ready");
-        if (exitAfterRun.current) leave();
-        else {
-          const [next, ...rest] = queue.current;
-          if (next !== undefined) {
-            setQueue(rest);
-            start(next);
-          }
-        }
-      }
-    })();
-  };
-
+  const others = sessions.filter(item => item !== session && item.running).length;
+  const status = `${sessions.length > 1 ? `${session.name} · ` : ""}${approval ? "Waiting for approval" : session.status}${others ? ` · ${others} other running` : ""}`;
+  const { settings } = session;
   return <Box flexDirection="column" height={Math.max(8, rows)}>
     {/* An approval hides the panels so its keys don't reach them; they come back after. */}
-    {panelOpen && showAgents ? <AgentsPanel settings={agent} systemPrompt={runtime.getSystemPrompt()} models={models} onModelChange={changeModel} onEffortChange={changeEffort} onClose={() => setShowAgents(false)} />
-      : panelOpen ? <StatsPanel stats={runtime.getSessionStats()} context={runtime.getContextWindow()} settings={agent} onClose={() => setShowStats(false)} />
-      : <ChatSpace cwd={cwd} exchanges={active ? [...completed, active] : completed} waitingId={active?.id ?? null} onToolFocus={setToolFocused} paused={approval !== undefined} />}
+    {panelOpen && showAgents ? <AgentsPanel current={current} models={models} onModelChange={changeModel} onEffortChange={changeEffort}
+        agents={sessions.map(item => ({ name: item.name, settings: item.settings, systemPrompt: item.runtime.getSystemPrompt(), running: item.running }))}
+        onSwitch={index => { setCurrent(index); setShowAgents(false); }} onClose={() => setShowAgents(false)} />
+      : panelOpen ? <StatsPanel stats={runtime.getSessionStats()} context={runtime.getContextWindow()} settings={settings} onClose={() => setShowStats(false)} />
+      : <ChatSpace key={session.name} cwd={cwd} exchanges={session.active ? [...session.completed, session.active] : session.completed} waitingId={session.active?.id ?? null} onToolFocus={setToolFocused} paused={approval !== undefined} />}
     {approval && <ApprovalPrompt key={approval.call.id} approval={approval} />}
-    {queued.map((message, index) => <Box key={index} paddingX={1} flexShrink={0}><Text color="gray" wrap="truncate-end">Queued ❯ {message}</Text></Box>)}
-    <Box paddingX={1} flexShrink={0}><Text color="gray" wrap="truncate-end">{approval ? "Waiting for approval" : status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · /agents · /stats · /compact · /exit</Text></Box>
+    {session.queue.map((message, index) => <Box key={index} paddingX={1} flexShrink={0}><Text color="gray" wrap="truncate-end">Queued ❯ {message}</Text></Box>)}
+    <Box paddingX={1} flexShrink={0}><Text color="gray" wrap="truncate-end">{status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · /agents · /stats · /compact · /exit</Text></Box>
     <Box paddingX={1} flexShrink={0} borderStyle="single" borderColor="gray" borderLeft={false} borderRight={false}>
-      <Text color="green">❯ </Text><TextInput key={inputKey} value={input} onChange={setInput} onSubmit={submit} focus={!toolFocused && !panelOpen && !approval} placeholder={busy.current ? "Agent is working… Enter queues a message" : "Message Otto…"} />
+      <Text color="green">❯ </Text><TextInput key={inputKey} value={input} onChange={setInput} onSubmit={submit} focus={!toolFocused && !panelOpen && !approval} placeholder={session.running ? "Agent is working… Enter queues a message" : `Message ${sessions.length > 1 ? session.name : "Otto"}…`} />
     </Box>
-    <Box paddingX={1} flexShrink={0} justifyContent="space-between"><Text color="gray">{agent.model} · effort: {agent.generation?.reasoningEffort ?? "default"}</Text><Text color="blue">{contextLabel(context)}</Text></Box>
+    <Box paddingX={1} flexShrink={0} justifyContent="space-between"><Text color="gray">{settings.model} · effort: {settings.generation?.reasoningEffort ?? "default"}</Text><Text color="blue">{contextLabel(session.context)}</Text></Box>
   </Box>;
 }

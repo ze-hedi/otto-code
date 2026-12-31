@@ -10,10 +10,12 @@ import { createCodingTools } from "../../agent_loop/utils/tools.js";
 import { AgentRuntime } from "../../agent_loop/utils/runtime.js";
 import { createMcpTools } from "../../agent_loop/utils/mcp.js";
 import type { SubagentConfig } from "../../agent_loop/patterns/subagents.js";
-import { cliPathsFromArgs, loadAgentConfig, withRepo, loadModelOptions, modelContextWindow, type McpServers, type Permissions } from "./agent-config.js";
+import { agentName, cliPathsFromArgs, loadAgentConfig, withRepo, loadModelOptions, modelContextWindow, type McpServers, type Permissions } from "./agent-config.js";
 import { loadTranscript } from "./session.js";
 import { readSession } from "../../agent_loop/utils/load.js";
 import { App, type ApprovalBridge } from "./app.js";
+import { AgentSession } from "./agent-session.js";
+import { FileLocks } from "../../agent_loop/utils/file-locks.js";
 import { UserApprovalStrategy } from "../../agent_loop/utils/guardrails.js";
 
 const mcpConnections: { close: () => Promise<void> }[] = [];
@@ -41,14 +43,9 @@ async function webview(repo: string): Promise<void> {
   if (code) process.exitCode = code;
 }
 
-try {
-  const { agent: agentPath, resume: resumePath, webview: web } = cliPathsFromArgs(process.argv.slice(2));
-  if (web) {
-    await webview(process.cwd());
-    process.exit();
-  }
-  if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("otto needs an interactive terminal");
-  const cwd = process.cwd();
+/** Builds one agent from its config (or the default coding agent) and wraps it in a session for the TUI. */
+async function loadAgent(cwd: string, name: string, agentPath: string | undefined, resumePath: string | undefined,
+  locks: FileLocks, approvals: ApprovalBridge, labelled: boolean): Promise<AgentSession> {
   const custom = agentPath ? withRepo(loadAgentConfig(agentPath), cwd) : undefined;
   const storagePath = resumePath ? resolve(cwd, resumePath) : resolve(cwd, `.otto-sessions/${randomUUID()}.jsonl`);
   const saved = resumePath ? readSession(storagePath, {}).settings : undefined;
@@ -60,26 +57,27 @@ try {
   const generation = model.startsWith("anthropic/") || custom?.generation?.reasoningEffort
     ? custom?.generation
     : { ...custom?.generation, reasoningEffort: "medium" as const };
-  const effort = saved ? saved.generation?.reasoningEffort : generation?.reasoningEffort;
   const initialExchanges = resumePath ? loadTranscript(storagePath) : [];
+  // Every agent claims the files it writes, so two agents never edit the same file at once.
+  const fileLocks = { locks, owner: name };
   const tools = [
-    ...createCodingTools(cwd).filter(tool => !custom || custom.builtInTools.includes(tool.name as "read" | "write" | "edit" | "bash")),
-    ...await connectMcp(custom?.mcpServers, "agent"),
+    ...createCodingTools(cwd, fileLocks).filter(tool => !custom || custom.builtInTools.includes(tool.name as "read" | "write" | "edit" | "bash")),
+    ...await connectMcp(custom?.mcpServers, labelled ? name : "agent"),
   ];
-  // The App installs the popup handler once it mounts; tool calls only start after that.
-  const approvals: ApprovalBridge = { request: async () => false };
   const approval = (permissions: Permissions, agent?: string) => ({ tool_execution: [new UserApprovalStrategy(permissions.ask,
     (call, signal) => approvals.request(call, signal, agent), { allow: permissions.allowBash, deny: permissions.denyBash })] });
-  const guardrails = approval(custom?.permissions ?? { ask: [], allowBash: [], denyBash: [] });
+  // With several agents, every popup names the agent asking.
+  const guardrails = approval(custom?.permissions ?? { ask: [], allowBash: [], denyBash: [] }, labelled ? name : undefined);
   // Each subagent asks through the same popup, labelled with its name.
   const subagents: SubagentConfig[] | undefined = custom?.subagents && [];
   for (const { permissions, mcpServers, ...subagent } of custom?.subagents ?? []) {
-    const mcpTools = await connectMcp(mcpServers, `subagent ${subagent.name}`);
+    const label = labelled ? `${name} › ${subagent.name}` : subagent.name;
+    const mcpTools = await connectMcp(mcpServers, `subagent ${label}`);
     subagents!.push({ ...subagent, contextWindow: subagent.contextWindow ?? listed(subagent.model),
       ...(mcpTools.length > 0 && { tools: [...subagent.tools ?? [], ...mcpTools] }),
-      ...(permissions && { guardrails: approval(permissions, subagent.name) }) });
+      ...(permissions && { guardrails: approval(permissions, label) }) });
   }
-  const settings: AgentSettings = saved ? { ...saved, contextWindow, tools, subagents, guardrails } : {
+  const settings: AgentSettings = saved ? { ...saved, contextWindow, tools, subagents, guardrails, fileLocks } : {
     storage: Storage.Disk,
     storagePath,
     model,
@@ -92,14 +90,37 @@ try {
     systemPrompt: custom?.systemPrompt ?? `You are a coding agent working in ${cwd}. Read files before changing them. Make focused changes and report what you did.`,
     tools,
     guardrails,
+    fileLocks,
   };
-  const runtime = resumePath ? AgentRuntime.loadSession(storagePath, { tools, subagents, contextWindow, guardrails }) : new AgentRuntime(new Agent(settings));
+  const runtime = resumePath ? AgentRuntime.loadSession(storagePath, { tools, subagents, contextWindow, guardrails, fileLocks }) : new AgentRuntime(new Agent(settings));
+  return new AgentSession(name, runtime, settings, agentPath, storagePath, initialExchanges, () => locks.releaseAll(name));
+}
+
+try {
+  const { agents: agentPaths, resume: resumePath, webview: web } = cliPathsFromArgs(process.argv.slice(2));
+  if (web) {
+    await webview(process.cwd());
+    process.exit();
+  }
+  if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("otto needs an interactive terminal");
+  const cwd = process.cwd();
+  const locks = new FileLocks();
+  // The App installs the popup handler once it mounts; tool calls only start after that.
+  const approvals: ApprovalBridge = { request: async () => false };
+  const sessions: AgentSession[] = [];
+  const configs = agentPaths.length ? agentPaths : [undefined];
+  for (const path of configs) {
+    sessions.push(await loadAgent(cwd, path ? agentName(path) : "main", path, resumePath, locks, approvals, configs.length > 1));
+  }
   try {
-    const app = render(<App runtime={runtime} cwd={cwd} model={model} effort={effort} agent={settings} agentPath={agentPath} approvals={approvals} initialExchanges={initialExchanges} />, { exitOnCtrlC: false, alternateScreen: true });
+    const app = render(<App sessions={sessions} cwd={cwd} approvals={approvals} />, { exitOnCtrlC: false, alternateScreen: true });
     await app.waitUntilExit();
   } finally {
-    runtime.closeSession();
-    if (existsSync(storagePath)) console.log(`Resume this session with: otto${agentPath ? ` --agent ${resolve(cwd, agentPath)}` : ""} --resume ${storagePath}`);
+    for (const session of sessions) {
+      session.runtime.closeSession();
+      const { configPath, storagePath } = session;
+      if (existsSync(storagePath)) console.log(`Resume ${session.name} with: otto${configPath ? ` --agent ${resolve(cwd, configPath)}` : ""} --resume ${storagePath}`);
+    }
   }
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);

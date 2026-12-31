@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import type { AgentSettings } from "../../agent_loop/agent.js";
 import type { SubagentConfig } from "../../agent_loop/patterns/subagents.js";
 import type { McpServerConfig } from "../../agent_loop/utils/mcp.js";
@@ -125,27 +125,32 @@ export function withRepo(config: CliAgentConfig, repo: string): CliAgentConfig {
     subagents: config.subagents?.map(subagent => ({ ...subagent, systemPrompt: fill(subagent.systemPrompt), playground: fill(subagent.playground) })) };
 }
 
-export function agentPathFromArgs(args: string[]): string | undefined {
-  return cliPathsFromArgs(args).agent;
+/** The name otto shows for an agent config: its file name without .json. */
+export function agentName(path: string): string {
+  return basename(path).replace(/\.json$/i, "");
 }
 
-const USAGE = "Usage: otto [--agent <file>.json] [--resume <session>.jsonl] | otto --webview";
+const USAGE = "Usage: otto [--agent <file>.json]... [--resume <session>.jsonl] | otto --webview";
 
-export function cliPathsFromArgs(args: string[]): { agent?: string; resume?: string; webview?: true } {
+export function cliPathsFromArgs(args: string[]): { agents: string[]; resume?: string; webview?: true } {
   if (args.includes("--webview")) {
     if (args.length > 1) throw new Error(USAGE);
-    return { webview: true };
+    return { agents: [], webview: true };
   }
-  let path: string | undefined;
+  const agents: string[] = [];
   let resume: string | undefined;
   for (let i = 0; i < args.length; i++) {
     const option = args[i];
-    if ((option !== "--agent" && option !== "--resume") || (option === "--agent" ? path : resume) !== undefined
+    if ((option !== "--agent" && option !== "--resume") || (option === "--resume" && resume !== undefined)
       || !args[i + 1] || args[i + 1].startsWith("--")) throw new Error(USAGE);
-    if (option === "--agent") path = args[++i];
+    if (option === "--agent") agents.push(args[++i]);
     else resume = args[++i];
   }
-  return { agent: path, resume };
+  if (resume !== undefined && agents.length > 1) throw new Error("--resume works with one agent only");
+  const names = agents.map(agentName);
+  const twice = names.find((name, index) => names.indexOf(name) !== index);
+  if (twice) throw new Error(`Two agent configs are named ${twice}; rename one file`);
+  return { agents, resume };
 }
 
 export function loadAgentConfig(path: string): CliAgentConfig {
