@@ -48,7 +48,7 @@ Add stateless subagents with `subagents`. Each subagent call starts a fresh agen
 ```
 
 Subagent `playground` and `skills` paths are relative to the JSON file. Optional subagent fields are `guidelines`, `reasoningEffort`, `contextWindow`, `builtInTools`, and `skills`. Without `contextWindow`, the subagent uses its model's `context_window` from `models.json`; with a limit set, the subagent compacts automatically near it, like the main agent. Omit `builtInTools` for a subagent with no built-in coding tools.
-`maxTokens` is also optional for subagents using OpenAI-compatible providers, including DeepSeek; omitting it leaves the output limit to the provider. Anthropic requires an explicit `maxTokens` value.
+`maxTokens` is optional for the agent and its subagents. Omitting it leaves the output limit to the provider for OpenAI-compatible providers, including DeepSeek. Anthropic needs a limit: subagents must set one, and the main agent falls back to 4096.
 
 Disk sessions save each child run in `.otto-sessions/sub-agents/<tool-call-node-id>.jsonl`, beside the main session file. The filename matches the main session's `tool_call` node ID (distinct from the provider's `tool_call_id`). The main JSONL keeps only its own tool call and result. Older sessions with embedded `subagent_call` nodes still load.
 

@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import type { AgentSettings } from "../../agent_loop/agent.js";
 import type { SubagentConfig } from "../../agent_loop/patterns/subagents.js";
+import type { McpServerConfig } from "../../agent_loop/utils/mcp.js";
 
 const codingTools = ["read", "write", "edit", "bash"] as const;
 type CodingTool = typeof codingTools[number];
@@ -30,20 +31,41 @@ function parsePermissions(value: unknown, legacyAsk: unknown): Permissions {
   };
 }
 
+export type McpServers = Record<string, McpServerConfig>;
+
+/** mcpServers: { "<name>": { url, callTimeoutMs? } }; each server's tools become <name>__<tool>. */
+function parseMcpServers(value: unknown, label: string): McpServers | undefined {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${label} must be an object`);
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([name, entry]) => {
+    const server = `${label}.${name}`;
+    if (!/^[a-zA-Z][a-zA-Z0-9_]*$/.test(name)) throw new Error(`${label} has an invalid server name: ${name}`);
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error(`${server} must be an object`);
+    const item = entry as Record<string, unknown>;
+    for (const key of Object.keys(item)) if (!["url", "callTimeoutMs"].includes(key)) throw new Error(`Unknown ${server} field: ${key}`);
+    if (typeof item.url !== "string" || !/^https?:\/\//.test(item.url)) throw new Error(`${server}.url must be an http(s) URL`);
+    if (item.callTimeoutMs !== undefined && (!Number.isSafeInteger(item.callTimeoutMs) || (item.callTimeoutMs as number) <= 0)) {
+      throw new Error(`${server}.callTimeoutMs must be a positive integer`);
+    }
+    return [name, { url: item.url, ...(item.callTimeoutMs !== undefined && { callTimeoutMs: item.callTimeoutMs as number }) }];
+  }));
+}
+
 export interface CliAgentConfig {
   model: string;
   systemPrompt: string;
-  maxTokens: number;
+  maxTokens?: number;
   contextWindow?: number;
   generation?: AgentSettings["generation"];
   skills?: string[];
   builtInTools: CodingTool[];
   permissions: Permissions;
+  mcpServers?: McpServers;
   subagents?: CliSubagentConfig[];
 }
 
-/** A subagent with its own permissions for the tool calls it makes. */
-export type CliSubagentConfig = SubagentConfig & { permissions?: Permissions };
+/** A subagent with its own permissions and MCP servers for the tool calls it makes. */
+export type CliSubagentConfig = SubagentConfig & { permissions?: Permissions; mcpServers?: McpServers };
 
 function parseSubagents(value: unknown, file: string): CliSubagentConfig[] | undefined {
   if (value === undefined) return undefined;
@@ -52,7 +74,7 @@ function parseSubagents(value: unknown, file: string): CliSubagentConfig[] | und
     const label = `subagents[${index}]`;
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error(`${label} must be an object`);
     const item = entry as Record<string, unknown>;
-    const allowed = new Set(["name", "description", "guidelines", "model", "systemPrompt", "reasoningEffort", "maxTokens", "contextWindow", "playground", "builtInTools", "skills", "permissions"]);
+    const allowed = new Set(["name", "description", "guidelines", "model", "systemPrompt", "reasoningEffort", "maxTokens", "contextWindow", "playground", "builtInTools", "skills", "permissions", "mcpServers"]);
     for (const key of Object.keys(item)) if (!allowed.has(key)) throw new Error(`Unknown ${label} field: ${key}`);
     for (const key of ["name", "description", "model", "systemPrompt", "playground"] as const) {
       if (typeof item[key] !== "string" || !item[key].trim()) throw new Error(`${label} requires ${key}`);
@@ -75,6 +97,7 @@ function parseSubagents(value: unknown, file: string): CliSubagentConfig[] | und
       throw new Error(`${label}.reasoningEffort is invalid`);
     }
     const permissions = item.permissions === undefined ? undefined : parsePermissions(item.permissions, undefined);
+    const mcpServers = parseMcpServers(item.mcpServers, `${label}.mcpServers`);
     const unknown = permissions?.ask.find(tool => !(item.builtInTools as string[] | undefined)?.includes(tool));
     if (unknown) throw new Error(`${label}.permissions.ask lists ${unknown}, which is not one of its builtInTools`);
     return {
@@ -86,12 +109,20 @@ function parseSubagents(value: unknown, file: string): CliSubagentConfig[] | und
       reasoningEffort: item.reasoningEffort as SubagentConfig["reasoningEffort"],
       maxTokens: item.maxTokens as number,
       ...(item.contextWindow !== undefined && { contextWindow: item.contextWindow as number }),
-      playground: resolve(dirname(file), item.playground as string),
+      playground: (item.playground as string).includes("{{REPO}}") ? item.playground as string : resolve(dirname(file), item.playground as string),
       builtInTools: item.builtInTools as CodingTool[] | undefined,
       skills: (item.skills as string[] | undefined)?.map(skill => resolve(dirname(file), skill)),
       ...(permissions && { permissions }),
+      ...(mcpServers && { mcpServers }),
     };
   });
+}
+
+/** Fills {{REPO}} in the prompts and subagent playgrounds with the folder otto was started in. */
+export function withRepo(config: CliAgentConfig, repo: string): CliAgentConfig {
+  const fill = (text: string) => text.replaceAll("{{REPO}}", repo);
+  return { ...config, systemPrompt: fill(config.systemPrompt),
+    subagents: config.subagents?.map(subagent => ({ ...subagent, systemPrompt: fill(subagent.systemPrompt), playground: fill(subagent.playground) })) };
 }
 
 export function agentPathFromArgs(args: string[]): string | undefined {
@@ -121,11 +152,13 @@ export function loadAgentConfig(path: string): CliAgentConfig {
   }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Agent config must be a JSON object");
   const config = raw as Record<string, unknown>;
-  const allowed = new Set(["model", "systemPrompt", "maxTokens", "contextWindow", "generation", "skills", "builtInTools", "permissions", "requireApproval", "subagents"]);
+  const allowed = new Set(["model", "systemPrompt", "maxTokens", "contextWindow", "generation", "skills", "builtInTools", "permissions", "requireApproval", "mcpServers", "subagents"]);
   for (const key of Object.keys(config)) if (!allowed.has(key)) throw new Error(`Unknown agent config field: ${key}`);
   if (typeof config.model !== "string" || !config.model.trim()) throw new Error("Agent config requires model");
   if (typeof config.systemPrompt !== "string" || !config.systemPrompt.trim()) throw new Error("Agent config requires systemPrompt");
-  if (!Number.isSafeInteger(config.maxTokens) || (config.maxTokens as number) <= 0) throw new Error("Agent config requires positive maxTokens");
+  if (config.maxTokens !== undefined && (!Number.isSafeInteger(config.maxTokens) || (config.maxTokens as number) <= 0)) {
+    throw new Error("maxTokens must be a positive integer");
+  }
   if (config.contextWindow !== undefined && (!Number.isSafeInteger(config.contextWindow) || (config.contextWindow as number) <= 0)) {
     throw new Error("contextWindow must be a positive integer");
   }
@@ -139,16 +172,18 @@ export function loadAgentConfig(path: string): CliAgentConfig {
     throw new Error(`builtInTools must contain only ${codingTools.join(", ")}`);
   }
   const permissions = parsePermissions(config.permissions, config.requireApproval);
+  const mcpServers = parseMcpServers(config.mcpServers, "mcpServers");
   return {
     model: config.model,
     systemPrompt: config.systemPrompt,
-    maxTokens: config.maxTokens as number,
+    maxTokens: config.maxTokens as number | undefined,
     contextWindow: config.contextWindow as number | undefined,
     generation: config.generation as AgentSettings["generation"],
     skills: (config.skills as string[] | undefined)?.map(skill => resolve(dirname(file), skill)),
     builtInTools: (config.builtInTools as CodingTool[] | undefined) ?? [...codingTools],
     permissions,
     subagents: parseSubagents(config.subagents, file),
+    ...(mcpServers && { mcpServers }),
   };
 }
 

@@ -7,17 +7,33 @@ import { Agent, Storage } from "../../agent_loop/agent.js";
 import type { AgentSettings } from "../../agent_loop/utils/configs.js";
 import { createCodingTools } from "../../agent_loop/utils/tools.js";
 import { AgentRuntime } from "../../agent_loop/utils/runtime.js";
-import { cliPathsFromArgs, loadAgentConfig, loadModelOptions, modelContextWindow, type Permissions } from "./agent-config.js";
+import { createMcpTools } from "../../agent_loop/utils/mcp.js";
+import type { SubagentConfig } from "../../agent_loop/patterns/subagents.js";
+import { cliPathsFromArgs, loadAgentConfig, withRepo, loadModelOptions, modelContextWindow, type McpServers, type Permissions } from "./agent-config.js";
 import { loadTranscript } from "./session.js";
 import { readSession } from "../../agent_loop/utils/load.js";
 import { App, type ApprovalBridge } from "./app.js";
 import { UserApprovalStrategy } from "../../agent_loop/utils/guardrails.js";
 
+const mcpConnections: { close: () => Promise<void> }[] = [];
+// Connect before building the agent, so a server that is down fails at startup, not mid-run.
+async function connectMcp(servers: McpServers | undefined, owner: string) {
+  if (!servers) return [];
+  try {
+    const mcp = await createMcpTools(servers);
+    mcpConnections.push(mcp);
+    return mcp.tools;
+  } catch (error) {
+    const urls = Object.entries(servers).map(([name, server]) => `${name} (${server.url})`).join(", ");
+    throw new Error(`${owner}: cannot connect to MCP server ${urls}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 try {
   const { agent: agentPath, resume: resumePath } = cliPathsFromArgs(process.argv.slice(2));
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("otto needs an interactive terminal");
   const cwd = process.cwd();
-  const custom = agentPath ? loadAgentConfig(agentPath) : undefined;
+  const custom = agentPath ? withRepo(loadAgentConfig(agentPath), cwd) : undefined;
   const storagePath = resumePath ? resolve(cwd, resumePath) : resolve(cwd, `.otto-sessions/${randomUUID()}.jsonl`);
   const saved = resumePath ? readSession(storagePath, {}).settings : undefined;
   const model = saved ? saved.model : custom?.model ?? process.env.OTTO_MODEL ?? "deepseek/deepseek-flash";
@@ -30,21 +46,29 @@ try {
     : { ...custom?.generation, reasoningEffort: "medium" as const };
   const effort = saved ? saved.generation?.reasoningEffort : generation?.reasoningEffort;
   const initialExchanges = resumePath ? loadTranscript(storagePath) : [];
-  const tools = createCodingTools(cwd).filter(tool => !custom || custom.builtInTools.includes(tool.name as "read" | "write" | "edit" | "bash"));
+  const tools = [
+    ...createCodingTools(cwd).filter(tool => !custom || custom.builtInTools.includes(tool.name as "read" | "write" | "edit" | "bash")),
+    ...await connectMcp(custom?.mcpServers, "agent"),
+  ];
   // The App installs the popup handler once it mounts; tool calls only start after that.
   const approvals: ApprovalBridge = { request: async () => false };
   const approval = (permissions: Permissions, agent?: string) => ({ tool_execution: [new UserApprovalStrategy(permissions.ask,
     (call, signal) => approvals.request(call, signal, agent), { allow: permissions.allowBash, deny: permissions.denyBash })] });
   const guardrails = approval(custom?.permissions ?? { ask: [], allowBash: [], denyBash: [] });
   // Each subagent asks through the same popup, labelled with its name.
-  const subagents = custom?.subagents?.map(({ permissions, ...subagent }) =>
-    ({ ...subagent, contextWindow: subagent.contextWindow ?? listed(subagent.model),
-      ...(permissions && { guardrails: approval(permissions, subagent.name) }) }));
+  const subagents: SubagentConfig[] | undefined = custom?.subagents && [];
+  for (const { permissions, mcpServers, ...subagent } of custom?.subagents ?? []) {
+    const mcpTools = await connectMcp(mcpServers, `subagent ${subagent.name}`);
+    subagents!.push({ ...subagent, contextWindow: subagent.contextWindow ?? listed(subagent.model),
+      ...(mcpTools.length > 0 && { tools: [...subagent.tools ?? [], ...mcpTools] }),
+      ...(permissions && { guardrails: approval(permissions, subagent.name) }) });
+  }
   const settings: AgentSettings = saved ? { ...saved, contextWindow, tools, subagents, guardrails } : {
     storage: Storage.Disk,
     storagePath,
     model,
-    maxTokens: custom?.maxTokens ?? 4096,
+    // Leaving it out lets the provider decide; only Anthropic requires a limit.
+    maxTokens: custom?.maxTokens ?? (model.startsWith("anthropic/") ? 4096 : undefined),
     contextWindow,
     generation,
     skills: custom?.skills,
@@ -64,4 +88,6 @@ try {
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;
+} finally {
+  await Promise.allSettled(mcpConnections.map(mcp => mcp.close()));
 }

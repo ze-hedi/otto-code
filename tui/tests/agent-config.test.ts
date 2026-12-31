@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { agentPathFromArgs, cliPathsFromArgs, loadAgentConfig } from "../src/agent-config.js";
+import { agentPathFromArgs, cliPathsFromArgs, loadAgentConfig, withRepo } from "../src/agent-config.js";
 
 test("agent argument accepts one JSON path", () => {
   assert.equal(agentPathFromArgs([]), undefined);
@@ -103,4 +103,41 @@ test("subagent permissions only list tools the subagent has", () => {
   assert.equal(free.permissions, undefined);
   write({ ask: ["edit"] });
   assert.throws(() => loadAgentConfig(path), /subagents\[0\]\.permissions\.ask lists edit/);
+});
+
+test("agent and subagents load their MCP servers", () => {
+  const dir = mkdtempSync(join(tmpdir(), "otto-agent-config-"));
+  const path = join(dir, "agent.json");
+  writeFileSync(path, JSON.stringify({ model: "deepseek/deepseek-flash", systemPrompt: "Build the graph",
+    mcpServers: { knowledge_graph: { url: "http://localhost:8100/mcp/", callTimeoutMs: 300000 } },
+    subagents: [{ name: "class_extractor", description: "Extracts classes", model: "deepseek/deepseek-flash",
+      systemPrompt: "Extract", playground: ".", mcpServers: { knowledge_graph: { url: "http://localhost:8100/mcp-extractor/" } } }] }));
+  const config = loadAgentConfig(path);
+  assert.deepEqual(config.mcpServers, { knowledge_graph: { url: "http://localhost:8100/mcp/", callTimeoutMs: 300000 } });
+  assert.deepEqual(config.subagents?.[0].mcpServers, { knowledge_graph: { url: "http://localhost:8100/mcp-extractor/" } });
+});
+
+test("invalid MCP servers report the bad field", () => {
+  const dir = mkdtempSync(join(tmpdir(), "otto-agent-config-"));
+  const path = join(dir, "agent.json");
+  const write = (mcpServers: unknown) => writeFileSync(path, JSON.stringify({ model: "deepseek/deepseek-flash", systemPrompt: "x", mcpServers }));
+  write({ "bad-name": { url: "http://a" } });
+  assert.throws(() => loadAgentConfig(path), /invalid server name/);
+  write({ kg: { url: "file:///tmp" } });
+  assert.throws(() => loadAgentConfig(path), /mcpServers\.kg\.url/);
+  write({ kg: { url: "http://a", callTimeoutMs: 0 } });
+  assert.throws(() => loadAgentConfig(path), /callTimeoutMs/);
+  write({ kg: { url: "http://a", headers: {} } });
+  assert.throws(() => loadAgentConfig(path), /Unknown mcpServers\.kg field: headers/);
+});
+
+test("{{REPO}} is filled with the launch folder in prompts and subagent playgrounds", () => {
+  const dir = mkdtempSync(join(tmpdir(), "otto-agent-config-"));
+  const path = join(dir, "agent.json");
+  writeFileSync(path, JSON.stringify({ model: "deepseek/deepseek-flash", systemPrompt: "Open {{REPO}}",
+    subagents: [{ name: "x", description: "d", model: "deepseek/deepseek-flash", systemPrompt: "Read {{REPO}}", playground: "{{REPO}}" }] }));
+  const config = withRepo(loadAgentConfig(path), "/work/repo");
+  assert.equal(config.systemPrompt, "Open /work/repo");
+  assert.equal(config.subagents?.[0].systemPrompt, "Read /work/repo");
+  assert.equal(config.subagents?.[0].playground, "/work/repo");
 });
