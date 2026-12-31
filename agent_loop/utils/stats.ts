@@ -25,24 +25,57 @@ function add(tokens: ReturnType<typeof totals>, usage: TokenUsage) {
   tokens.total += usage.input + usage.output;
 }
 
+type ToolStatus = "executed" | "blocked" | "error" | "skipped";
+
 export interface SessionStats {
   chats: number;
   /** Chat model rounds, including calls with no usage report. */
   requests: number;
   toolCalls: number;
-  tools: Record<"executed" | "blocked" | "error" | "skipped", number>;
+  tools: Record<ToolStatus, number>;
+  /** Calls per tool name, split by outcome. */
+  byTool: Record<string, Record<ToolStatus, number> & { calls: number }>;
   compactions: number;
   /** Reported chat usage. Cache counts are subsets of input. */
   tokens: ReturnType<typeof totals>;
   summaryTokens: ReturnType<typeof totals>;
+  /** Subagent runs, kept out of the counters above. */
+  subagents: Record<string, SubagentStats>;
+}
+
+export interface SubagentStats {
+  runs: number;
+  /** Child session stats summed over runs. */
+  stats: SessionStats;
+  /** Child context window when its latest run ended. */
+  lastContext: ContextWindow;
+}
+
+/** Attached to a subagent tool result; not sent to the model. */
+export interface SubagentReport {
+  type: "subagent_stats";
+  stats: SessionStats;
+  context: ContextWindow;
+}
+
+function isReport(details: unknown): details is SubagentReport {
+  return (details as SubagentReport | undefined)?.type === "subagent_stats";
+}
+
+/** Adds every number in `from` into `into`, creating missing keys. */
+function merge(into: Record<string, unknown>, from: Record<string, unknown>) {
+  for (const [key, value] of Object.entries(from)) {
+    if (typeof value === "number") into[key] = ((into[key] as number | undefined) ?? 0) + value;
+    else if (value && typeof value === "object") merge((into[key] ??= {}) as Record<string, unknown>, value as Record<string, unknown>);
+  }
 }
 
 /** Same reducer for live chats and active-branch replay. */
 export class SessionMetrics {
   private stats: SessionStats = {
     chats: 0, requests: 0, toolCalls: 0, compactions: 0,
-    tools: { executed: 0, blocked: 0, error: 0, skipped: 0 },
-    tokens: totals(), summaryTokens: totals(),
+    tools: { executed: 0, blocked: 0, error: 0, skipped: 0 }, byTool: {},
+    tokens: totals(), summaryTokens: totals(), subagents: {},
   };
   usage?: TokenUsage;
   private trailing = 0;
@@ -69,11 +102,29 @@ export class SessionMetrics {
         this.usage = { ...event.usage };
         add(this.stats.tokens, event.usage);
         break;
-      case "tool_result":
+      case "tool_result": {
+        // The answer still lands in this context, subagent or not.
+        if (this.usage) this.trailing += estimateTokens(toolReply(event.call.id, event.result));
+        const details = event.result.status === "blocked" ? undefined : event.result.result.details;
+        if (isReport(details)) {
+          // Rebuild the window so replayed reports (JSON drops undefined) match live ones.
+          const { capacity, used, remaining, utilizationPercent, estimated } = details.context;
+          const lastContext = { capacity, used, remaining, utilizationPercent, estimated };
+          const sub = this.stats.subagents[event.call.name] ??=
+            { runs: 0, stats: structuredClone(details.stats), lastContext };
+          if (sub.runs) merge(sub.stats as unknown as Record<string, unknown>, details.stats as unknown as Record<string, unknown>);
+          sub.runs++;
+          sub.lastContext = lastContext;
+          break;
+        }
         this.stats.toolCalls++;
         this.stats.tools[event.result.status]++;
-        if (this.usage) this.trailing += estimateTokens(toolReply(event.call.id, event.result));
+        const tool = this.stats.byTool[event.call.name] ??=
+          { calls: 0, executed: 0, blocked: 0, error: 0, skipped: 0 };
+        tool.calls++;
+        tool[event.result.status]++;
         break;
+      }
       case "compaction":
         this.stats.compactions++;
         if (event.result.summaryUsage) add(this.stats.summaryTokens, event.result.summaryUsage);

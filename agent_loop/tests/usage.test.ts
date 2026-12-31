@@ -108,6 +108,7 @@ test("chat uses the last round, excludes execute and clears stale counts when us
   assert.equal(stats.requests, 2);
   assert.equal(stats.toolCalls, 1);
   assert.equal(stats.tools.executed, 1);
+  assert.deepEqual(stats.byTool, { echo: { calls: 1, executed: 1, blocked: 0, error: 0, skipped: 0 } });
   assert.deepEqual(stats.tokens, {
     input: 300, output: 24, cacheRead: 0, cacheWrite: 0, total: 324, requestsWithUsage: 2,
   });

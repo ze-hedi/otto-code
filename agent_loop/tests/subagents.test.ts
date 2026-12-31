@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { Agent, Storage } from "../agent.js";
 import { DeepSeekModel } from "../models/deepseek.js";
 import type { Conversation } from "../models/model.js";
+import { SessionMetrics, type SubagentReport } from "../utils/stats.js";
 import { createSubagentTools, type SubagentConfig } from "../patterns/subagents.js";
 import { AgentRuntime } from "../utils/runtime.js";
 import { UserApprovalStrategy } from "../utils/guardrails.js";
@@ -39,6 +40,9 @@ test("stateless subagent gets its own playground and returns only its final answ
     const outcome = await runtime.executeTool({ id, name: "researcher", arguments: { task: "Read child.txt" } });
     assert.equal(outcome.status, "executed");
     assert.match(JSON.stringify(outcome), /child workspace/);
+    const details = outcome.status === "executed" ? outcome.result.details as SubagentReport : undefined;
+    assert.equal(details?.type, "subagent_stats");
+    assert.equal(details?.stats.byTool.read?.executed, 1);
   }
   assert.deepEqual(seen, [undefined, undefined]);
 });
@@ -296,4 +300,23 @@ test("subagent guardrails check its own tool calls", async t => {
   const outcome = await runtime.executeTool({ id: "t", name: "tester", arguments: { task: "Install" } });
   assert.deepEqual(asked, ["bash"]);
   assert.match(JSON.stringify(outcome), /Tool execution refused\. Not now/);
+});
+
+test("subagent reports stay out of parent counters and sum per subagent", () => {
+  const metrics = new SessionMetrics();
+  const child = new SessionMetrics();
+  child.record({ type: "tool_result", call: { id: "r", name: "read", arguments: {} },
+    result: { status: "executed", injectIntoContext: true, result: { content: ["x"] } } });
+  const report = (used: number): SubagentReport => ({ type: "subagent_stats", stats: child.snapshot(),
+    context: { capacity: 100, used, remaining: 100 - used, utilizationPercent: used, estimated: false } });
+  for (const used of [10, 40]) {
+    metrics.record({ type: "tool_result", call: { id: String(used), name: "researcher", arguments: {} },
+      result: { status: "executed", injectIntoContext: true, result: { content: ["ok"], details: report(used) } } });
+  }
+  const stats = metrics.snapshot();
+  assert.equal(stats.toolCalls, 0);
+  assert.deepEqual(stats.byTool, {});
+  assert.equal(stats.subagents.researcher.runs, 2);
+  assert.equal(stats.subagents.researcher.stats.byTool.read.calls, 2);
+  assert.equal(stats.subagents.researcher.lastContext.used, 40);
 });

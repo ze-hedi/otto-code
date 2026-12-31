@@ -6,6 +6,7 @@ import type { GenerationSettings } from "../utils/configs.js";
 import type { GuardrailSettings } from "../utils/guardrails.js";
 import type { AgentEvent } from "../utils/runtime.js";
 import { Storage, type SubagentStorage } from "../utils/storage.js";
+import type { SubagentReport } from "../utils/stats.js";
 import { createCodingTools } from "../utils/tools.js";
 
 export interface SubagentConfig {
@@ -94,7 +95,8 @@ export function createSubagentTools(configs: SubagentConfig[], sessionStorage?: 
           const answer = last?.role === "assistant" ? last.content
             .filter(block => block.type === "text").map(block => block.text).join("").trim() : "";
           if (!answer) throw new Error(`Subagent ${config.name} returned no final answer`);
-          return { content: [{ type: "text" as const, text: answer }] };
+          const details: SubagentReport = { type: "subagent_stats", stats: child.getSessionStats(), context: child.getContextWindow() };
+          return { content: [{ type: "text" as const, text: answer }], details };
         } finally {
           child.closeSession();
           await childAgent.flushed();
