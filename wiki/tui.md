@@ -81,7 +81,7 @@ Every `UserApprovalStrategy` calls the same `ApprovalBridge.request`, which `App
 | Input | Effect |
 |---|---|
 | `/exit`, `/quit` | Close the session and exit; if a turn is running, it is cancelled first |
-| `/agents` | Open the agent panel (model and effort pickers, prompt view) |
+| `/agents` | Open the agent panel (model and effort pickers, max tokens input, prompt view) |
 | `/stats` | Open the session stats panel |
 | `/compact [instructions]` | Compact now; queued like a message when a turn is running |
 | any other text | Send a turn, or queue it if the agent is busy |
@@ -91,7 +91,7 @@ Every `UserApprovalStrategy` calls the same `ApprovalBridge.request`, which `App
 ## Key code
 
 - `tui/src/cli.tsx` — argument and env handling, the `AgentSettings` mapping, `AgentRuntime` creation, render and resume hint.
-- `tui/src/agent-config.ts` — `cliPathsFromArgs`, `loadAgentConfig`, `parseSubagents`, `parsePermissions`, `loadModelOptions`, `modelContextWindow`, `saveAgentModel`, `saveAgentEffort`.
+- `tui/src/agent-config.ts` — `cliPathsFromArgs`, `loadAgentConfig`, `parseSubagents`, `parsePermissions`, `loadModelOptions`, `modelContextWindow`, `saveAgentModel`, `saveAgentEffort`, `saveAgentMaxTokens`.
 - `tui/src/app.tsx` — `App` (input, queue, approvals, panels), `ChatSpace`, `ToolBox`, `SubagentPanel`, `ApprovalPrompt`, `WaitingIndicator`.
 - `tui/src/session.ts` — `Exchange`/`Block`, `applyEvent`, `failRunningTools`, `loadTranscript`.
 - `tui/src/agent-info.tsx` — `AgentsPanel`; `tui/src/stats-panel.tsx` — `StatsPanel`; `tui/src/code-view.tsx` — `EditView`/`WriteView`; `tui/src/markdown.tsx` — `Markdown`; `tui/src/banner.tsx` — `Banner`.
@@ -116,7 +116,7 @@ The agent config JSON is validated strictly: unknown top-level, `permissions` or
 | `subagents` | no | see [Patterns](agent-loop/patterns.md) |
 
 - `permissions.ask` names the tools that prompt; `allowBash`/`denyBash` feed the bash rules. A sub-agent's `ask` entries must be tools from its own `builtInTools`.
-- `saveAgentModel` / `saveAgentEffort` write a model or effort chosen in `/agents` back into the JSON file; sub-agent changes only take effect on the next start.
+- `saveAgentModel` / `saveAgentEffort` / `saveAgentMaxTokens` write a model, effort or output token limit chosen in `/agents` back into the JSON file; sub-agent changes only take effect on the next start. `saveAgentMaxTokens` deletes the key for `0`, since the validator only accepts a positive `maxTokens`.
 - `models.json` must be an array of `{ provider, name, context_window? }` and is read from the repository root, not the working directory.
 
 ## Gotchas
@@ -134,7 +134,7 @@ The agent config JSON is validated strictly: unknown top-level, `permissions` or
 - `/agents` reports "Saved to agent config · applies on next start", but a main-agent change applies from the next user message; only sub-agent edits wait for a restart.
 - A malformed or missing `models.json` fails silently (`cli.tsx` and `app.tsx` both catch): no context window and an empty model picker. No Anthropic or OpenAI entry exists in the list, so an Anthropic model started from a config has no context window unless the config sets one.
 - A sub-agent `skills` path that does not exist is not checked at startup; it fails when the `/agents` panel renders or the sub-agent runs (inferred for the render path).
-- `saveAgentModel` / `saveAgentEffort` re-serialise the whole config file with `JSON.stringify(config, null, 2)`, so hand formatting and key order are lost.
+- `saveAgentModel` / `saveAgentEffort` / `saveAgentMaxTokens` re-serialise the whole config file with `JSON.stringify(config, null, 2)`, so hand formatting and key order are lost.
 
 ## Failure paths
 
@@ -152,7 +152,7 @@ Everything at startup is wrapped in one `try` in `tui/src/cli.tsx`: the `catch` 
 - `tui/tests/session.test.ts` — `applyEvent`, parallel sub-agent blocks, `failRunningTools`, `loadTranscript` branch and child reload, the aborted rollback.
 - `tui/tests/stats-panel.test.ts`, `tui/tests/markdown.test.ts` — pure layout helpers.
 
-Not covered: `tui/src/app.tsx` and `tui/src/cli.tsx` (approvals, commands, cancel), `saveAgentModel` / `saveAgentEffort`, `loadModelOptions` / `modelContextWindow`, and a config without `maxTokens`. See [Testing](testing.md).
+Not covered: `tui/src/app.tsx` and `tui/src/cli.tsx` (approvals, commands, cancel), `saveAgentModel` / `saveAgentEffort`, `loadModelOptions` / `modelContextWindow`, and a config without `maxTokens`. `saveAgentMaxTokens` is covered by `tui/tests/agent-config.test.ts`. See [Testing](testing.md).
 
 ## Where to make changes
 
@@ -163,7 +163,7 @@ Not covered: `tui/src/app.tsx` and `tui/src/cli.tsx` (approvals, commands, cance
 | Change rendering of a turn | `tui/src/session.ts` `applyEvent`, `failRunningTools`, `loadTranscript`; `tui/src/app.tsx` `ChatSpace`, `ToolBox`, `SubagentPanel` |
 | Change approvals | `tui/src/app.tsx` `ApprovalPrompt` and the `ApprovalBridge` handler; strategies live in `agent_loop/utils/guardrails.ts` |
 | Add a slash command or key | `tui/src/app.tsx` input handling (`/exit`, `/quit`, `/agents`, `/stats`, `/compact`) |
-| Change the `/agents` panel | `tui/src/agent-info.tsx` `AgentsPanel` and `saveAgentModel` / `saveAgentEffort` in `agent-config.ts` |
+| Change the `/agents` panel | `tui/src/agent-info.tsx` `AgentsPanel` and `saveAgentModel` / `saveAgentEffort` / `saveAgentMaxTokens` in `agent-config.ts` |
 | Change what the loop does (not the UI) | `agent_loop/` — see [Invariants, failures and precedence](agent-loop/invariants-and-failures.md) |
 
 ## Open questions

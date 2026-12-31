@@ -54,7 +54,7 @@ test("model and effort changes apply to the open session, convert history and su
   await runtime.chat("two");
   assert.equal(deepseek[1].reasoning_effort, "high");
   runtime.setModel("anthropic/claude-test", 200000);
-  assert.deepEqual(runtime.getModel(), { model: "anthropic/claude-test", generation: undefined, contextWindow: 200000 });
+  assert.deepEqual(runtime.getModel(), { model: "anthropic/claude-test", generation: undefined, contextWindow: 200000, maxTokens: 100 });
   assert.equal(runtime.getContextWindow().capacity, 200000);
   await runtime.chat("three");
   assert.equal(anthropic[0].model, "claude-test");

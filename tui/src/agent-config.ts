@@ -234,3 +234,18 @@ export function saveAgentEffort(path: string, effort: string, subagent?: number)
   else throw new Error(`No subagent ${subagent} in ${file}`);
   writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`, "utf8");
 }
+
+/** Writes an output token limit into the agent config file; 0 or undefined deletes the key so the provider default applies. */
+export function saveAgentMaxTokens(path: string, maxTokens: number | undefined, subagent?: number): void {
+  if (maxTokens !== undefined && (!Number.isSafeInteger(maxTokens) || maxTokens < 0)) throw new Error("maxTokens must be a non-negative integer");
+  const file = resolve(path);
+  const config = JSON.parse(readFileSync(file, "utf8")) as { maxTokens?: number; subagents?: { maxTokens?: number }[] };
+  if (subagent === undefined) {
+    if (maxTokens) config.maxTokens = maxTokens;
+    else delete config.maxTokens;
+  } else if (config.subagents?.[subagent]) {
+    if (maxTokens) config.subagents[subagent].maxTokens = maxTokens;
+    else delete config.subagents[subagent].maxTokens;
+  } else throw new Error(`No subagent ${subagent} in ${file}`);
+  writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`, "utf8");
+}

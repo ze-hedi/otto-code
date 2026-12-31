@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { agentName, cliPathsFromArgs, loadAgentConfig, withRepo } from "../src/agent-config.js";
+import { agentName, cliPathsFromArgs, loadAgentConfig, saveAgentMaxTokens, withRepo } from "../src/agent-config.js";
 
 test("--agent can be given several times", () => {
   assert.deepEqual(cliPathsFromArgs([]), { agents: [], resume: undefined });
@@ -148,4 +148,23 @@ test("{{REPO}} is filled with the launch folder in prompts and subagent playgrou
 test("--webview runs alone", () => {
   assert.deepEqual(cliPathsFromArgs(["--webview"]), { agents: [], webview: true });
   assert.throws(() => cliPathsFromArgs(["--webview", "--agent", "a.json"]), /meri-code --webview/);
+});
+
+test("saveAgentMaxTokens writes the limit and deletes the key when cleared", () => {
+  const dir = mkdtempSync(join(tmpdir(), "otto-agent-config-"));
+  const path = join(dir, "agent.json");
+  writeFileSync(path, JSON.stringify({ model: "deepseek/test", systemPrompt: "Lead", maxTokens: 2000,
+    subagents: [{ name: "explorer", description: "Explore", model: "deepseek/test", systemPrompt: "Inspect", playground: ".", maxTokens: 1000 }] }));
+  saveAgentMaxTokens(path, 4096);
+  assert.equal(loadAgentConfig(path).maxTokens, 4096);
+  saveAgentMaxTokens(path, 0);
+  assert.equal("maxTokens" in JSON.parse(readFileSync(path, "utf8")), false);
+  assert.equal(loadAgentConfig(path).maxTokens, undefined);
+  saveAgentMaxTokens(path, 2048, 0);
+  assert.equal(loadAgentConfig(path).subagents?.[0].maxTokens, 2048);
+  saveAgentMaxTokens(path, undefined, 0);
+  assert.equal("maxTokens" in JSON.parse(readFileSync(path, "utf8")).subagents[0], false);
+  assert.equal(loadAgentConfig(path).subagents?.[0].maxTokens, undefined);
+  assert.throws(() => saveAgentMaxTokens(path, 1024, 3), /No subagent 3 in/);
+  assert.throws(() => saveAgentMaxTokens(path, -1), /non-negative integer/);
 });

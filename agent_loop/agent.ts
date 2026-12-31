@@ -38,8 +38,8 @@ export class Agent {
   private model: ModelApi;
   private config: ModelConfig;
   private modelName: string;
-  /** A model or effort change waiting for the next user message, so a running turn keeps its provider. */
-  private pending?: { model: string; generation?: GenerationSettings };
+  /** A model, effort or max tokens change waiting for the next user message, so a running turn keeps its provider. */
+  private pending?: { model: string; generation?: GenerationSettings; maxTokens?: number };
   private readonly tools = new Map<string, ToolInput>();
   private readonly maxRetries: number;
   readonly systemPrompt: string;
@@ -123,6 +123,16 @@ export class Agent {
     return this.pending ? this.pending.generation : this.config.generation;
   }
 
+  /** The output token limit; undefined means the provider default. */
+  get maxTokens(): number | undefined {
+    return this.pending ? this.pending.maxTokens : this.config.maxTokens;
+  }
+
+  /** The model, effort, context window and output limit the next user message goes to. */
+  getModel(): { model: string; generation: GenerationSettings | undefined; contextWindow?: number; maxTokens?: number } {
+    return { model: this.modelId, generation: this.generation, contextWindow: this.contextWindow, maxTokens: this.maxTokens };
+  }
+
   /** Switches model from the next user message; history is converted when the provider format changes.
    * A context window, when given, applies at once so the context meter and compaction use it. */
   setModel(model: string, contextWindow?: number): void {
@@ -132,7 +142,7 @@ export class Agent {
     // Anthropic takes thinking budgets, not an effort level.
     const { reasoningEffort, ...rest } = this.generation ?? {};
     const generation = model.startsWith("anthropic/") ? rest : { ...rest, ...(reasoningEffort && { reasoningEffort }) };
-    this.change(model, Object.keys(generation).length ? generation : undefined, contextWindow);
+    this.change(model, Object.keys(generation).length ? generation : undefined, contextWindow, this.maxTokens);
     if (contextWindow !== undefined) {
       this.contextWindow = contextWindow;
       this.compactor = new Compactor(contextWindow, this.compaction);
@@ -140,22 +150,29 @@ export class Agent {
   }
 
   setEffort(effort: NonNullable<GenerationSettings["reasoningEffort"]>): void {
-    this.change(this.modelId, { ...this.generation, reasoningEffort: effort });
+    this.change(this.modelId, { ...this.generation, reasoningEffort: effort }, this.contextWindow, this.maxTokens);
   }
 
-  private change(model: string, generation?: GenerationSettings, contextWindow = this.contextWindow): void {
+  /** Sets the output token limit from the next user message; 0 removes it so the provider default applies. */
+  setMaxTokens(maxTokens: number): void {
+    if (!Number.isSafeInteger(maxTokens) || maxTokens < 0) throw new Error("maxTokens must be a non-negative integer");
+    this.change(this.modelId, this.generation, this.contextWindow, maxTokens === 0 ? undefined : maxTokens);
+  }
+
+  private change(model: string, generation: GenerationSettings | undefined, contextWindow: number | undefined,
+    maxTokens: number | undefined): void {
     // Build once to validate; the real swap waits for the next user message.
-    Agent.modelApi(model, { ...this.config, generation });
-    this.pending = { model, generation };
+    Agent.modelApi(model, { ...this.config, generation, maxTokens });
+    this.pending = { model, generation, maxTokens };
     this.log?.settings(model, generation, contextWindow);
     if (!this.streaming) this.log?.flush();
   }
 
   private applyPending(conversation?: Conversation): void {
     if (!this.pending) return;
-    const { model, generation } = this.pending;
+    const { model, generation, maxTokens } = this.pending;
     this.pending = undefined;
-    const { config, api } = Agent.modelApi(model, { ...this.config, generation });
+    const { config, api } = Agent.modelApi(model, { ...this.config, generation, maxTokens });
     if (this.assembledSystemPrompt) api.set_sys_prompt(this.assembledSystemPrompt, true);
     for (const tool of this.tools.values()) api.set_tool(tool);
     this.model = api;

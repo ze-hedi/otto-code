@@ -9,7 +9,7 @@ import { Banner } from "./banner.js";
 import { AgentsPanel } from "./agent-info.js";
 import { AgentBar, AgentPicker } from "./agent-bar.js";
 import { StatsPanel } from "./stats-panel.js";
-import { loadModelOptions, modelContextWindow, saveAgentModel, saveAgentEffort } from "./agent-config.js";
+import { loadModelOptions, modelContextWindow, saveAgentModel, saveAgentEffort, saveAgentMaxTokens } from "./agent-config.js";
 import type { AgentSettings } from "../../agent_loop/utils/configs.js";
 import { EditView, WriteView } from "./code-view.js";
 import type { ToolCall } from "../../agent_loop/utils/runtime.js";
@@ -357,9 +357,9 @@ export function App({ sessions, cwd, approvals }: { sessions: AgentSession[]; cw
     } catch (error) {
       return error instanceof Error ? error.message : String(error);
     }
-    const { model, generation, contextWindow } = target.runtime.getModel();
+    const { model, generation, contextWindow, maxTokens } = target.runtime.getModel();
     target.context = target.runtime.getContextWindow();
-    updateSettings(target, previous => ({ ...previous, model, generation, contextWindow }));
+    updateSettings(target, previous => ({ ...previous, model, generation, contextWindow, maxTokens }));
     return undefined;
   };
   const [models] = useState(() => { try { return loadModelOptions(); } catch { return []; } });
@@ -392,6 +392,22 @@ export function App({ sessions, cwd, approvals }: { sessions: AgentSession[]; cw
       return error instanceof Error ? error.message : String(error);
     }
     if (subagent !== undefined) updateSettings(target, previous => ({ ...previous, subagents: previous.subagents?.map((item, i) => i === subagent ? { ...item, reasoningEffort: effort } : item) }));
+    return undefined;
+  };
+  // 0 removes the limit, so the provider default applies; anthropic models reject it and the error shows in the panel.
+  const changeMaxTokens = (index: number, maxTokens: number, subagent?: number): string | undefined => {
+    const target = sessions[index];
+    if (subagent === undefined) {
+      const error = applyToMain(target, () => target.runtime.setMaxTokens(maxTokens));
+      if (error || !target.configPath) return error;
+    }
+    if (!target.configPath) return "Start with --agent <file>.json to save max token changes";
+    try {
+      saveAgentMaxTokens(target.configPath, maxTokens === 0 ? undefined : maxTokens, subagent);
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+    if (subagent !== undefined) updateSettings(target, previous => ({ ...previous, subagents: previous.subagents?.map((item, i) => i === subagent ? { ...item, maxTokens: maxTokens || undefined } : item) }));
     return undefined;
   };
 
@@ -478,7 +494,7 @@ export function App({ sessions, cwd, approvals }: { sessions: AgentSession[]; cw
   const { settings } = session;
   return <Box flexDirection="column" height={Math.max(8, rows)}>
     {/* An approval hides the panels so its keys don't reach them; they come back after. */}
-    {panelOpen && showAgents ? <AgentsPanel current={current} models={models} onModelChange={changeModel} onEffortChange={changeEffort}
+    {panelOpen && showAgents ? <AgentsPanel current={current} models={models} onModelChange={changeModel} onEffortChange={changeEffort} onMaxTokensChange={changeMaxTokens}
         agents={sessions.map(item => ({ name: item.name, settings: item.settings, systemPrompt: item.runtime.getSystemPrompt(), running: item.running }))}
         onSwitch={index => { setCurrent(index); setShowAgents(false); }} onClose={() => setShowAgents(false)} />
       : panelOpen && showPicker ? <AgentPicker agents={tabs} current={current} onSelect={switchTo} onClose={() => setShowPicker(false)} />

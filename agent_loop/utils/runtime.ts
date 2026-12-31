@@ -141,9 +141,14 @@ export class AgentRuntime {
     this.agent.setEffort(effort);
   }
 
+  /** 0 removes the limit, so the provider default applies. Takes effect on the next user message. */
+  setMaxTokens(maxTokens: number): void {
+    this.agent.setMaxTokens(maxTokens);
+  }
+
   /** Includes a change not yet applied to a running turn. */
-  getModel(): { model: string; generation: Agent["generation"]; contextWindow?: number } {
-    return { model: this.agent.modelId, generation: this.agent.generation, contextWindow: this.agent.contextWindow };
+  getModel(): { model: string; generation: Agent["generation"]; contextWindow?: number; maxTokens?: number } {
+    return this.agent.getModel();
   }
 
   getSystemPrompt(): string {

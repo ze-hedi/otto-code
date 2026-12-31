@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Box, Text, useInput } from "ink";
+import TextInput from "ink-text-input";
 import type { AgentSettings } from "../../agent_loop/utils/configs.js";
 import { subagentAssembledSystemPrompt } from "../../agent_loop/patterns/subagents.js";
 import type { ModelOption } from "./agent-config.js";
@@ -22,7 +23,7 @@ function agentView({ name, settings, systemPrompt, running }: LoadedAgent, chatt
     fields: [
       { label: "Model", value: settings.model, editable: true },
       { label: "Effort", value: effortLabel(settings.generation?.reasoningEffort ?? "default"), editable: true },
-      { label: "Max tokens", value: String(settings.maxTokens ?? "default") },
+      { label: "Max tokens", value: String(settings.maxTokens ?? "default"), editable: true },
       { label: "Context window", value: String(settings.contextWindow ?? "default") },
       { label: "Tools", value: list(settings.tools?.map(tool => tool.name)) },
       { label: "Skills", value: list(settings.skills) },
@@ -32,7 +33,7 @@ function agentView({ name, settings, systemPrompt, running }: LoadedAgent, chatt
       fields: [
         { label: "Model", value: subagent.model, editable: true },
         { label: "Effort", value: effortLabel(subagent.reasoningEffort ?? "default"), editable: true },
-        { label: "Max tokens", value: String(subagent.maxTokens ?? "default") },
+        { label: "Max tokens", value: String(subagent.maxTokens ?? "default"), editable: true },
         { label: "Playground", value: subagent.playground },
         { label: "Tools", value: list([...subagent.builtInTools ?? [], ...subagent.tools?.map(tool => tool.name) ?? []]) },
         { label: "Skills", value: list(subagent.skills) },
@@ -45,19 +46,23 @@ function agentView({ name, settings, systemPrompt, running }: LoadedAgent, chatt
 // /agents browser; it lives only in the TUI and never reaches the model.
 // The top level lists loaded agents; subagents are nested inside their agent.
 // Enter on a Model row opens a picker; onModelChange saves the choice to that agent's config.
+// Enter on a Max tokens row opens a numeric input; 0 or empty drops the limit.
 // Tab on the top level puts that agent in the chat.
-export function AgentsPanel({ agents: loaded, current, models, onModelChange, onEffortChange, onSwitch, onClose }: {
+export function AgentsPanel({ agents: loaded, current, models, onModelChange, onEffortChange, onMaxTokensChange, onSwitch, onClose }: {
   agents: LoadedAgent[];
   current: number;
   models: ModelOption[];
   onModelChange: (agent: number, model: string, subagent?: number) => string | undefined;
   onEffortChange: (agent: number, effort: string, subagent?: number) => string | undefined;
+  onMaxTokensChange: (agent: number, maxTokens: number, subagent?: number) => string | undefined;
   onSwitch: (agent: number) => void;
   onClose: () => void;
 }) {
   const agents = loaded.map((agent, index) => agentView(agent, index === current));
   // Open picker: which field it edits and the highlighted option.
   const [picker, setPicker] = useState<{ field: "model" | "effort"; index: number } | null>(null);
+  // Open max tokens input; the value is the typed digits.
+  const [input, setInput] = useState<{ field: "maxTokens"; value: string } | null>(null);
   const options = picker?.field === "effort" ? efforts.map(effort => effortLabel(effort)) : models.map(option => `${option.provider}/${option.name}`);
   const [message, setMessage] = useState<string | null>(null);
   // Each entry is the selected index at that depth: [agent] then [agent, subagent].
@@ -70,6 +75,11 @@ export function AgentsPanel({ agents: loaded, current, models, onModelChange, on
   const promptRow = open ? firstSubagentRow + open.subagents.length : 0;
 
   useInput((_, key) => {
+    // The TextInput owns the keys while it is open; only Esc comes back here.
+    if (input !== null) {
+      if (key.escape) setInput(null);
+      return;
+    }
     if (picker !== null) {
       const count = options.length;
       if (key.upArrow) setPicker({ ...picker, index: (picker.index - 1 + count) % count });
@@ -98,6 +108,11 @@ export function AgentsPanel({ agents: loaded, current, models, onModelChange, on
         const selected = efforts.findIndex(effort => effortLabel(effort) === open.fields[1].value);
         setPicker({ field: "effort", index: selected >= 0 ? selected : efforts.indexOf("medium") });
       }
+      else if (cursor === 2) {
+        const value = open.fields[2].value;
+        setInput({ field: "maxTokens", value: value === "default" ? "" : value });
+        setMessage(null);
+      }
       else if (cursor >= firstSubagentRow && cursor < promptRow) { setPath([...path, cursor - firstSubagentRow]); setCursor(0); }
     } else if (key.escape || key.leftArrow) {
       if (!path.length) return onClose();
@@ -113,6 +128,13 @@ export function AgentsPanel({ agents: loaded, current, models, onModelChange, on
     <Box flexGrow={1} />
     <Text color="gray">{help}</Text>
   </Box>;
+
+  // Enter in the max tokens input saves it; empty or 0 clears the limit so the provider default applies.
+  const submitMaxTokens = (value: string) => {
+    const error = onMaxTokensChange(path[0], value ? Number(value) : 0, path.length > 1 ? path[1] : undefined);
+    setMessage(error ?? "Saved to agent config · applies on next start");
+    setInput(null);
+  };
 
   if (!open) return frame(<>
     <Text bold>Agents</Text>
@@ -136,6 +158,18 @@ export function AgentsPanel({ agents: loaded, current, models, onModelChange, on
       {option === open.fields[picker.field === "effort" ? 1 : 0].value && <Text color="green"> ✓</Text>}
     </Text>)}
   </>, "↑↓ choose · Enter save · Esc cancel");
+
+  if (input !== null) return frame(<>
+    <Text><Text color="gray">Agents › {breadcrumb.join(" › ")} › </Text><Text bold>Max tokens</Text></Text>
+    <Text> </Text>
+    <Box paddingLeft={2}>
+      <Text color="cyan">❯ </Text>
+      <TextInput value={input.value} onChange={value => setInput({ field: "maxTokens", value: value.replace(/\D/g, "").slice(0, 9) })}
+        onSubmit={submitMaxTokens} focus placeholder="default / 0" />
+    </Box>
+    <Text> </Text>
+    <Text color="gray">Output token limit · 0 or empty ignores it and the provider default applies</Text>
+  </>, "Type a number · Enter save · Esc cancel");
 
   const width = Math.max(...open.fields.map(field => field.label.length));
   return frame(<>
