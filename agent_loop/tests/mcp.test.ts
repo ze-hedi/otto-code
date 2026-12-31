@@ -52,3 +52,28 @@ test("failed discovery closes already connected MCP servers", async () => {
   })), /Invalid schema/);
   assert.equal(closed, true);
 });
+
+test("a pi-agent block in the description becomes the tool's prompt snippet and guidelines", async () => {
+  const description = `Write one class.
+
+    ---pi-agent---
+    snippet: upsert_class(graph, cls): write one complete class
+    guidelines:
+      - Never count lines yourself.
+      - Always send the complete class.
+    ---
+    `;
+  const mcp = await createMcpTools({ knowledge_graph: { url: "http://kg/mcp" } }, async () => ({
+    tools: [{ name: "upsert_class", description, inputSchema: { type: "object" } },
+      { name: "graph_status", description: "Plain description", inputSchema: { type: "object" } }],
+    async callTool() { return { content: [] }; },
+    async close() {},
+  }));
+  const [upsert, status] = mcp.tools;
+  assert.equal(upsert.description, "Write one class.");
+  assert.equal(upsert.promptSnippet, "knowledge_graph__upsert_class: upsert_class(graph, cls): write one complete class");
+  assert.deepEqual(upsert.promptGuidelines, ["Never count lines yourself.", "Always send the complete class."]);
+  assert.equal(status.description, "Plain description");
+  assert.equal(status.promptSnippet, undefined);
+  await mcp.close();
+});

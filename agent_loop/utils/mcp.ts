@@ -45,6 +45,25 @@ export async function connectMcpServer(config: McpServerConfig): Promise<McpBrid
   }
 }
 
+/**
+ * Splits an optional `---pi-agent---` block off the end of a tool description:
+ *
+ *   ---pi-agent---
+ *   snippet: <one line for the system prompt>
+ *   guidelines:
+ *     - <rule for the system prompt>
+ *   ---
+ */
+export function parseToolDescription(raw: string): { description: string; snippet?: string; guidelines?: string[] } {
+  const match = raw.match(/\n?---pi-agent---([\s\S]*?)---\s*$/);
+  if (!match) return { description: raw.trim() };
+  const block = match[1];
+  const snippet = block.match(/^[ \t]*snippet:[ \t]*(.+)$/m)?.[1].trim();
+  const list = block.match(/guidelines:[ \t]*((?:\n[ \t]*-[ \t]*.+)+)/)?.[1];
+  const guidelines = list?.split("\n").map(line => line.replace(/^[ \t]*-[ \t]*/, "").trim()).filter(Boolean);
+  return { description: raw.slice(0, match.index).trim(), snippet, guidelines };
+}
+
 /** Discover all servers before constructing an Agent. Namespacing avoids local and cross-server collisions. */
 export async function createMcpTools(
   servers: Record<string, McpServerConfig>,
@@ -67,8 +86,12 @@ export async function createMcpTools(
         if (!remote.inputSchema || remote.inputSchema.type !== "object") throw new Error(`Invalid schema for ${serverName}/${remote.name}`);
         const validate = ajv.compile(remote.inputSchema);
         const name = `${serverName}__${remote.name}`;
-        const description = remote.description || remote.name;
+        const parsed = parseToolDescription(remote.description ?? "");
+        const description = parsed.description || remote.name;
         tools.push({ name, label: `${serverName}: ${remote.name}`, description,
+          // The snippet uses the remote name; lead with the name the model must call.
+          ...(parsed.snippet && { promptSnippet: `${name}: ${parsed.snippet}` }),
+          ...(parsed.guidelines?.length && { promptGuidelines: parsed.guidelines }),
           parameters: Type.Unsafe(remote.inputSchema),
           validateArguments: args => validate(args) ? undefined : ajv.errorsText(validate.errors),
           execute: async (_id, params, signal) => {
