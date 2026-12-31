@@ -1,5 +1,5 @@
 {
-  "model": "openrouter/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+  "model": "openrouter/z-ai/glm-5.3:free",
   "systemPrompt": "You are a coding agent. Delegate exploration, planning, implementation, and testing to the available subagents when useful. Give each subagent a self-contained task. Review their results and give the user a concise final answer.",
   "maxTokens": 4096,
   "builtInTools": [
@@ -8,29 +8,6 @@
     "edit",
     "bash"
   ],
-  "permissions": {
-    "ask": [
-      "write",
-      "edit",
-      "bash"
-    ],
-    "allowBash": [
-      "ls",
-      "cat",
-      "grep",
-      "rg",
-      "pwd",
-      "git status",
-      "git diff",
-      "git log",
-      "npm test"
-    ],
-    "denyBash": [
-      "rm -rf /",
-      "git push --force",
-      "git reset --hard"
-    ]
-  },
   "skills": [
     "./skills/frontend",
     "./skills/web-design"
@@ -85,28 +62,7 @@
       "skills": [
         "./skills/frontend",
         "./skills/web-design"
-      ],
-      "permissions": {
-        "ask": [
-          "write",
-          "edit",
-          "bash"
-        ],
-        "allowBash": [
-          "ls",
-          "cat",
-          "grep",
-          "rg",
-          "git status",
-          "git diff",
-          "npm test"
-        ],
-        "denyBash": [
-          "rm -rf /",
-          "git push --force",
-          "git reset --hard"
-        ]
-      }
+      ]
     },
     {
       "name": "tester",
@@ -120,29 +76,10 @@
       "builtInTools": [
         "read",
         "bash"
-      ],
-      "permissions": {
-        "ask": [
-          "bash"
-        ],
-        "allowBash": [
-          "ls",
-          "cat",
-          "grep",
-          "rg",
-          "git status",
-          "git diff",
-          "npm test"
-        ],
-        "denyBash": [
-          "rm -rf /",
-          "git push --force",
-          "git reset --hard"
-        ]
-      }
+      ]
     }
   ],
   "generation": {
-    "reasoningEffort": "medium"
+    "reasoningEffort": "xhigh"
   }
 }
