@@ -93,7 +93,7 @@ function ToolBox({ block, expanded, selected, register, registerPanel }: {
   const code = block.name === "edit" && typeof args?.oldText === "string" && typeof args.newText === "string"
     ? <EditView path={typeof args.path === "string" ? args.path : undefined} oldText={args.oldText} newText={args.newText} done={block.status === "done"} expanded={showDetails} />
     : block.name === "write" && typeof args?.content === "string"
-      ? <WriteView content={args.content} expanded={showDetails} />
+      ? <WriteView path={typeof args.path === "string" ? args.path : undefined} content={args.content} expanded={showDetails} />
       : null;
   return <Box flexDirection="column" paddingLeft={1} marginBottom={1}>
     <Box ref={register}><Text color={selected ? "cyan" : color}>{marker} {block.name} <Text color="gray">{toolSummary(block)}</Text> <Text dimColor>{block.status}</Text></Text></Box>
@@ -150,7 +150,7 @@ function ApprovalPrompt({ approval }: { approval: Approval }) {
     : task !== undefined ? <Text>{task}</Text>
     : name === "edit" && typeof args.oldText === "string" && typeof args.newText === "string"
       ? <EditView path={typeof args.path === "string" ? args.path : undefined} oldText={args.oldText} newText={args.newText} done={false} expanded />
-      : name === "write" && typeof args.content === "string" ? <WriteView content={args.content} expanded /> : null;
+      : name === "write" && typeof args.content === "string" ? <WriteView path={typeof args.path === "string" ? args.path : undefined} content={args.content} expanded /> : null;
   return <Box flexDirection="column" paddingX={1} flexShrink={0} borderStyle="round" borderColor="yellow">
     <Text color="yellow" bold>{approval.agent ? `Allow ${approval.agent} to run ${name}?` : task !== undefined ? `Run subagent ${name}?` : `Allow ${name}?`} {command === undefined && <Text color="gray">{summary}</Text>}</Text>
     {/* Long calls scroll inside a box capped at half the screen. */}

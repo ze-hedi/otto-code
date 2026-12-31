@@ -10,6 +10,7 @@
     "test": "node --import tsx --test tests/*.test.ts"
   },
   "dependencies": {
+    "highlight.js": "^11.13.0",
     "ink": "^8.0.0",
     "ink-text-input": "^6.0.0",
     "marked": "^15.0.12",

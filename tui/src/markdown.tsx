@@ -1,6 +1,7 @@
-import React from "react";
+import React, { useMemo } from "react";
 import { Box, Text, useWindowSize } from "ink";
 import { marked, type Token, type Tokens } from "marked";
+import { codeToAnsi, normalizeLanguage } from "./highlight.js";
 
 function inline(tokens: Token[] | undefined): React.ReactNode {
   return tokens?.map((token, index) => {
@@ -53,14 +54,23 @@ function Table({ token }: { token: Tokens.Table }) {
   </Box>;
 }
 
+function CodeBlock({ lang, text }: { lang?: string; text: string }) {
+  // Unknown fence types stay plain: no auto-detection.
+  const body = useMemo(() => codeToAnsi(text, normalizeLanguage(lang)), [lang, text]);
+  return <Box paddingLeft={1} borderStyle="single" borderColor="gray" flexDirection="column">
+    <Text color="gray">{lang || "code"}</Text>
+    <Text>{body}</Text>
+  </Box>;
+}
+
 export function Markdown({ children }: { children: string }) {
-  const tokens = marked.lexer(children, { gfm: true });
+  const tokens = useMemo(() => marked.lexer(children, { gfm: true }), [children]);
   return <Box flexDirection="column">{tokens.map((token, index) => {
     switch (token.type) {
       case "heading": return <Text key={index} bold color="cyan">{inline(token.tokens)}</Text>;
       case "paragraph":
       case "text": return <Text key={index}>{inline(token.tokens) ?? token.text}</Text>;
-      case "code": return <Box key={index} paddingLeft={1} borderStyle="single" borderColor="gray" flexDirection="column"><Text color="gray">{token.lang || "code"}</Text><Text>{token.text}</Text></Box>;
+      case "code": return <CodeBlock key={index} lang={token.lang} text={token.text} />;
       case "list": return <Box key={index} flexDirection="column">{token.items.map((item: Tokens.ListItem, itemIndex: number) => <Box key={itemIndex} flexDirection="row"><Text color="gray">{token.ordered ? `${(Number(token.start) || 1) + itemIndex}. ` : "• "}</Text><Text>{inline(item.tokens?.flatMap(part => "tokens" in part ? part.tokens ?? [] : []) as Token[]) ?? item.text}</Text></Box>)}</Box>;
       case "blockquote": return <Box key={index} paddingLeft={1} borderStyle="single" borderColor="gray"><Text italic>{token.text}</Text></Box>;
       case "table": return <Table key={index} token={token as Tokens.Table} />;

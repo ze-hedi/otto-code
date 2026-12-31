@@ -10,6 +10,7 @@ sources:
   - tui/src/agent-info.tsx
   - tui/src/stats-panel.tsx
   - tui/src/code-view.tsx
+  - tui/src/highlight.ts
   - tui/src/markdown.tsx
   - tui/src/banner.tsx
   - tui/README.md
@@ -70,7 +71,7 @@ From top to bottom: a main area (the transcript, the `/agents` panel, or the `/s
 - `compaction` becomes a pseudo tool block named `compact` showing the summary.
 - `retry` and `compaction_error` become yellow notice lines.
 
-Tool blocks show a spinner while running and are collapsed by default; expanding one (Tab+Enter or a mouse click) reveals arguments and output, the sub-agent panel, or a compaction summary. `edit` and `write` calls always render their diff or preview (`EditView` / `WriteView`, 20 and 10 lines while collapsed). Markdown, tables and code fences are rendered by `tui/src/markdown.tsx`.
+Tool blocks show a spinner while running and are collapsed by default; expanding one (Tab+Enter or a mouse click) reveals arguments and output, the sub-agent panel, or a compaction summary. `edit` and `write` calls always render their diff or preview (`EditView` / `WriteView`, 20 and 10 lines while collapsed), syntax-highlighted from the file's extension via `tui/src/highlight.ts`. Markdown, tables and code fences are rendered by `tui/src/markdown.tsx`, whose fences are highlighted the same way when the fence names a known language.
 
 ### Approvals
 
@@ -95,6 +96,7 @@ Every `UserApprovalStrategy` calls the same `ApprovalBridge.request`, which `App
 - `tui/src/app.tsx` — `App` (input, queue, approvals, panels), `ChatSpace`, `ToolBox`, `SubagentPanel`, `ApprovalPrompt`, `WaitingIndicator`.
 - `tui/src/session.ts` — `Exchange`/`Block`, `applyEvent`, `failRunningTools`, `loadTranscript`.
 - `tui/src/agent-info.tsx` — `AgentsPanel`; `tui/src/stats-panel.tsx` — `StatsPanel`; `tui/src/code-view.tsx` — `EditView`/`WriteView`; `tui/src/markdown.tsx` — `Markdown`; `tui/src/banner.tsx` — `Banner`.
+- `tui/src/highlight.ts` — `normalizeLanguage`, `languageFor`, `codeToAnsi`: highlight.js (core + explicit languages) HTML spans to truecolor ANSI, one self-contained line at a time; unknown types stay plain.
 - `coding-agent.json` — the repository's own agent config (four sub-agents, bash rules, two skills).
 - `models.json` — the model list with `context_window`, read from the repository root.
 
