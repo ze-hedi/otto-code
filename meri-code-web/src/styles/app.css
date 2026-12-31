@@ -1,0 +1,4 @@
+/* The graph page fills the window: there is no app shell around it here. */
+.wf-page {
+  height: 100vh;
+}

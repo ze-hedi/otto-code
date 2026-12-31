@@ -1,5 +1,6 @@
 import React from "react";
 import { randomUUID } from "node:crypto";
+import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { render } from "ink";
@@ -29,8 +30,23 @@ async function connectMcp(servers: McpServers | undefined, owner: string) {
   }
 }
 
+/** Runs the meri-code-web dev server on this folder's knowledge graph until Ctrl+C. */
+async function webview(repo: string): Promise<void> {
+  const app = resolve(import.meta.dirname, "../../meri-code-web");
+  if (!existsSync(resolve(app, "node_modules"))) throw new Error(`Install the web viewer first: cd ${app} && npm install`);
+  const vite = spawn("npx", ["vite", "--open"], { cwd: app, stdio: "inherit", env: { ...process.env, OTTO_REPO: repo } });
+  // Ctrl+C reaches vite through the shared terminal; otto just waits for it to stop.
+  process.on("SIGINT", () => {});
+  const code = await new Promise<number | null>((done, fail) => vite.on("error", fail).on("exit", done));
+  if (code) process.exitCode = code;
+}
+
 try {
-  const { agent: agentPath, resume: resumePath } = cliPathsFromArgs(process.argv.slice(2));
+  const { agent: agentPath, resume: resumePath, webview: web } = cliPathsFromArgs(process.argv.slice(2));
+  if (web) {
+    await webview(process.cwd());
+    process.exit();
+  }
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("otto needs an interactive terminal");
   const cwd = process.cwd();
   const custom = agentPath ? withRepo(loadAgentConfig(agentPath), cwd) : undefined;

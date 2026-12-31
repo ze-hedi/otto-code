@@ -141,3 +141,8 @@ test("{{REPO}} is filled with the launch folder in prompts and subagent playgrou
   assert.equal(config.subagents?.[0].systemPrompt, "Read /work/repo");
   assert.equal(config.subagents?.[0].playground, "/work/repo");
 });
+
+test("--webview runs alone", () => {
+  assert.deepEqual(cliPathsFromArgs(["--webview"]), { webview: true });
+  assert.throws(() => cliPathsFromArgs(["--webview", "--agent", "a.json"]), /otto --webview/);
+});

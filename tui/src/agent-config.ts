@@ -129,13 +129,19 @@ export function agentPathFromArgs(args: string[]): string | undefined {
   return cliPathsFromArgs(args).agent;
 }
 
-export function cliPathsFromArgs(args: string[]): { agent?: string; resume?: string } {
+const USAGE = "Usage: otto [--agent <file>.json] [--resume <session>.jsonl] | otto --webview";
+
+export function cliPathsFromArgs(args: string[]): { agent?: string; resume?: string; webview?: true } {
+  if (args.includes("--webview")) {
+    if (args.length > 1) throw new Error(USAGE);
+    return { webview: true };
+  }
   let path: string | undefined;
   let resume: string | undefined;
   for (let i = 0; i < args.length; i++) {
     const option = args[i];
     if ((option !== "--agent" && option !== "--resume") || (option === "--agent" ? path : resume) !== undefined
-      || !args[i + 1] || args[i + 1].startsWith("--")) throw new Error("Usage: otto [--agent <file>.json] [--resume <session>.jsonl]");
+      || !args[i + 1] || args[i + 1].startsWith("--")) throw new Error(USAGE);
     if (option === "--agent") path = args[++i];
     else resume = args[++i];
   }
