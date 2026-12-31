@@ -410,7 +410,8 @@ export function App({ runtime, cwd, model, effort, agent: initialAgent, agentPat
         runtime.abort(new Error("Cancelled"));
       } else leave();
     }
-    if (key === "escape" && busy.current) {
+    // Esc also unselects a tool; it only cancels when none is selected.
+    if (modifiers.escape && busy.current && !toolFocused) {
       setStatus("Cancelling…");
       runtime.abort(new Error("Cancelled"));
     }
