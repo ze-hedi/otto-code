@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { Type } from "@sinclair/typebox";
 import type { ToolInput } from "../models/model.js";
+import type { FileLocks } from "./file-locks.js";
 
 const MAX_BYTES = 50 * 1024;
 const result = (text: string) => ({ content: [{ type: "text" as const, text }] });
@@ -19,8 +20,12 @@ function bounded(text: string, maxLines: number, tail = false) {
   return { output, omitted: lines.length > selected.length };
 }
 
-/** Local coding tools for AgentSettings.tools or Agent.set_tool(). */
-export function createCodingTools(cwd: string): ToolInput[] {
+/** Local coding tools for AgentSettings.tools or Agent.set_tool(). With lock, write and edit claim each file for owner. */
+export function createCodingTools(cwd: string, lock?: { locks: FileLocks; owner: string }): ToolInput[] {
+  const claim = (path: string, target: string) => {
+    const holder = lock?.locks.claim(target, lock.owner);
+    if (holder) throw new Error(`${path} is being edited by another agent (${holder}). Do not retry; work on other files or report this in your answer.`);
+  };
   const read: ToolInput = {
     name: "read", label: "Read", executionMode: "parallel",
     description: "Read up to 200 lines of a UTF-8 file. Use offset to continue reading.",
@@ -50,6 +55,7 @@ export function createCodingTools(cwd: string): ToolInput[] {
       const { path, content } = input as { path: string; content: string };
       signal?.throwIfAborted();
       const target = file(cwd, path);
+      claim(path, target);
       await mkdir(dirname(target), { recursive: true });
       signal?.throwIfAborted();
       await writeFile(target, content, "utf8");
@@ -66,6 +72,7 @@ export function createCodingTools(cwd: string): ToolInput[] {
       if (!oldText) throw new Error("oldText must not be empty");
       signal?.throwIfAborted();
       const target = file(cwd, path);
+      claim(path, target);
       const content = await readFile(target, "utf8");
       const at = content.indexOf(oldText);
       if (at < 0) throw new Error("oldText was not found");
