@@ -312,7 +312,8 @@ function ChatSpace({ cwd, exchanges, waitingId, onToolFocus, paused = false }: {
 
   return <Box ref={viewportRef} flexGrow={1} flexShrink={1} minHeight={1} overflow="hidden" contentOffsetY={scrollTop} flexDirection="column">
     <Box ref={contentRef} flexDirection="column" flexShrink={0} paddingX={1} paddingTop={1}>
-      <Banner cwd={cwd} />
+      {/* The banner is about 16 rows tall; its animation stops once it scrolls away. */}
+      <Banner cwd={cwd} animate={scrollTop < 16} />
       {exchanges.length === 0
         ? <Text color="gray">Start a conversation. The agent can read, write, edit, and run bash in this directory.</Text>
         : exchanges.map(exchange => <Transcript key={exchange.id} exchange={exchange} waiting={exchange.id === waitingId} expanded={visible} selected={selected}
