@@ -38,9 +38,10 @@ Missing: snapshot the files touched by `write`/`edit` before each turn, with `/u
 
 ## 5. Cost and token visibility
 
-Today: the footer shows how much of the context window is used.
+Today: the footer shows how much of the context window is used. `/stats` shows session tokens (input, output, cache),
+model calls, tool calls per tool and outcome, and per-subagent totals with each subagent's context at the end of its latest run.
 
-Missing: input/output/cache tokens and cost per turn and per session (prices from `models.json`), plus a `/cost` command.
+Missing: cost per turn and per session (prices from `models.json`), and tokens per turn.
 
 ## 6. Settings files
 

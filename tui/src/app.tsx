@@ -6,6 +6,7 @@ import { applyEvent, compactionBlock, failRunningTools, type Block, type Exchang
 import { Markdown } from "./markdown.js";
 import { Banner } from "./banner.js";
 import { AgentsPanel } from "./agent-info.js";
+import { StatsPanel } from "./stats-panel.js";
 import { loadModelOptions, modelContextWindow, saveAgentModel, saveAgentEffort } from "./agent-config.js";
 import type { AgentSettings } from "../../agent_loop/utils/configs.js";
 import { EditView, WriteView } from "./code-view.js";
@@ -325,6 +326,7 @@ export function App({ runtime, cwd, model, effort, agent: initialAgent, agentPat
   const { rows } = useWindowSize();
   const [input, setInput] = useState("");
   const [showAgents, setShowAgents] = useState(false);
+  const [showStats, setShowStats] = useState(false);
   // Edits made in /agents. The main agent switches from the next message; subagents only change in the config file.
   const [agent, setAgent] = useState(initialAgent);
   const applyToMain = (change: () => void) => {
@@ -427,6 +429,10 @@ export function App({ runtime, cwd, model, effort, agent: initialAgent, agentPat
       setShowAgents(true);
       return;
     }
+    if (message === "/stats") {
+      setShowStats(true);
+      return;
+    }
     const compact = message === "/compact" || message.startsWith("/compact ");
     busy.current = true;
     const exchange: Exchange = { id: ++nextId.current, prompt: message, blocks: [] };
@@ -482,11 +488,13 @@ export function App({ runtime, cwd, model, effort, agent: initialAgent, agentPat
   };
 
   return <Box flexDirection="column" height={Math.max(8, rows)}>
-    {showAgents ? <AgentsPanel settings={agent} systemPrompt={runtime.getSystemPrompt()} models={models} onModelChange={changeModel} onEffortChange={changeEffort} onClose={() => setShowAgents(false)} /> : <ChatSpace cwd={cwd} exchanges={active ? [...completed, active] : completed} waitingId={active?.id ?? null} onToolFocus={setToolFocused} paused={approvalQueue.length > 0} />}
+    {showAgents ? <AgentsPanel settings={agent} systemPrompt={runtime.getSystemPrompt()} models={models} onModelChange={changeModel} onEffortChange={changeEffort} onClose={() => setShowAgents(false)} />
+      : showStats ? <StatsPanel stats={runtime.getSessionStats()} context={runtime.getContextWindow()} settings={agent} onClose={() => setShowStats(false)} />
+      : <ChatSpace cwd={cwd} exchanges={active ? [...completed, active] : completed} waitingId={active?.id ?? null} onToolFocus={setToolFocused} paused={approvalQueue.length > 0} />}
     {approvalQueue[0] && <ApprovalPrompt key={approvalQueue[0].call.id} approval={approvalQueue[0]} />}
-    <Box paddingX={1} flexShrink={0}><Text color="gray">{approvalQueue[0] ? "Waiting for approval" : status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · /agents · /compact · /exit quit</Text></Box>
+    <Box paddingX={1} flexShrink={0}><Text color="gray" wrap="truncate-end">{approvalQueue[0] ? "Waiting for approval" : status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · /agents · /stats · /compact · /exit</Text></Box>
     <Box paddingX={1} flexShrink={0} borderStyle="single" borderColor="gray" borderLeft={false} borderRight={false}>
-      <Text color="green">❯ </Text><TextInput value={input} onChange={setInput} onSubmit={submit} focus={!busy.current && !toolFocused && !showAgents} placeholder={busy.current ? "Agent is working…" : "Message Otto…"} />
+      <Text color="green">❯ </Text><TextInput value={input} onChange={setInput} onSubmit={submit} focus={!busy.current && !toolFocused && !showAgents && !showStats} placeholder={busy.current ? "Agent is working…" : "Message Otto…"} />
     </Box>
     <Box paddingX={1} flexShrink={0} justifyContent="space-between"><Text color="gray">{agent.model} · effort: {agent.generation?.reasoningEffort ?? "default"}</Text><Text color="blue">{contextLabel(context)}</Text></Box>
   </Box>;
