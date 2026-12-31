@@ -52,12 +52,15 @@ function parseSubagents(value: unknown, file: string): CliSubagentConfig[] | und
     const label = `subagents[${index}]`;
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error(`${label} must be an object`);
     const item = entry as Record<string, unknown>;
-    const allowed = new Set(["name", "description", "guidelines", "model", "systemPrompt", "reasoningEffort", "maxTokens", "playground", "builtInTools", "skills", "permissions"]);
+    const allowed = new Set(["name", "description", "guidelines", "model", "systemPrompt", "reasoningEffort", "maxTokens", "contextWindow", "playground", "builtInTools", "skills", "permissions"]);
     for (const key of Object.keys(item)) if (!allowed.has(key)) throw new Error(`Unknown ${label} field: ${key}`);
     for (const key of ["name", "description", "model", "systemPrompt", "playground"] as const) {
       if (typeof item[key] !== "string" || !item[key].trim()) throw new Error(`${label} requires ${key}`);
     }
     if (item.maxTokens !== undefined && (!Number.isSafeInteger(item.maxTokens) || (item.maxTokens as number) <= 0)) throw new Error(`${label} requires positive maxTokens`);
+    if (item.contextWindow !== undefined && (!Number.isSafeInteger(item.contextWindow) || (item.contextWindow as number) <= 0)) {
+      throw new Error(`${label}.contextWindow must be a positive integer`);
+    }
     if (item.guidelines !== undefined && (!Array.isArray(item.guidelines) || item.guidelines.some(guideline => typeof guideline !== "string" || !guideline.trim()))) {
       throw new Error(`${label}.guidelines must be an array of non-empty strings`);
     }
@@ -82,6 +85,7 @@ function parseSubagents(value: unknown, file: string): CliSubagentConfig[] | und
       systemPrompt: item.systemPrompt as string,
       reasoningEffort: item.reasoningEffort as SubagentConfig["reasoningEffort"],
       maxTokens: item.maxTokens as number,
+      ...(item.contextWindow !== undefined && { contextWindow: item.contextWindow as number }),
       playground: resolve(dirname(file), item.playground as string),
       builtInTools: item.builtInTools as CodingTool[] | undefined,
       skills: (item.skills as string[] | undefined)?.map(skill => resolve(dirname(file), skill)),

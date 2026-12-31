@@ -21,7 +21,8 @@ try {
   const storagePath = resumePath ? resolve(cwd, resumePath) : resolve(cwd, `.otto-sessions/${randomUUID()}.jsonl`);
   const saved = resumePath ? readSession(storagePath, {}).settings : undefined;
   const model = saved ? saved.model : custom?.model ?? process.env.OTTO_MODEL ?? "deepseek/deepseek-flash";
-  const listedWindow = (() => { try { return modelContextWindow(loadModelOptions(), model); } catch { return undefined; } })();
+  const listed = (name: string) => { try { return modelContextWindow(loadModelOptions(), name); } catch { return undefined; } };
+  const listedWindow = listed(model);
   const contextWindow = saved ? saved.contextWindow ?? listedWindow : custom?.contextWindow ?? listedWindow;
   // DECISION: default effort to medium; Anthropic has no reasoningEffort setting yet.
   const generation = model.startsWith("anthropic/") || custom?.generation?.reasoningEffort
@@ -37,7 +38,8 @@ try {
   const guardrails = approval(custom?.permissions ?? { ask: [], allowBash: [], denyBash: [] });
   // Each subagent asks through the same popup, labelled with its name.
   const subagents = custom?.subagents?.map(({ permissions, ...subagent }) =>
-    permissions ? { ...subagent, guardrails: approval(permissions, subagent.name) } : subagent);
+    ({ ...subagent, contextWindow: subagent.contextWindow ?? listed(subagent.model),
+      ...(permissions && { guardrails: approval(permissions, subagent.name) }) }));
   const settings: AgentSettings = saved ? { ...saved, contextWindow, tools, subagents, guardrails } : {
     storage: Storage.Disk,
     storagePath,

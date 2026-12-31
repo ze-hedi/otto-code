@@ -63,6 +63,18 @@ test("subagent config may omit an output token limit", () => {
   assert.equal(loadAgentConfig(path).subagents?.[0].maxTokens, undefined);
 });
 
+test("subagent config accepts a positive context window", () => {
+  const dir = mkdtempSync(join(tmpdir(), "otto-agent-config-"));
+  const path = join(dir, "agent.json");
+  const subagent = { name: "explorer", description: "Explore", model: "deepseek/test", systemPrompt: "Inspect", playground: "." };
+  writeFileSync(path, JSON.stringify({ model: "deepseek/test", systemPrompt: "Lead", maxTokens: 2000,
+    subagents: [{ ...subagent, contextWindow: 64000 }] }));
+  assert.equal(loadAgentConfig(path).subagents?.[0].contextWindow, 64000);
+  writeFileSync(path, JSON.stringify({ model: "deepseek/test", systemPrompt: "Lead", maxTokens: 2000,
+    subagents: [{ ...subagent, contextWindow: 0 }] }));
+  assert.throws(() => loadAgentConfig(path), /subagents\[0\]\.contextWindow must be a positive integer/);
+});
+
 test("permissions accept bash rules and the legacy requireApproval list", () => {
   const dir = mkdtempSync(join(tmpdir(), "otto-agent-config-"));
   const path = join(dir, "agent.json");

@@ -17,6 +17,8 @@ export interface SubagentConfig {
   systemPrompt: string;
   reasoningEffort?: GenerationSettings["reasoningEffort"];
   maxTokens?: number;
+  /** Model token limit; enables the child's context percentage and auto compaction. */
+  contextWindow?: number;
   playground: string;
   builtInTools?: ("read" | "write" | "edit" | "bash")[];
   tools?: ToolInput[];
@@ -78,7 +80,7 @@ export function createSubagentTools(configs: SubagentConfig[], sessionStorage?: 
         const { AgentRuntime } = await import("../utils/runtime.js");
         const storage = sessionStorage?.(toolCallId) ?? { storage: Storage.None as const };
         const childAgent = new Agent({
-          model: config.model, maxTokens: config.maxTokens, systemPrompt: config.systemPrompt,
+          model: config.model, maxTokens: config.maxTokens, contextWindow: config.contextWindow, systemPrompt: config.systemPrompt,
           generation: config.reasoningEffort ? { reasoningEffort: config.reasoningEffort } : undefined,
           skills: config.skills, tools: childTools, guardrails: config.guardrails,
           ...storage,
