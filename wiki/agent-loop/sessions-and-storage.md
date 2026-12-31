@@ -6,9 +6,15 @@ sources:
   - agent_loop/utils/load.ts
   - agent_loop/utils/configs.ts
   - agent_loop/run_db.ts
+last_commit: 9c6b0e2
 ---
 
 # Sessions and storage
+
+**Summary:** A session is an append-only node tree written as JSONL or to Postgres, where each entry points at its predecessor with `parent_id`. The same log feeds resume: history, metrics and the message list are rebuilt from it.
+**Main code:** `agent_loop/utils/storage.ts`, `agent_loop/utils/postgres.ts`, `agent_loop/utils/load.ts`, `agent_loop/utils/configs.ts`, `agent_loop/run_db.ts`
+**Parent:** [Agent loop](entry.md)
+**Related:** [Agent loop](entry.md), [Core loop](core-loop.md), [Compaction and stats](compaction-and-stats.md), [Configuration](../configuration.md)
 
 ## Purpose
 
@@ -103,9 +109,22 @@ Because the agent is built with a resume point, the system prompt is taken verba
 - Legacy `subagent_call` nodes are still accepted and rendered, but `replay` skips them, so their embedded events never enter history or stats.
 - `readSubagentSession` exists on the `SessionStore` interface and in `PostgresStore`, but nothing in `agent_loop/` or the TUI calls it (unknown whether it is reserved or dead).
 
-## Related
+## Failure paths
 
-- [Agent loop](entry.md)
-- [Core loop](core-loop.md)
-- [Compaction and stats](compaction-and-stats.md)
-- [Configuration](../configuration.md)
+A new `Agent` on an existing session path throws `EEXIST` from the `SessionLog` constructor. A disk write failure throws out of `flush()` inside the turn and rolls the run back; a DB write failure is remembered and surfaces as `Session storage write failed` from `flushed()`. A dangling or duplicate `parent_id`, an unmatched tool result, or unresolved tool calls make `readSession` throw. Details: [Invariants, failures and precedence](invariants-and-failures.md).
+
+## Relevant tests
+
+- `agent_loop/tests/storage.test.ts` — header shape, 16-node chain, `EEXIST`, resume of the last branch, withheld-result replay, dangling `parent_id`.
+- `agent_loop/tests/db-storage.test.ts` — `fromSeq` ordering, resume, `flushed()` rejection (with an in-memory store, not Postgres).
+- `tui/tests/session.test.ts` — transcript reload from a session file, including the rollback marker.
+- `agent_loop/tests/subagents.test.ts` — child session files under `sub-agents/`.
+
+## Where to make changes
+
+| Task | Files and symbols |
+|---|---|
+| Add a persisted setting | header literal in `agent_loop/utils/storage.ts`, precedence chain in `agent_loop/utils/load.ts`, and `LoadOptions` if callers may override it |
+| Add a node type | `NodeData` in `storage.ts` and `replay` in `load.ts`; unknown types throw |
+| Change the DB layout | `agent_loop/utils/postgres.ts` (DDL, `fromSeq`) and both table pairs |
+| Change resume behaviour | `parseSession`, `nativeHistory` in `agent_loop/utils/load.ts` |

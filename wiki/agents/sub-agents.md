@@ -2,9 +2,15 @@
 title: Sub-agents
 sources:
   - agents/sub-agent-pattern.ts
+last_commit: 9c6b0e2
 ---
 
 # Sub-agents
+
+**Summary:** Turns sub-agent configuration into `ToolInput`s so a parent agent can call a sub-agent like any tool: a volatile flavour (a fresh stateless agent per call) and a persistent flavour (one reused instance).
+**Main code:** `agents/sub-agent-pattern.ts`
+**Parent:** [Agents](entry.md)
+**Related:** [Config & types](config-and-types.md), [RawPiAgent](raw-pi-agent.md), [PiAgent](pi-agent.md)
 
 ## Purpose
 
@@ -35,6 +41,17 @@ This module turns sub-agent configuration into `ToolInput`s so a parent agent ca
 - `createSubAgentTool` wraps errors as `Error: subagent didn't get launched <message>` in the tool result rather than throwing.
 - `createPersistentSubAgentTool` here is duplicated in `PiAgent._createPersistentSubAgentTool`; the two copies can drift.
 - Sub-agent events are re-emitted to the parent with `details.subagentEvent = true`, which [event handling](event-handling.md) translates into `subagent_event` SSE messages.
+
+## Relevant tests
+
+None for this module. `agent_loop/tests/subagents.test.ts` covers the other implementation (`agent_loop/patterns/subagents.ts`); remember that the two stacks do not share code. See [Testing](../testing.md).
+
+## Where to make changes
+
+| Task | Files and symbols |
+|---|---|
+| Change how a sub-agent tool is described to the parent | `agents/sub-agent-pattern.ts` `createSubAgentTool`, `runSubAgent` |
+| Change what a sub-agent may use | `agents/sub-agent-pattern.ts` plus the callers `runtime/src/subagents.ts` and `observability_tool/*` |
 
 ## Related
 

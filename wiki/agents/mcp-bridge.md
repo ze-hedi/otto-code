@@ -2,9 +2,15 @@
 title: MCP bridge
 sources:
   - agents/mcp-bridge.ts
+last_commit: 9c6b0e2
 ---
 
 # MCP bridge
+
+**Summary:** A thin wrapper around the Model Context Protocol SDK client: connect over Streamable HTTP, list tools, call a tool. It is the lowest level of MCP access in the codebase.
+**Main code:** `agents/mcp-bridge.ts`
+**Parent:** [Agents](entry.md)
+**Related:** [PiAgent](pi-agent.md)
 
 ## Purpose
 
@@ -32,6 +38,17 @@ sources:
 
 - This wrapper does not register tools with any agent; that is the job of `PiAgent.connectMcp`, which uses this module.
 - `callTool` casts the MCP result content to `any[]`; no result validation happens here.
+
+## Relevant tests
+
+None. `agent_loop/tests/mcp.test.ts` exercises a different client (`agent_loop/utils/mcp.ts`) with an injected fake bridge, so no real MCP connection is tested anywhere in the repository. See [Testing](../testing.md).
+
+## Where to make changes
+
+| Task | Files and symbols |
+|---|---|
+| Change connection or timeout behaviour | `agents/mcp-bridge.ts` `createMcpBridge`, plus the callers `agents/pi-agent.ts` (`connectMcp`, `connectAllMcp`) and `runtime/src/server.ts` (`/mcp-servers`) |
+| Add auth headers | `agents/mcp-bridge.ts` (used for every pod-side MCP connection) |
 
 ## Related
 

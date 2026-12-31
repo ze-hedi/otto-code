@@ -5,9 +5,15 @@ sources:
   - agent_loop/utils/stats.ts
   - agent_loop/utils/runtime.ts
   - agent_loop/agent.ts
+last_commit: 9c6b0e2
 ---
 
 # Compaction and stats
+
+**Summary:** Compaction replaces the older part of a long conversation with a summary written by a separate request and recorded as a checkpoint, so resume can rebuild the history. `SessionMetrics` turns the same event stream into the token, tool and context-window numbers the TUI shows.
+**Main code:** `agent_loop/utils/compaction.ts`, `agent_loop/utils/stats.ts`, `agent_loop/utils/runtime.ts`, `agent_loop/agent.ts`
+**Parent:** [Agent loop](entry.md)
+**Related:** [Agent loop](entry.md), [Core loop](core-loop.md), [Sessions and storage](sessions-and-storage.md), [TUI](../tui.md)
 
 ## Purpose
 
@@ -73,6 +79,25 @@ Failures raise `SummaryError` (a rejected summarizer, or an empty summary). The 
 - An abort during summarisation rethrows the abort reason instead of `SummaryError`, so no checkpoint is written.
 - `compaction.summarizer` is silently lost on resume unless the caller passes it again.
 - `merge` for sub-agent stats only adds numbers; that is why the sub-agent context window is replaced outright instead of merged.
+
+## Failure paths
+
+A summarizer failure becomes `SummaryError`. Automatic compaction (inside `chat()` only) emits `compaction_error` and continues; manual `compact()` throws it. An empty summary and a finish reason other than `stop`/`end_turn` are both failures. A terminated round never compacts. See [Invariants, failures and precedence](invariants-and-failures.md).
+
+## Relevant tests
+
+- `agent_loop/tests/compaction.test.ts` — threshold math, auto and manual compaction, incremental checkpoints, `compaction_error`, Anthropic signed-thinking retention, abort during summarization.
+- `agent_loop/tests/usage.test.ts` — per-provider usage normalisation, clamped utilization, `estimated` flag, stats snapshot independence.
+- `tui/tests/stats-panel.test.ts` — number compaction and the context cell strings.
+
+## Where to make changes
+
+| Task | Files and symbols |
+|---|---|
+| Change defaults or threshold math | `agent_loop/utils/compaction.ts` `Compactor` |
+| Change the summary prompt or summarizer | `agent_loop/agent.ts` `summarize`, `Compactor.compact` |
+| Change the trigger conditions | `agent_loop/utils/runtime.ts` `compact` |
+| Change the metrics shown in the UI | `agent_loop/utils/stats.ts` `SessionMetrics`, then `tui/src/stats-panel.tsx` |
 
 ## Related
 

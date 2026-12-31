@@ -7,9 +7,15 @@ sources:
   - agent_loop/agent.ts
   - agent_loop/utils/stats.ts
   - agent_loop/utils/storage.ts
+last_commit: 9c6b0e2
 ---
 
 # Patterns
+
+**Summary:** Two multi-agent patterns built on the loop: a sub-agent tool that runs a fresh child agent for one call, and a compiled workflow pipeline of agents and interface nodes. Both build their agents from ordinary `AgentSettings`.
+**Main code:** `agent_loop/patterns/subagents.ts`, `agent_loop/patterns/workflow.ts`, `agent_loop/run_workflow.ts`, `agent_loop/agent.ts`, `agent_loop/utils/stats.ts`, `agent_loop/utils/storage.ts`
+**Parent:** [Agent loop](entry.md)
+**Related:** [Agent loop](entry.md), [Core loop](core-loop.md), [Tools and permissions](tools-and-permissions.md), [Sessions and storage](sessions-and-storage.md)
 
 ## Purpose
 
@@ -72,9 +78,20 @@ Per sub-agent (the JSON form is in `coding-agent.json`, validated by the [TUI](.
 - The workflow pattern has no production consumer: only `run_workflow.ts` and its test use it.
 - These are **not** the classes the web app runs. `runtime/` and `otto-backend/` use the Pi-based [sub-agents](../agents/sub-agents.md) and [workflow](../agents/workflow.md); the event envelope key also differs (`details.type === "subagent_event"` here, `details.subagentEvent` there).
 
-## Related
+## Failure paths
 
-- [Agent loop](entry.md)
-- [Core loop](core-loop.md)
-- [Tools and permissions](tools-and-permissions.md)
-- [Sessions and storage](sessions-and-storage.md)
+Sub-agent config is validated at construction: an invalid, duplicate or tool-clashing name throws. A child that produces no final answer yields a tool result with `status: "error"`; a failed or aborted child still gets its own session file, and the parent branch rolls back. Workflow graphs are validated by `compileWorkflow`: duplicate nodes, missing agents or interfaces, wrong connection degrees and cycles all throw. See [Invariants, failures and precedence](invariants-and-failures.md).
+
+## Relevant tests
+
+- `agent_loop/tests/subagents.test.ts` — stateless child, child session files, resume, error and abort children, per-subagent guardrails, stats isolation.
+- `agent_loop/tests/workflow.test.ts` — execution levels, prompts, output string, and the four graph validation errors.
+- Not covered: two workflow agents sharing a `storagePath` (they would collide on the exclusive file create).
+
+## Where to make changes
+
+| Task | Files and symbols |
+|---|---|
+| Change sub-agent behaviour | `agent_loop/patterns/subagents.ts` `createSubagentTools` |
+| Change the workflow graph model or validation | `agent_loop/patterns/workflow.ts` `compileWorkflow`, `CompiledWorkflow` |
+| Change the demo pipeline | `agent_loop/run_workflow.ts` |

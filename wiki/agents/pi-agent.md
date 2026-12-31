@@ -2,9 +2,15 @@
 title: PiAgent
 sources:
   - agents/pi-agent.ts
+last_commit: 9c6b0e2
 ---
 
 # PiAgent
+
+**Summary:** `PiAgent` turns a declarative `PiAgentConfig` into a runnable agent: it resolves the model, manages sessions, registers tools and MCP servers, loads skills, enforces tool approvals, exposes `chat()`/`execute()`, and can compact a long session.
+**Main code:** `agents/pi-agent.ts`
+**Parent:** [Agents](entry.md)
+**Related:** [Config & types](config-and-types.md), [RawPiAgent](raw-pi-agent.md), [MCP bridge](mcp-bridge.md), [Event handling](event-handling.md)
 
 ## Purpose
 
@@ -46,6 +52,18 @@ sources:
 - Tool-approval guardrails are agent-level, not session-level: the code warns against running guarded sessions concurrently.
 - The `_createPersistentSubAgentTool` method here duplicates the one in [sub-agent-pattern](sub-agents.md); [RawPiAgent](raw-pi-agent.md) inherits this copy rather than defining its own.
 - `config.skills` must point to existing folders (or parent folders) that contain `SKILL.md`; a missing path fails before the session starts.
+
+## Relevant tests
+
+None. The scripts in `tests/` are live demos that need an Anthropic key, and several call methods this class no longer has (`hasTool`, `addTool`, `getRegisteredTools`) or pass a removed `sessionMode` option. See [Testing](../testing.md).
+
+## Where to make changes
+
+| Task | Files and symbols |
+|---|---|
+| Change session creation, prompts or tool registration | `agents/pi-agent.ts` (`_createSessionWith`, `_createToolDefinition`, `registerTool`) |
+| Change session file naming | `agents/pi-agent.ts` — this is the only producer of session filenames; five other files parse them (see [Architecture](../architecture.md)) |
+| Change compaction from the outside | `compactSession`, `getCompactionSettings` |
 
 ## Related
 

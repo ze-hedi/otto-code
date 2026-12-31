@@ -3,9 +3,15 @@ title: Config & types
 sources:
   - agents/pi-agent-configs.ts
   - agents/pi-agent-types.ts
+last_commit: 9c6b0e2
 ---
 
 # Config & types
+
+**Summary:** These two files define the configuration and type surface shared across the agent classes: how to construct a `PiAgent` or `RawPiAgent`, and the building-block types for tools, sub-agents and callbacks.
+**Main code:** `agents/pi-agent-configs.ts`, `agents/pi-agent-types.ts`
+**Parent:** [Agents](entry.md)
+**Related:** [PiAgent](pi-agent.md), [RawPiAgent](raw-pi-agent.md), [Sub-agents](sub-agents.md)
 
 ## Purpose
 
@@ -39,6 +45,18 @@ These two files define the configuration and type surface shared across the agen
 - `ToolInput.terminate` (when `true`) ends the agent loop after the tool runs; the `terminate` field is also returned by `PiAgent._createToolDefinition`.
 - `SubAgentToolConfig` is the richer shape: it adds `skills`, `mcpServers`, `tools`, and a per-call `prepare` hook. `PersistantSubAgentToolConfig` stays minimal and only describes the tool wrapper.
 - `skills` changed from `SkillInput[]` to `string[]` (skill folder paths). The old `SkillInput` interface has been removed.
+
+## Relevant tests
+
+No automated test covers these files. The only consumers are the manual scripts in `tests/` and `examples/`, and several of those pass a `sessionMode` option that `PiAgentConfig` no longer declares. See [Testing](../testing.md).
+
+## Where to make changes
+
+| Task | Files and symbols |
+|---|---|
+| Add a configuration option to the Pi-SDK agent | `agents/pi-agent-configs.ts` `PiAgentConfig`, then read it in `agents/pi-agent.ts` (or `raw-pi-agent.ts`) |
+| Add a tool or sub-agent shape | `agents/pi-agent-types.ts` |
+| Keep the web app in sync | `otto-backend/src/types.ts` `SerializableAgentConfig`, and **both** translators `runtime/src/agents.ts` `buildAgent` and `runtime/src/workflow-manager.ts` `buildAgentsStorage` |
 
 ## Related
 

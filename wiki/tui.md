@@ -15,9 +15,21 @@ sources:
   - tui/README.md
   - coding-agent.json
   - models.json
+last_commit: 9c6b0e2
+uncommitted:
+  - tui/src/agent-config.ts (maxTokens optional)
+  - tui/src/cli.tsx (maxTokens fallback)
+  - tui/README.md
+  - coding-agent.json
+  - wiki-agent.json (untracked)
 ---
 
 # TUI
+
+**Summary:** `tui/` is the terminal front end for the agent loop: an Ink app that wraps one `AgentRuntime`, streams a turn into a transcript, and asks for tool approval in a popup. It is the only consumer of `agent_loop/`.
+**Main code:** `tui/bin/otto.js`, `tui/package.json`, `tui/src/cli.tsx`, `tui/src/app.tsx`, `tui/src/session.ts`, `tui/src/agent-config.ts`, `tui/src/agent-info.tsx`, `tui/src/stats-panel.tsx`
+**Parent:** [Otto Code wiki](entry.md)
+**Related:** [Agent loop](agent-loop/entry.md), [Tools and permissions](agent-loop/tools-and-permissions.md), [Configuration](configuration.md), [PiAgent](agents/pi-agent.md)
 
 ## Purpose
 
@@ -94,7 +106,7 @@ The agent config JSON is validated strictly: unknown top-level, `permissions` or
 |---|---|---|
 | `model` | yes | `provider/model` |
 | `systemPrompt` | yes | non-empty |
-| `maxTokens` | yes | positive integer |
+| `maxTokens` | no in the working tree, yes at commit `9c6b0e2` | positive integer when present; the main agent falls back to `4096` only for `anthropic/*` models, sub-agents get no fallback and fail at call time if Anthropic |
 | `contextWindow` | no | positive integer |
 | `generation` | no | checked only to be an object; per-provider validation happens in the loop |
 | `skills` | no | paths, resolved relative to the JSON file |
@@ -116,7 +128,49 @@ The agent config JSON is validated strictly: unknown top-level, `permissions` or
 - The `/agents` effort picker offers five values while the config validator accepts seven (`minimal` and `max` show up but cannot be picked).
 - A resumed transcript keeps showing the interrupted attempt (from the rollback marker) while the runtime continues from the last completed exchange; dangling tool blocks are marked "Interrupted before session was resumed".
 - Cancelling during a turn with a tool row still selected can leave `Esc` swallowed by the transcript (inferred).
-- At the recorded commit a config without `maxTokens` is rejected; an uncommitted edit relaxes that to optional for non-Anthropic models (inferred).
+- **`maxTokens` is mid-change.** At commit `9c6b0e2` a config without a top-level `maxTokens` was rejected and `cli.tsx` always supplied `4096`. The working tree makes it optional and defaults to `4096` only when the resolved model starts with `anthropic/`; otherwise `undefined` is passed and the OpenAI-compatible adapters omit the limit (`agent_loop/models/openai.ts`). Because the check uses the *resolved* model, `OTTO_MODEL=anthropic/...` also gets the fallback. On `--resume` the whole rule is bypassed: `agent_loop/utils/load.ts` uses the session header's `max_tokens`. The untracked `wiki-agent.json` has no top-level `maxTokens` and therefore only loads with the working-tree change.
+- A resumed session overrides `model`, `systemPrompt`, `maxTokens`, `generation` and `contextWindow` from its own header; `cli.tsx` re-supplies only `tools`, `subagents`, `contextWindow` and `guardrails`.
+- Switching the main model in `/agents` to one absent from `models.json` passes `contextWindow: undefined`, and `Agent.setModel` keeps the previous window, so the context meter and compaction use the old model's limit.
+- `/agents` reports "Saved to agent config · applies on next start", but a main-agent change applies from the next user message; only sub-agent edits wait for a restart.
+- A malformed or missing `models.json` fails silently (`cli.tsx` and `app.tsx` both catch): no context window and an empty model picker. No Anthropic or OpenAI entry exists in the list, so an Anthropic model started from a config has no context window unless the config sets one.
+- A sub-agent `skills` path that does not exist is not checked at startup; it fails when the `/agents` panel renders or the sub-agent runs (inferred for the render path).
+- `saveAgentModel` / `saveAgentEffort` re-serialise the whole config file with `JSON.stringify(config, null, 2)`, so hand formatting and key order are lost.
+
+## Failure paths
+
+Everything at startup is wrapped in one `try` in `tui/src/cli.tsx`: the `catch` prints the message with `console.error` and sets `process.exitCode = 1`, so the user sees one line and no stack trace. Throw sites, in reach order: bad CLI arguments (`cliPathsFromArgs`), no TTY, unreadable config (`Cannot load agent config ...`), unknown config or permissions or sub-agent keys, missing `model`/`systemPrompt`, invalid `maxTokens`/`contextWindow`/`generation`/`skills`/`builtInTools`, a sub-agent `permissions.ask` naming a tool outside its `builtInTools`, an invalid session file on `--resume`, `Model must use the format "provider/model"`, `Unknown model provider`, `Anthropic requires maxTokens`, a generation key the provider does not support, a missing skills folder, and sub-agent name errors.
+
+- An approval requested before `App` mounts resolves to `false`: the bridge defaults to `async () => false` and `App` replaces it in a `useEffect`.
+- Cancelling (`Ctrl+C`, or `Esc` when no panel is open and no tool row is selected) calls `runtime.abort(new Error("Cancelled"))`. Pending approvals resolve to refused, running tool blocks are marked `error` with "Cancelled", and queued messages go back to the input. `/exit` or `/quit` during a run cancels first.
+- The agent-loop side of these paths (retries, abort reason, guardrail refusals) is on [Invariants, failures and precedence](agent-loop/invariants-and-failures.md).
+
+## Relevant tests
+
+`cd tui && npm test` → `node --import tsx --test tests/*.test.ts` (the only working test script in the repository).
+
+- `tui/tests/agent-config.test.ts` — `--agent`/`--resume` parsing, validation errors, relative skill and playground resolution, permissions and the legacy `requireApproval` alias.
+- `tui/tests/session.test.ts` — `applyEvent`, parallel sub-agent blocks, `failRunningTools`, `loadTranscript` branch and child reload, the aborted rollback.
+- `tui/tests/stats-panel.test.ts`, `tui/tests/markdown.test.ts` — pure layout helpers.
+
+Not covered: `tui/src/app.tsx` and `tui/src/cli.tsx` (approvals, commands, cancel), `saveAgentModel` / `saveAgentEffort`, `loadModelOptions` / `modelContextWindow`, and a config without `maxTokens`. See [Testing](testing.md).
+
+## Where to make changes
+
+| Task | Files and symbols |
+|---|---|
+| Change startup defaults or precedence | `tui/src/cli.tsx` (model, context window, effort, `maxTokens`, session path) |
+| Change the config schema | `tui/src/agent-config.ts` `CliAgentConfig`, `loadAgentConfig`, `parseSubagents`, `parsePermissions` |
+| Change rendering of a turn | `tui/src/session.ts` `applyEvent`, `failRunningTools`, `loadTranscript`; `tui/src/app.tsx` `ChatSpace`, `ToolBox`, `SubagentPanel` |
+| Change approvals | `tui/src/app.tsx` `ApprovalPrompt` and the `ApprovalBridge` handler; strategies live in `agent_loop/utils/guardrails.ts` |
+| Add a slash command or key | `tui/src/app.tsx` input handling (`/exit`, `/quit`, `/agents`, `/stats`, `/compact`) |
+| Change the `/agents` panel | `tui/src/agent-info.tsx` `AgentsPanel` and `saveAgentModel` / `saveAgentEffort` in `agent-config.ts` |
+| Change what the loop does (not the UI) | `agent_loop/` — see [Invariants, failures and precedence](agent-loop/invariants-and-failures.md) |
+
+## Open questions
+
+- Whether a tool call can actually be issued before `App` mounts; the default deny bridge is a safety net that reading the code suggests is unreachable.
+- Whether Ink recovers from a throw inside `AgentsPanel` when a sub-agent's skills folder is missing (the throw happens during render).
+- `tui/ROADMAP.md` states "13 tests cover config parsing and session logic"; the four files declare 22.
 
 ## Related
 

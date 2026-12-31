@@ -3,9 +3,15 @@ title: Dashboards
 sources:
   - otto-frontend/src/pages/DashboardsPage.tsx
   - otto-frontend/src/pages/DashboardDetailPage.tsx
+last_commit: 9c6b0e2
 ---
 
 # Dashboards
+
+**Summary:** The dashboard pages, which show plans and tasks agents produced through the project-dashboard MCP tool.
+**Main code:** `otto-frontend/src/pages/DashboardsPage.tsx`, `otto-frontend/src/pages/DashboardDetailPage.tsx`
+**Parent:** [Web App](entry.md)
+**Related:** [Frontend](frontend.md), [Backend routes](backend-routes.md)
 
 ## Purpose
 
@@ -30,7 +36,12 @@ The dashboard pages show plans and tasks that agents have produced (via the proj
 
 - Dashboards are read-only in the UI — they are created and mutated by agents through the MCP tool, not by these pages.
 
-## Related
+## Relevant tests
 
-- [Frontend](frontend.md)
-- [Backend routes](backend-routes.md)
+None. See [Testing](../testing.md).
+
+## Where to make changes
+
+| Task | Files and symbols |
+|---|---|
+| Change what the dashboards show | `otto-frontend/src/pages/DashboardsPage.tsx`, `DashboardDetailPage.tsx`, and the backend side `otto-backend/src/routes/dashboards.ts` (separate database `project_dashboard`) |

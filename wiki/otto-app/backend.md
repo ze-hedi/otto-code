@@ -12,9 +12,15 @@ sources:
   - otto-backend/src/services/pod-proxy.ts
   - otto-backend/src/routes/runtime.ts
   - otto-backend/src/routes/internal.ts
+last_commit: 9c6b0e2
 ---
 
 # Backend
+
+**Summary:** The backend is an Express control plane on port 4000: it keeps projects, agents, workflows and their versions in MongoDB and never runs an agent itself. Per project it creates one Kubernetes Deployment and Service per role and reverse-proxies HTTP and SSE requests to them.
+**Main code:** `otto-backend/src/index.ts`, `otto-backend/src/env.ts`, `otto-backend/src/db/mongo.ts`, `otto-backend/src/types.ts`, `otto-backend/src/services/agent-manager.ts`, `otto-backend/src/services/versions.ts`, `otto-backend/src/services/workflow-store.ts`, `otto-backend/src/services/orchestrator.ts`
+**Parent:** [Web App](entry.md)
+**Related:** [Backend routes](backend-routes.md), [Backend workflows](backend-workflows.md), [Web App](entry.md), [RawPiAgent](../agents/raw-pi-agent.md)
 
 ## Purpose
 
@@ -71,6 +77,23 @@ Environment: `PORT` (4000), `MONGO_URI`, `RUNTIME_TOKEN`, `CONTROL_PLANE_URL`, `
 - An agent's `config.playground` cannot be changed by an update or a restore; cloning is the way to move an agent between projects.
 - A restore or an update deactivates the agent in its pod, so the pod reloads the new config on the next request.
 - Deleting a session is delegated to the pod, because the pod is the only writer of the sessions' `meta.json`.
+
+## Failure paths
+
+There is no error-handling middleware: a route without its own `try/catch` leaves a Mongo failure or a `TypeError` from a missing body to Express's default 500, while the `fail()` helper in `routes/runtime.ts` answers 502 for orchestrator errors. Full status table: [Contracts and recipes](contracts-and-recipes.md).
+
+## Relevant tests
+
+None. `otto-backend/` has no test file and no `test` script. See [Testing](../testing.md).
+
+## Where to make changes
+
+| Task | Files and symbols |
+|---|---|
+| Change pod creation, scale or readiness | `otto-backend/src/services/orchestrator.ts` (`start`, `deploymentSpec`, `waitReady`) |
+| Change what the proxy forwards | `otto-backend/src/services/pod-proxy.ts` (`proxy`, `forwardTo`, `podResponse`) |
+| Add a route or change a mount | `otto-backend/src/index.ts` (mount table), then the router file in `routes/` |
+| Change versions | `otto-backend/src/services/versions.ts`, `services/agent-manager.ts`, `services/workflow-store.ts` |
 
 ## Related
 

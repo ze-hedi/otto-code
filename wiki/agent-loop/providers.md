@@ -8,9 +8,15 @@ sources:
   - agent_loop/models/openrouter.ts
   - agent_loop/models/usage.ts
   - agent_loop/utils/configs.ts
+last_commit: 9c6b0e2
 ---
 
 # Providers
+
+**Summary:** Every provider sits behind one interface, `ModelApi` (`set_config`, `set_sys_prompt`, `set_tool`, `stream`), so retries, logging, tools, compaction and events all live above it. A new provider only has to produce the `StreamEvent` union.
+**Main code:** `agent_loop/models/model.ts`, `agent_loop/models/anthropic.ts`, `agent_loop/models/openai.ts`, `agent_loop/models/deepseek.ts`, `agent_loop/models/openrouter.ts`, `agent_loop/models/usage.ts`, `agent_loop/utils/configs.ts`
+**Parent:** [Agent loop](entry.md)
+**Related:** [Agent loop](entry.md), [Core loop](core-loop.md), [Compaction and stats](compaction-and-stats.md), [PiAgent](../agents/pi-agent.md)
 
 ## Purpose
 
@@ -61,6 +67,25 @@ DeepSeek and OpenRouter are thin subclasses of the OpenAI-compatible adapter: th
 - `import "dotenv/config"` in `models/model.ts` makes loading the repo `.env` a side effect of importing the provider layer.
 - A base URL cannot be configured from `ModelConfig` or an environment variable; it is hard-coded in the adapter subclass.
 - Usage numbers that are negative or non-integer cause the whole usage event to be dropped; the published model list and context windows live in the TUI's `models.json`, not here.
+
+## Failure paths
+
+A provider failure is wrapped in `ProviderError`; `authentication` and `request` fail immediately while `rate_limit`, `server`, `timeout` and `connection` are retried. Anthropic throws `Anthropic requires maxTokens` and `thinking budgetTokens must be less than maxTokens` from `set_config`. OpenAI-compatible adapters send no output limit when `maxTokens` is undefined. See [Invariants, failures and precedence](invariants-and-failures.md).
+
+## Relevant tests
+
+- `agent_loop/tests/usage.test.ts` — usage normalisation across four providers and `stream_options.include_usage`.
+- `agent_loop/tests/errors.test.ts` — status-to-code mapping for openai and anthropic, OpenRouter metadata in the message.
+- `agent_loop/tests/loop.test.ts` — Anthropic native tool blocks and DeepSeek `reasoning_content` forwarding.
+
+## Where to make changes
+
+| Task | Files and symbols |
+|---|---|
+| Add a provider | new class in `agent_loop/models/`, register in `agent_loop/agent.ts` `modelApi`; implement `ModelApi` |
+| Change a request parameter | the adapter's `stream` / `set_config` (`agent_loop/models/openai.ts`, `anthropic.ts`) from `agent_loop/utils/configs.ts` |
+| Change usage normalisation | `agent_loop/models/usage.ts`, consumed by `agent_loop/utils/stats.ts` |
+| Change generation-setting validation | `agent_loop/utils/configs.ts` `validateGenerationSettings` |
 
 ## Related
 

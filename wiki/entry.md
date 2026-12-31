@@ -6,75 +6,72 @@ sources:
   - tui/
   - otto-backend/
   - otto-frontend/
-last_commit: 8989b409e4a17f8bcecd8940e7b22aa3ee02cad7
+  - runtime/
+  - observability/
+  - common/
+  - observability_tool/
+last_commit: 9c6b0e2
 last_updated: 2026-12-31
-ignored:
-  - "*.db"
-  - "*.swp"
-  - ".env*"
-  - ".gitignore"
-  - "node_modules/**"
-  - ".claude/**"
-  - ".github/**"
-  - ".otto-sessions/**"
-  - "docs/**"
-  - "examples/**"
-  - "mcp/**"
-  - "slack-clone/**"
-  - "tests/**"
-  - "otto-backend/*.jsonl"
-  - "otto-backend/.otto-sessions/**"
-  - "otto-backend/memory.db"
-  - "otto-backend/package.json"
-  - "otto-backend/package-lock.json"
-  - "otto-backend/tsconfig.json"
-  - "otto-frontend/.com.microsoft.*"
-  - "otto-frontend/.gitignore"
-  - "otto-frontend/.oxlintrc.json"
-  - "otto-frontend/.vscode-cpptools*/**"
-  - "otto-frontend/README.md"
-  - "otto-frontend/dist/**"
-  - "otto-frontend/package.json"
-  - "otto-frontend/package-lock.json"
-  - "otto-frontend/public/**"
-  - "otto-frontend/src/**/*.css"
-  - "otto-frontend/src/assets/**"
-  - "otto-frontend/tsconfig*.json"
-  - "storage/**"
-  - "package.json"
-  - "package-lock.json"
-  - "tsconfig.json"
-  - "README.md"
-  - "TOOL_EXECUTION_GUIDE.md"
-  - "to-rethink.md"
-  - "result.txt"
-  - "quick-start.ts"
+uncommitted:
+  - coding-agent.json
+  - tui/README.md
+  - tui/src/agent-config.ts
+  - tui/src/cli.tsx
+  - wiki-agent.json (untracked)
+not_documented:
+  - mcp/**
+  - examples/**
+  - tests/**
+  - slack-clone/**
+  - specs/**
+  - storage/**, storage_postgre/** (local database data)
+  - node_modules/**, otto-frontend/dist/**
 ---
 
-# Otto Code
+# Otto Code wiki
 
-Otto Code is an agentic platform for running coding agents from a terminal or a browser. It contains two independent agent implementations — one built on the Pi coding agent SDK (`@mariozechner/pi-coding-agent`) and one written from scratch — plus a terminal UI, an Express control plane, a React web UI, and the per-project runtime pods that do the actual agent work.
+**Commit:** 9c6b0e2
+**Last updated:** 2026-12-31
 
-This wiki documents four parts of the repository: the `agents/` folder (the Pi-SDK building blocks), the `agent_loop/` folder (the from-scratch loop and everything it ships with), the `tui/` folder (the terminal UI that drives `agent_loop/`), and the web app (`otto-backend/` + `otto-frontend/`). Other parts of the repository — the `runtime/` and `observability/` pod servers, the MCP servers, the examples and the `specs/` planning documents — are not yet documented here.
+## Overview
 
-## How to run
+Otto Code is an agentic platform for running coding agents from a terminal or a browser. It holds **two independent agent implementations** — `agents/`, built on the Pi coding agent SDK, and `agent_loop/`, written from scratch on the raw OpenAI and Anthropic clients — plus an Ink terminal UI that drives the second, and a web product (Express control plane, React SPA, one Kubernetes pod per project) that runs the first.
 
-- **Terminal UI:** `cd tui && npm install`, then `npm start`, or `npm link` and run `otto` with `--agent coding-agent.json` from the project you want the agent to work in. Sessions are written to `.otto-sessions/`; a provider API key is needed in the repo-root `.env`.
-- **Web app:** `cd otto-backend && npm install && npm run dev` starts Express on port 4000 against MongoDB (`MONGO_URI`); `cd otto-frontend && npm install && npm run dev` starts the Vite dev server, which calls `http://${OTTO_NODE_ADDR}`. Agent execution is delegated to a Kubernetes pod per project, so the backend needs a cluster (see [Backend](otto-app/backend.md)).
-- **Shared:** `npm install` at the repository root, then `npm run build` or `npm run typecheck`, and `npm run example:*` for the Pi-SDK examples (they need an Anthropic API key).
+The two stacks share no code, no types and no session format. `agent_loop/` is imported only by `tui/`; the web product runs entirely on `agents/`. Anything that assumes one agent implementation, one workflow engine or one session store will be wrong — see [Architecture](architecture.md) for the inventory of duplicates.
 
-## Parts
+Everything here was verified against the code at commit `9c6b0e2`. The working tree also carries uncommitted edits to `tui/src/agent-config.ts` and `tui/src/cli.tsx` (making `maxTokens` optional) plus a new untracked `wiki-agent.json`; those are described as "working tree" wherever they matter, and the committed behaviour is stated alongside.
 
-- [Agents](agents/entry.md) — the Pi-SDK building blocks: the core agent, sub-agents, MCP, workflows.
-- [Agent loop](agent-loop/entry.md) — the from-scratch loop: providers, tools and permissions, skills, MCP, sessions, compaction, patterns.
-- [TUI](tui.md) — the terminal UI: startup and config, transcript rendering, approvals, `/agents` and `/stats` panels.
-- [Web App](otto-app/entry.md) — the Express/Mongo control plane and the React frontend for projects, agents, chat, workflows, knowledge graphs and observability.
-- [Configuration](configuration.md) — which file or environment variable controls what.
+## Main flow
 
-## How the parts connect
+1. A user starts the terminal UI: `tui/bin/otto.js` loads `tui/src/cli.tsx`, which parses `--agent` / `--resume`, resolves the model, and builds an `AgentRuntime` from `agent_loop/` ([TUI](tui.md)).
+2. `AgentRuntime.chat()` opens a checkpoint in the session log, then calls `Agent.stream()` ([Core loop](agent-loop/core-loop.md)).
+3. `Agent` talks to a provider adapter in `agent_loop/models/`, retrying retryable failures and recording every node to the session ([Providers](agent-loop/providers.md), [Sessions and storage](agent-loop/sessions-and-storage.md)).
+4. Tool calls are validated, passed through `Guardrails` for approval, executed (`read`/`write`/`edit`/`bash`, sub-agents, MCP tools) and optionally withheld from the model ([Tools and permissions](agent-loop/tools-and-permissions.md), [Skills and MCP](agent-loop/skills-and-mcp.md), [Patterns](agent-loop/patterns.md)).
+5. Near the context limit the loop replaces older messages with a summary checkpoint, and `SessionMetrics` feeds the TUI's stats panel ([Compaction and stats](agent-loop/compaction-and-stats.md)).
+6. In the web product, the browser calls the Express backend, which ensures the project's pod exists and proxies the request to it ([Backend](otto-app/backend.md), [Backend routes](otto-app/backend-routes.md)).
+7. The `runtime` pod builds a `RawPiAgent` from `agents/` and streams its events back over SSE; the `observability` pod runs eval jobs over the same session files ([Pod servers](otto-app/pods.md)).
+8. Durable metadata lives in MongoDB behind the backend, and the pods reach it only through the bearer-guarded `/internal` routes ([Contracts and recipes](otto-app/contracts-and-recipes.md)).
 
-The two agent implementations are separate and share no code. The [`agents/`](agents/entry.md) folder wraps the Pi SDK: `PiAgent` is the base class, [`RawPiAgent`](agents/raw-pi-agent.md) takes full control of the system prompt, [`Workflow`](agents/workflow.md) builds a graph of `RawPiAgent`s, and [`mcp-bridge`](agents/mcp-bridge.md) is the low-level MCP client. That folder is what the [runtime](otto-app/backend.md) pods use, and therefore what the web app runs.
+## Summary
 
-The [`agent_loop/`](agent-loop/entry.md) folder is a self-contained loop with its own provider adapters, tool set, permission checks, session files and compaction. It is imported only by the [TUI](tui.md), which drives one `AgentRuntime` and renders its events.
+| Page | What it covers | Read it when |
+|---|---|---|
+| [Architecture](architecture.md) | Module map, dependency graph, entry points, state ownership, coverage map | Before opening any other page; when you need to know which directory owns a behaviour |
+| [Configuration](configuration.md) | Every setting, its default, where it is read, and precedence | When a value is not what you expected, or you are adding a variable or config field |
+| [Testing](testing.md) | Test inventory, how to run each suite, what has no test, stale scripts | Before changing anything, and when you need a signal that a change works |
+| [Glossary](glossary.md) | Repository terms and where each is defined | When a symbol or domain word in another page is unfamiliar |
+| [Agents](agents/entry.md) | The Pi-SDK stack: `PiAgent`, `RawPiAgent`, sub-agents, workflows, events, MCP bridge, config types | When touching what the web app and pods run |
+| [Agent loop](agent-loop/entry.md) | The from-scratch loop: providers, tools, permissions, skills, MCP, sessions, compaction, patterns | When touching what the terminal UI runs |
+| [Invariants, failures and precedence](agent-loop/invariants-and-failures.md) | Session-file invariants, retry/abort/validation failure paths, resume precedence | Before changing `agent_loop/` internals or debugging a resumed session |
+| [TUI](tui.md) | Startup and config, transcript rendering, approvals, `/agents` and `/stats` | When changing the terminal UI or its agent config file |
+| [Web App](otto-app/entry.md) | The control plane, the React frontend, the pod servers | When changing anything in the browser product |
+| [Pod servers](otto-app/pods.md) | `runtime`, `observability` and the shared `common/` skeleton: routes, env, data flow | When a pod misbehaves or you add a pod route |
+| [Contracts and recipes](otto-app/contracts-and-recipes.md) | Proxy, orchestrator and `/internal` contracts, error statuses, task→file recipes | Before changing a route, the proxy, pod orchestration or the session filename scheme |
 
-The [web app](otto-app/entry.md) sits on top of the Pi-SDK side. Its [backend](otto-app/backend.md) keeps configuration and metadata in MongoDB, creates one Kubernetes pod per project to run that project's agents and workflows, and reverse-proxies HTTP and SSE requests to it; the pods call back on internal routes because they have no database access. The [frontend](otto-app/frontend.md) renders the backend's REST and SSE endpoints and lets users build workflow graphs visually.
+## Where to start
+
+- To understand how the pieces fit together, read [Architecture](architecture.md).
+- To change the terminal agent (tools, approval, compaction, prompts), read [Agent loop](agent-loop/entry.md) and [Invariants, failures and precedence](agent-loop/invariants-and-failures.md).
+- To change what the web app runs, read [Agents](agents/entry.md), then [Pod servers](otto-app/pods.md).
+- To add or change an API route, read [Contracts and recipes](otto-app/contracts-and-recipes.md) first — the pod path, the backend forward and the `/internal` callback must change together.
+- To run or add tests, read [Testing](testing.md).

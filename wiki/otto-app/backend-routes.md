@@ -5,9 +5,15 @@ sources:
   - otto-backend/src/routes/projects.ts
   - otto-backend/src/routes/dashboards.ts
   - otto-backend/src/routes/workflow-store.ts
+last_commit: 9c6b0e2
 ---
 
 # Backend routes
+
+**Summary:** The Express routers that make up the backend's HTTP API: agent CRUD and streaming chat, project and dashboard persistence, and workflow-document storage, each mounted by `src/index.ts` under a top-level path.
+**Main code:** `otto-backend/src/routes/agents.ts`, `otto-backend/src/routes/projects.ts`, `otto-backend/src/routes/dashboards.ts`, `otto-backend/src/routes/workflow-store.ts`
+**Parent:** [Web App](entry.md)
+**Related:** [Backend](backend.md), [Backend workflows](backend-workflows.md), [Frontend chat](frontend-chat.md)
 
 ## Purpose
 
@@ -75,8 +81,19 @@ The routers are thin: they parse the request, call into `agent-manager` / `db/mo
 - The dashboard database name (`project_dashboard`) is a different database from the main `otto_web` database.
 - `POST /agents/:id/chat` returns HTTP `409` if the agent is already streaming; the frontend relies on this to prevent double-sends.
 
-## Related
+## Failure paths
 
-- [Backend](backend.md)
-- [Backend workflows](backend-workflows.md)
-- [Frontend chat](frontend-chat.md)
+Routers differ in whether they catch their own errors; anything uncaught becomes a 500 from Express's default handler, and pod failures become 502 only on the paths that use `proxy()`. The three copies of the agent routes have diverged — see the divergence table in [Contracts and recipes](contracts-and-recipes.md) before editing one.
+
+## Relevant tests
+
+None. See [Testing](../testing.md).
+
+## Where to make changes
+
+| Task | Files and symbols |
+|---|---|
+| Add or change an agent API | `otto-backend/src/routes/agents.ts` and the pod handler in `runtime/src/routes.ts`; the path must match on both sides |
+| Change project or dashboard data | `otto-backend/src/routes/projects.ts`, `routes/dashboards.ts` |
+| Change workflow documents | `otto-backend/src/routes/workflow-store.ts`, `services/workflow-store.ts` |
+| Change what pods may read or write | `otto-backend/src/routes/internal.ts` **and** `common/control-plane.ts` |

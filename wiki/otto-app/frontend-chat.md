@@ -4,9 +4,15 @@ sources:
   - otto-frontend/src/pages/ChatPage.tsx
   - otto-frontend/src/pages/WorkflowChatPanel.tsx
   - otto-frontend/src/components/SessionStatsPanel.tsx
+last_commit: 9c6b0e2
 ---
 
 # Frontend chat
+
+**Summary:** The components that render streaming agent conversations: `ChatPage` for one-on-one chat, `WorkflowChatPanel` for the same experience inside the workflow builder, and `SessionStatsPanel` shared by both.
+**Main code:** `otto-frontend/src/pages/ChatPage.tsx`, `otto-frontend/src/pages/WorkflowChatPanel.tsx`, `otto-frontend/src/components/SessionStatsPanel.tsx`
+**Parent:** [Web App](entry.md)
+**Related:** [Frontend](frontend.md), [Workflow builder](frontend-workflow-builder.md), [Backend routes](backend-routes.md)
 
 ## Purpose
 
@@ -42,8 +48,18 @@ These components render streaming agent conversations. `ChatPage` is the one-on-
 - `WorkflowChatPanel` reuses `SessionStatsPanel`, which calls `/agents/:id/stats`. That endpoint looks up the agent-manager's active agents, not workflow agents, so stats for workflow agents may show as "not running".
 - Reconnecting relies on the backend's in-memory busy state; if the backend restarts mid-run, there is nothing to reconnect to.
 
-## Related
+## Failure paths
 
-- [Frontend](frontend.md)
-- [Workflow builder](frontend-workflow-builder.md)
-- [Backend routes](backend-routes.md)
+A non-2xx response to `POST /chat` is turned into an error shown as a text part; a stream error is only logged, and there is no reconnect after the one-shot resume on mount (`/messages`, then `/status`, then `/events` if the agent is busy). The SSE parser breaks out of its inner loop on `agent_idle` but keeps reading until the server ends the stream.
+
+## Relevant tests
+
+None. See [Testing](../testing.md).
+
+## Where to make changes
+
+| Task | Files and symbols |
+|---|---|
+| Change how an event is rendered | `otto-frontend/src/pages/ChatPage.tsx` (`processSSEStream`, message parts) and the parallel handler in `WorkflowChatPanel.tsx` |
+| Change stats display | `otto-frontend/src/components/SessionStatsPanel.tsx` |
+| Add an event type | `agents/pi-agent-utils.ts` first — the frontend can only render what the pod sends (`Contracts and recipes`) |

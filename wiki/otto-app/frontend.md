@@ -13,9 +13,15 @@ sources:
   - otto-frontend/src/pages/CreateAgentForm.tsx
   - otto-frontend/src/pages/EditAgentForm.tsx
   - otto-frontend/src/pages/HomePage.tsx
+last_commit: 9c6b0e2
 ---
 
 # Frontend
+
+**Summary:** The React 19 + Vite single-page app: create projects and agents, manage sessions, and navigate into the chat, workflow-builder, dashboard and knowledge-graph views. All data comes from the backend at `http://${process.env.OTTO_NODE_ADDR}`.
+**Main code:** `otto-frontend/vite.config.ts`, `otto-frontend/index.html`, `otto-frontend/src/main.tsx`, `otto-frontend/src/App.tsx`, `otto-frontend/src/components/AgentFormContent.tsx`, `otto-frontend/src/pages/ProjectsPage.tsx`, `otto-frontend/src/pages/CreateProjectForm.tsx`, `otto-frontend/src/pages/ProjectHomePage.tsx`
+**Parent:** [Web App](entry.md)
+**Related:** [Frontend chat](frontend-chat.md), [Workflow builder](frontend-workflow-builder.md), [Backend routes](backend-routes.md)
 
 ## Purpose
 
@@ -54,8 +60,19 @@ The frontend is a React 19 + Vite single-page app that provides the browser UI f
 - `HomePage.tsx` is dead code — it is not wired into the router and its links point to removed routes.
 - `AgentFormContent` hardcodes the built-in tool list and the model list, so the UI only exposes those options even though the backend accepts arbitrary values.
 
-## Related
+## Failure paths
 
-- [Frontend chat](frontend-chat.md)
-- [Workflow builder](frontend-workflow-builder.md)
-- [Backend routes](backend-routes.md)
+Every URL is built from one build-time constant, so a wrong `OTTO_NODE_ADDR` breaks every call at once and needs a rebuild. A failed pod request surfaces as the backend's 502 text; a dropped SSE stream leaves the chat page busy until it remounts. `RuntimeGate.tsx` starts a pod once per role and caches success forever, so a pod stopped later is only restarted by the next proxied call.
+
+## Relevant tests
+
+None; there is no test runner, no `@testing-library` and no `jsdom` dependency here. See [Testing](../testing.md).
+
+## Where to make changes
+
+| Task | Files and symbols |
+|---|---|
+| Change the backend address | `otto-frontend/vite.config.ts` (`define`) and `src/env.d.ts`; rebuild required |
+| Add a page or route | `src/App.tsx` |
+| Change the model list offered in forms | `src/models.ts` — the model must also exist in `runtime/models.json` |
+| Change how pods are started from the UI | `src/components/RuntimeGate.tsx` |

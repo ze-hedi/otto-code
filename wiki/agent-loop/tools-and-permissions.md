@@ -7,9 +7,15 @@ sources:
   - agent_loop/utils/file-locks.ts
   - agent_loop/utils/messages.ts
   - agent_loop/agent.ts
+last_commit: 9c6b0e2
 ---
 
 # Tools and permissions
+
+**Summary:** `createCodingTools` returns the four local tools (`read`, `write`, `edit`, `bash`), `Guardrails` can refuse a call before it runs or withhold its result after, and the approval decision is supplied by the host so the loop stays UI-agnostic.
+**Main code:** `agent_loop/utils/tools.ts`, `agent_loop/utils/guardrails.ts`, `agent_loop/utils/bash-rules.ts`, `agent_loop/utils/file-locks.ts`, `agent_loop/utils/messages.ts`, `agent_loop/agent.ts`
+**Parent:** [Agent loop](entry.md)
+**Related:** [Agent loop](entry.md), [Core loop](core-loop.md), [Skills and MCP](skills-and-mcp.md), [TUI](../tui.md)
 
 ## Purpose
 
@@ -80,6 +86,28 @@ Matching is plain string comparison, not regex or globs: allow entries are whole
 - A blocked result with no reason reaches the model as just `Tool execution refused.` — `allowExecution` normalizes a `false` verdict to an empty object.
 - `allowContext` also runs for validation failures, so a strategy can withhold "unknown tool" errors too.
 - The "always" memory lives in the strategy instance; `bashPrefix` returns `undefined` for an empty command, in which case nothing is remembered and the same call asks again.
+
+## Failure paths
+
+Validation, unknown tools and bad arguments become `tool_result` errors the model can read, never thrown errors; a guardrail refusal returns `status: "blocked"`; a lock conflict throws inside the tool and becomes a tool error naming the holder. A guardrail strategy that throws a non-abort error after the tool ran loses the result entirely. Details: [Invariants, failures and precedence](invariants-and-failures.md).
+
+## Relevant tests
+
+- `agent_loop/tests/approval.test.ts` — bash rules deciding before the user is asked, deny without asking, refusal message passthrough, "always allow".
+- `agent_loop/tests/bash-rules.test.ts` — command splitting, whole-word prefix matching, wrappers and redirects forcing `ask`, deny anywhere.
+- `agent_loop/tests/tools.test.ts` — `read` caps and offsets, `edit` uniqueness, `bash` exit marker, `FileLocks` claim/conflict/`releaseAll`.
+- `agent_loop/tests/subagents.test.ts` — per-subagent guardrails.
+- Not covered: `ApprovalBridge` and the TUI popup (`tui/src/app.tsx`).
+
+## Where to make changes
+
+| Task | Files and symbols |
+|---|---|
+| Add or change a built-in tool | `agent_loop/utils/tools.ts` `createCodingTools`, plus the per-call timeout/limits |
+| Change refusal or disclosure rules | `agent_loop/utils/guardrails.ts` `Guardrails`, `UserApprovalStrategy` |
+| Change bash prefix matching | `agent_loop/utils/bash-rules.ts` `bashParts`, `bashPrefix`, `bashVerdict` |
+| Change file locking | `agent_loop/utils/file-locks.ts`, wiring in `agent_loop/patterns/subagents.ts` and `agent_loop/agent.ts` |
+| Change the approval UI | `tui/src/app.tsx` `ApprovalPrompt` and the `ApprovalBridge` handler |
 
 ## Related
 

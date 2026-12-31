@@ -7,9 +7,15 @@ sources:
   - agent_loop/utils/errors.ts
   - agent_loop/utils/messages.ts
   - agent_loop/utils/history.ts
+last_commit: 9c6b0e2
 ---
 
 # Core loop
+
+**Summary:** `Agent` makes one streaming provider request and runs the tools it asked for; `AgentRuntime` owns everything that spans rounds — history, summary, message snapshot, metrics and abort controllers. Everything a UI sees arrives as an `AgentEvent`.
+**Main code:** `agent_loop/agent.ts`, `agent_loop/utils/runtime.ts`, `agent_loop/utils/events.ts`, `agent_loop/utils/errors.ts`, `agent_loop/utils/messages.ts`, `agent_loop/utils/history.ts`
+**Parent:** [Agent loop](entry.md)
+**Related:** [Agent loop](entry.md), [Providers](providers.md), [Sessions and storage](sessions-and-storage.md), [Compaction and stats](compaction-and-stats.md)
 
 ## Purpose
 
@@ -77,9 +83,22 @@ runtime.chat() in utils/runtime.ts
 - A listener that throws aborts the run and rolls back the partial history, but a closing `turn_end` and `agent_end` are still attempted with the original error.
 - Event order is fixed: `agent_start`, then per round `turn_start`, content and `tool_call` events, `tool_execution_start`, `tool_execution_update`*, `tool_result`, `turn_end`; and finally `finish` then `agent_end`.
 
-## Related
+## Failure paths
 
-- [Agent loop](entry.md)
-- [Providers](providers.md)
-- [Sessions and storage](sessions-and-storage.md)
-- [Compaction and stats](compaction-and-stats.md)
+Provider failures become a `ProviderError` and are retried only while no event has been yielded; tool failures never propagate (they become a `tool_result` with `status: "error"`); a listener that throws aborts the run. On abort the caller receives `signal.reason`, not the wrapped error. The full table of what the caller receives, and the abort, retry and listener rules, are on [Invariants, failures and precedence](invariants-and-failures.md).
+
+## Relevant tests
+
+- `agent_loop/tests/loop.test.ts` — 15-event order, parallel batch trace, `terminate`, abort, `chat` vs `execute`.
+- `agent_loop/tests/errors.test.ts` — retry tuples, per-attempt timeout, tool failure shapes, rollback on a throwing listener.
+- `agent_loop/tests/switch-model.test.ts` — `setModel` / `setEffort` and the deferred switch.
+
+## Where to make changes
+
+| Task | Files and symbols |
+|---|---|
+| Change the round loop or event order | `agent_loop/utils/runtime.ts` `AgentRuntime.rounds`, `batches`, `collect`, `dispatch` |
+| Change retry or error classification | `agent_loop/agent.ts` `providerStream`, `agent_loop/utils/errors.ts` `ProviderError`, `RETRYABLE_CODES` |
+| Change what the model sees for a tool outcome | `agent_loop/utils/messages.ts` `toolReply`, `ChatExchange` |
+| Change validation of settings | `agent_loop/utils/configs.ts` `validateModelConfig`, `validateGenerationSettings` |
+| Change history conversion on a model switch | `agent_loop/utils/history.ts` `convertHistory` |

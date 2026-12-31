@@ -4,9 +4,15 @@ sources:
   - agents/workflow.ts
   - agents/workflow-interface.ts
   - agents/workflow-types.ts
+last_commit: 9c6b0e2
 ---
 
 # Workflow
+
+**Summary:** The workflow engine runs agents as a directed acyclic graph. Agent nodes do the work, interface nodes (delegate, forward, accumulate, route) move results between them, and a topological sort fixes the order.
+**Main code:** `agents/workflow.ts`, `agents/workflow-interface.ts`, `agents/workflow-types.ts`
+**Parent:** [Agents](entry.md)
+**Related:** [RawPiAgent](raw-pi-agent.md), [Config & types](config-and-types.md), [PiAgent](pi-agent.md)
 
 ## Purpose
 
@@ -50,6 +56,18 @@ The workflow engine orchestrates multiple agents as a directed acyclic graph (DA
 - The method name `buildWorfklowAgents` contains a typo ("worfklow").
 - Interfaces record results by wrapping the interface tool's `execute`; if the agent never calls the interface tool, the downstream agent is skipped ("no results on predecessor interface").
 - Level-1 agent count must exactly match the number of `lvl_1_inputs`, or `run` throws.
+
+## Relevant tests
+
+None in automated form. `examples/workflow-test.ts` is the only script that builds a `Workflow`, and it passes one constructor argument where the constructor requires three. Note that `agent_loop/tests/workflow.test.ts` covers a different engine, `agent_loop/patterns/workflow.ts`. See [Testing](../testing.md).
+
+## Where to make changes
+
+| Task | Files and symbols |
+|---|---|
+| Change graph execution or ordering | `agents/workflow.ts` (`buildExecutionQueue`, execution queue), `agents/workflow-interface.ts` |
+| Change how a pod compiles or runs a workflow | `runtime/src/workflow-manager.ts`, `runtime/src/workflow-routes.ts`, and the backend half `otto-backend/src/services/workflow-manager.ts` |
+| Change the stored graph shape | `otto-backend/src/types.ts` (`WorkflowContent`), which is also what `workflow_versions` versions |
 
 ## Related
 

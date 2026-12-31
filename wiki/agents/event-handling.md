@@ -2,9 +2,15 @@
 title: Event handling
 sources:
   - agents/pi-agent-utils.ts
+last_commit: 9c6b0e2
 ---
 
 # Event handling
+
+**Summary:** Converts the SDK's `AgentSessionEvent` stream into something a consumer can display: `handleEventWithClient` for Server-Sent Events to a browser and `handleEvent` for a colored terminal transcript.
+**Main code:** `agents/pi-agent-utils.ts`
+**Parent:** [Agents](entry.md)
+**Related:** [PiAgent](pi-agent.md), [Sub-agents](sub-agents.md)
 
 ## Purpose
 
@@ -32,6 +38,15 @@ This module converts the SDK's `AgentSessionEvent` stream into something a consu
 - Sub-agent events are only surfaced when a tool's `partialResult.details` has both `subagentEvent` and `event` set (see [sub-agents](sub-agents.md)).
 - `handleEvent` uses a module-level `_inThinking` flag to print the `[thinking]` header once per thinking block.
 
+## Relevant tests
+
+None. The event mapping used by the pods is `handleEventWithClient` in this file; `agent_loop/utils/events.ts` is a second, divergent mapper used only by Stack B. Adding an event to one is invisible in the other. See [Testing](../testing.md).
+
+## Where to make changes
+
+| Task | Files and symbols |
+|---|---|
+| Add an event shown in the browser | `agents/pi-agent-utils.ts` `handleEventWithClient`, then the SSE writers in `runtime/src/routes.ts`, `runtime/src/workflow-routes.ts`, `runtime/src/subagents.ts`, and the parser in `otto-frontend/src/pages/ChatPage.tsx` |
 ## Related
 
 - [PiAgent](pi-agent.md) — the agent whose events these handlers consume.

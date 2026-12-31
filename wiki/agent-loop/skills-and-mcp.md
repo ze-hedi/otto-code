@@ -7,9 +7,15 @@ sources:
   - agent_loop/run_deepseek.ts
   - skills/frontend/SKILL.md
   - skills/web-design/SKILL.md
+last_commit: 9c6b0e2
 ---
 
 # Skills and MCP
+
+**Summary:** Skills and MCP are the two ways to give the loop capabilities it does not ship with: a skill is a folder of instructions advertised in the system prompt, while an MCP server contributes real tools discovered up front.
+**Main code:** `agent_loop/utils/skills.ts`, `agent_loop/utils/mcp.ts`, `agent_loop/agent.ts`, `agent_loop/run_deepseek.ts`, `skills/frontend/SKILL.md`, `skills/web-design/SKILL.md`
+**Parent:** [Agent loop](entry.md)
+**Related:** [Agent loop](entry.md), [Tools and permissions](tools-and-permissions.md), [TUI](../tui.md), [MCP bridge](../agents/mcp-bridge.md)
 
 ## Purpose
 
@@ -66,6 +72,25 @@ MCP is **not** part of `AgentSettings`: the caller discovers the tools and passe
 - The TUI has no MCP setting, so MCP is reachable from `agent_loop/` but not from the shipped TUI (inferred from the absence of any MCP key in the TUI config).
 - MCP tools are sequential (no `executionMode`) and have no `promptSnippet`, so they appear with the default `<name>: <description>` line in the prompt.
 - Sub-agent `permissions.ask` entries must name tools from the sub-agent's `builtInTools`, which can never include an MCP tool name (inferred from the two code paths in the TUI validator).
+
+## Failure paths
+
+Skill loading is synchronous and strict: a missing `SKILL.md`, a malformed front-matter line, a non-kebab-case name, a missing description or a duplicate name throws during `new Agent(...)`. MCP: `connectMcpServer` closes the client and rethrows; `createMcpTools` closes every bridge already opened before rethrowing; later tool failures are ordinary tool errors; calling a tool after `close()` throws `MCP server <name> is closed`. See [Invariants, failures and precedence](invariants-and-failures.md).
+
+## Relevant tests
+
+- `agent_loop/tests/skills.test.ts` — metadata in the prompt (body excluded), session header, three load errors.
+- `agent_loop/tests/mcp.test.ts` — namespacing, execution outcomes, guardrail block, cleanup after failed discovery — with an injected fake bridge.
+- Not covered: `connectMcpServer` (`agent_loop/utils/mcp.ts`) and the Stack A bridge `agents/mcp-bridge.ts`.
+
+## Where to make changes
+
+| Task | Files and symbols |
+|---|---|
+| Change skill parsing or prompt rendering | `agent_loop/utils/skills.ts` `loadSkills`, `skillSystemPrompt` |
+| Change MCP connection rules | `agent_loop/utils/mcp.ts` `connectMcpServer`, `createMcpTools` |
+| Change how MCP tools look to the model | `agent_loop/utils/mcp.ts` namespacing and schema checks |
+| Change the skill folders the TUI loads | `coding-agent.json` `skills`, validated by `tui/src/agent-config.ts` `loadAgentConfig` |
 
 ## Related
 

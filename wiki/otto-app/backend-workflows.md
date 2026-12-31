@@ -3,9 +3,15 @@ title: Backend workflows
 sources:
   - otto-backend/src/services/workflow-manager.ts
   - otto-backend/src/routes/workflows.ts
+last_commit: 9c6b0e2
 ---
 
 # Backend workflows
+
+**Summary:** The server-side half of the workflow feature: it compiles the visual workflow graph into `agents/` workflow objects and runs it level by level, streaming each agent's events to the browser over SSE.
+**Main code:** `otto-backend/src/services/workflow-manager.ts`, `otto-backend/src/routes/workflows.ts`
+**Parent:** [Web App](entry.md)
+**Related:** [Backend](backend.md), [Backend routes](backend-routes.md), [Workflow](../agents/workflow.md), [Workflow builder](frontend-workflow-builder.md)
 
 ## Purpose
 
@@ -52,9 +58,19 @@ This is the server-side half of the workflow feature. It compiles the visual wor
 - Session resume (`sessionMode: "continue"`) only works when the schema's structure (agent ids + connections) matches the last compiled structure; otherwise a new session is created and old sessions are kept.
 - If the client disconnects during `/run` or `/chat-agent`, the workflow keeps running; the client can reconnect via `/events`.
 
-## Related
+## Failure paths
 
-- [Backend](backend.md)
-- [Backend routes](backend-routes.md)
-- [Workflow](../agents/workflow.md)
-- [Workflow builder](frontend-workflow-builder.md)
+Invalid interface degrees are rejected with 400 by `validateInterfaceRules`; unknown agent ids are tolerated at compile time and only fail when the workflow tries to run that node (the browser is the only guard). A failed `PATCH /internal/workflows/:id` propagates out of `/compile` as a 500. Run state is per process, so a pod restart loses it. See [Contracts and recipes](contracts-and-recipes.md).
+
+## Relevant tests
+
+None. `agent_loop/tests/workflow.test.ts` covers the *other* engine, `agent_loop/patterns/workflow.ts`, not the `agents/workflow.ts` used here. See [Testing](../testing.md).
+
+## Where to make changes
+
+| Task | Files and symbols |
+|---|---|
+| Change graph validation or interface construction | `runtime/src/workflow-manager.ts` (`validateInterfaceRules`, `buildInterfaceStorage`, `buildAgentsStorage`) |
+| Change compile or run endpoints | `runtime/src/workflow-routes.ts` |
+| Change interface defaults shown in the editor | `otto-backend/src/routes/workflows.ts` |
+| Change the backend-side runner | `otto-backend/src/services/workflow-manager.ts` (a near-copy of the pod one) |

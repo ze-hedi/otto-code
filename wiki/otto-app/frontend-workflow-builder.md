@@ -4,9 +4,15 @@ sources:
   - otto-frontend/src/pages/WorkflowsListPage.tsx
   - otto-frontend/src/pages/WorkflowPage.tsx
   - otto-frontend/src/components/InterfaceFormContent.tsx
+last_commit: 9c6b0e2
 ---
 
 # Workflow builder
+
+**Summary:** The visual workflow editor: `WorkflowsListPage` manages saved workflows and their sessions, `WorkflowPage` is the drag-and-drop DAG canvas, and `InterfaceFormContent` edits an interface node's prompt.
+**Main code:** `otto-frontend/src/pages/WorkflowsListPage.tsx`, `otto-frontend/src/pages/WorkflowPage.tsx`, `otto-frontend/src/components/InterfaceFormContent.tsx`
+**Parent:** [Web App](entry.md)
+**Related:** [Frontend](frontend.md), [Frontend chat](frontend-chat.md), [Backend workflows](backend-workflows.md)
 
 ## Purpose
 
@@ -42,8 +48,18 @@ These components let you create, edit, and run workflows visually. `WorkflowsLis
 - The canvas generates a fresh node id per restored component, so connection remapping relies on `agentIdToNodeId`.
 - If the workflow is already compiled when the page loads (e.g. after navigating away and back), the guardrails modal is skipped.
 
-## Related
+## Failure paths
 
-- [Frontend](frontend.md)
-- [Frontend chat](frontend-chat.md)
-- [Backend workflows](backend-workflows.md)
+`compileWorkflow` refuses to compile when an agent node's agent is missing from the loaded agents, and otherwise reports the backend's error text in a popup. It saves the workflow before compiling, so a failed compile still leaves the saved graph changed. The canvas state (`nodes`, `connections`) is local component state and is lost if the page unmounts.
+
+## Relevant tests
+
+None. See [Testing](../testing.md).
+
+## Where to make changes
+
+| Task | Files and symbols |
+|---|---|
+| Change how the graph is serialised | `otto-frontend/src/pages/WorkflowPage.tsx` (`buildSchema`, `compileWorkflow`) |
+| Change interface node fields | `otto-frontend/src/components/InterfaceFormContent.tsx` and the backend defaults in `otto-backend/src/routes/workflows.ts` |
+| Change session handling for a workflow | `WorkflowPage.tsx` (`sessionParam`) and `runtime/src/workflow-routes.ts` |
