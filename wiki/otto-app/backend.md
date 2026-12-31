@@ -2,54 +2,80 @@
 title: Backend
 sources:
   - otto-backend/src/index.ts
+  - otto-backend/src/env.ts
   - otto-backend/src/db/mongo.ts
   - otto-backend/src/types.ts
   - otto-backend/src/services/agent-manager.ts
+  - otto-backend/src/services/versions.ts
+  - otto-backend/src/services/workflow-store.ts
+  - otto-backend/src/services/orchestrator.ts
+  - otto-backend/src/services/pod-proxy.ts
+  - otto-backend/src/routes/runtime.ts
+  - otto-backend/src/routes/internal.ts
 ---
 
 # Backend
 
 ## Purpose
 
-The backend is an Express server (default port 4000) that is the persistence and runtime layer of the web app. It stores projects, agents, and workflows in MongoDB and manages the lifecycle of the in-memory `RawPiAgent` instances that do the actual agent work. It streams agent output to the frontend over SSE.
+The backend is an Express server (default port 4000) and a **control plane only**: it keeps projects, agents, workflows and their version history in MongoDB, and it does not run agents itself. For every project it creates one Kubernetes `Deployment` + `Service` per role — `main` for chat and workflows, `eval` for observability jobs — and reverse-proxies HTTP and SSE requests to them. The pods have no database access, so they call back into the backend's `/internal` routes.
 
 ## How it works
 
-1. `src/index.ts` loads the repo-root `.env`, creates an Express app with CORS and JSON body parsing, and mounts six routers: `/agents`, `/workflows`, `/workflow-store`, `/projects`, `/dashboards`, and `/knowledge-graphs`.
-2. On startup it calls `connectDb()` from `src/db/mongo.ts`, then listens on `PORT` (default 4000).
-3. `src/services/agent-manager.ts` keeps maps of active `RawPiAgent` instances, session keys, busy state, and per-agent event emitters. When a chat request arrives, the routes use this service to get (or re-hydrate) the agent and stream its events.
+1. `src/index.ts` imports `./env.js` first, so `dotenv` loads the repo-root `.env` before any module reads `process.env`. It then applies `cors()` and `express.json({ limit: "25mb" })`.
+2. It mounts the routers: `/agents`, `/workflows`, `/projects/:projectId/workflows`, `/workflow-store`, `/projects/:projectId/files`, `/projects/:projectId/runtime`, `/projects/:projectId/agents`, `/internal`, an inline `GET /projects/:projectId/mcp-servers` proxy, then `/projects`, `/dashboards` and `/benders`.
+3. `main()` connects to MongoDB (`connectDb(process.env.MONGO_URI)`) and only then binds `PORT`. There is no other startup step.
+4. A proxied request goes through `podResponse` (`services/pod-proxy.ts`), which looks the project up in Mongo, calls `orchestrator.start(projectId, project.path, role)`, and `fetch`es `${baseUrl}${podPath}` with the `RUNTIME_TOKEN` bearer header.
+5. `proxy` re-serializes the parsed body for `POST`/`PUT`, copies the upstream status and `content-type` / `cache-control`, flushes headers, and pipes the body with `pipeline(Readable.fromWeb(...), res)` — that pipe is what makes SSE work. An `AbortController` tied to `res` closes the pod request when the browser disconnects.
+6. `orchestrator.start` is idempotent and de-duplicated per `projectId:role`: it creates the Deployment if missing, scales it to 1 if needed, ensures the Service, and waits up to 120 s for `status.readyReplicas`. `stop` scales to 0 and keeps the objects for a fast restart; `status` answers `stopped`, `starting` or `running`.
+7. Pods call back on `/internal` with the same bearer token. `common/control-plane.ts` is the pod-side client for that contract.
+
+The Kubernetes objects are named `otto-rt-<id>` (main) or `otto-eval-<id>` (eval), labelled `{app: "otto-runtime", project, role}`, in namespace `otto`. Each pod gets `PROJECT_ID` and `CONTROL_PLANE_URL` as env, the rest from the secret `otto-runtime-secrets`, the service account `rt-mcp-connector`, container port 8080, a readiness probe on `/healthz`, and the project's playground mounted at `/workspace` through a `hostPath` volume whose prefix is rewritten from the host playground root to `/playgrounds`.
 
 ## Key code
 
-- `otto-backend/src/index.ts` — server bootstrap. Loads `.env`, sets up CORS/JSON parsing, mounts the six routers, connects to Mongo, listens on port 4000.
-  - `main()` — connects to the database, then starts listening.
-- `otto-backend/src/db/mongo.ts` — Mongo connection and workflow-document CRUD.
-  - `connectDb(uri, dbName)` / `getDb()` — open and return the `otto_web` database.
-  - `saveWorkflow`, `getWorkflow`, `getAllWorkflows`, `updateWorkflow`, `deleteWorkflow` — helpers for the `workflows` collection.
-- `otto-backend/src/types.ts` — shared TypeScript interfaces for documents and configs.
-  - `SerializableAgentConfig` — the JSON-serializable agent config stored in the DB (model, systemPrompt, builtInTools, mcpServers, subAgents, compaction, thinkingLevel, and so on).
-  - `AgentDocument`, `WorkflowDocument`, `ProjectDocument` — the Mongo document shapes. `WorkflowDocument.schema` holds the graph components/connections; `lastCompiledSchema` and `compiled` track compile state.
-- `otto-backend/src/services/agent-manager.ts` — the agent lifecycle service.
-  - `createAgent` / `updateAgent` / `deleteAgent` — persist agents to Mongo and keep the in-memory map in sync. `updateAgent` disconnects MCP and re-hydrates the agent.
-  - `getActiveAgent` / `getOrActivateAgent` — fetch the running agent or rebuild it from the DB document.
-  - `resolveApiKey` — maps a model's provider prefix (`anthropic/`, `deepseek/`, `openai/`, `google/`, `openrouter/`) to an environment variable.
-  - `makeClarificationTool` / `setClarificationCallback` / `resolveClarification` — an injected `clarification_tool` that pauses the agent and asks the user questions.
-  - `markBusy` / `markIdle` / `getAgentBusyState` / `getAgentEmitter` — track streaming state and expose a per-agent event bus for SSE reconnection.
+- `otto-backend/src/routes/runtime.ts` — builds the module-level orchestrator singleton from env and exposes `GET /runtime`, `POST /runtime/start`, `POST /runtime/stop`. `?role=eval` selects the eval pod.
+- `otto-backend/src/services/orchestrator.ts` — `start`, `stop`, `status`, `url`; the Deployment/Service specs; the readiness wait.
+- `otto-backend/src/services/pod-proxy.ts` — `podHeaders`, `podResponse`, `forwardTo`, `proxy`.
+- `otto-backend/src/routes/internal.ts` — the token-guarded callbacks: agent document, one agent version, the project's agents, workflow document, `PATCH` of `lastCompiledSchema`/`compiled` only, sub-agent run routing, one signal, signal results, session title, observability agent overrides.
+- `otto-backend/src/services/agent-manager.ts` — agent CRUD plus version bookkeeping (`createAgent`, `updateAgent`, `restoreVersion`, `ensureHead`, `getHeadVersionId`, `getVersionConfig`, `deleteAgent`). No agent is constructed here.
+- `otto-backend/src/services/versions.ts` — `versionStore(collection, ownerKey)` and the `agentVersions` / `workflowVersions` instances.
+- `otto-backend/src/services/workflow-store.ts` — versioned workflow create, update, restore, delete.
+- `otto-backend/src/db/mongo.ts` — connection plus workflow, session-title, observability-agent and signal helpers.
+- `otto-backend/src/types.ts` — `SerializableAgentConfig`, `AgentDocument`, `WorkflowDocument`, `ProjectDocument`, `VersionNode`, `WorkflowContent`.
 
 ## Data & config
 
-- Reads/writes MongoDB database `otto_web` with collections `agents`, `projects`, and `workflows`. Workflow CRUD lives in `db/mongo.ts`; agents and projects use `getDb()` directly in their route files.
-- Reads `.env` at the repo root. API key env vars: `DEEPSEEK_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY`, `OPENROUTER_API_KEY`.
-- `PORT` (default 4000).
+MongoDB database `otto_web` (hard-coded) unless noted:
+
+| Collection | Holds |
+|---|---|
+| `projects` | `project_id`, `name`, `path`, `description`, timestamps |
+| `agents` | `agent_id`, `config`, `status`, `head_version_id` |
+| `agent_versions` | version nodes: `parent_id`, `number`, `kind`, `config` or `ops`, `depth`, `message` |
+| `workflows` | `name`, `schema`, `playground`, `lastCompiledSchema`, `compiled`, `interfaceConfigs`, `head_version_id` |
+| `workflow_versions` | the same node shape, owned by `workflow_id` |
+| `session_titles`, `observability_agents`, `signals`, `signal_results` | session titles, prompt/model overrides, LLM-judge signals and their per-note results |
+| `dashboards` (database `project_dashboard`) | read-only dashboards |
+
+Versions are a tree: each edit is a child of the previous version, the first and every 20th node is a full `snapshot`, the rest hold ops (`set`, `unset`, or a text patch for long strings). `createChild` returns `null` when nothing changed, so an identical save creates no version. A restore moves the head, and the next edit branches from there.
+
+Environment: `PORT` (4000), `MONGO_URI`, `RUNTIME_TOKEN`, `CONTROL_PLANE_URL`, `HOST_PLAYGROUND_ROOT`, `RUNTIME_IMAGE`, `OBSERVABILITY_IMAGE`, `DASHBOARD_DB` — see [Configuration](../configuration.md). On disk, sessions and notes live under the project's playground in `.otto-sessions/`, written by the pod, not by the backend.
 
 ## Gotchas
 
-- An agent's `playground` is preserved on update — it cannot be changed after creation (`updateAgent` merges the old playground back in).
-- The in-memory agent is torn down and rebuilt on update, so MCP connections are disconnected first.
-- `getOrActivateAgent` re-hydrates from the DB, so the API key must be resolvable from the environment at request time.
+- Any proxied request lazily boots the pod, so a plain `GET /running` or `GET /workflows/status` can block for up to two minutes. The read-only observability routes avoid this by checking the pod status first and returning `idle`.
+- `services/workflow-manager.ts` is mostly a leftover duplicate of the runtime pod's workflow code; only its `interfaceTools` map is still used (by `/workflows/interface-defaults`).
+- `routes/knowledge-graphs.ts` is not mounted by `index.ts` and imports `./mcp-servers.js`, which does not exist; it also reads a `kg_layouts` collection nothing else writes.
+- `BENDERS_INGEST_PORT` is computed and never used — there is no second listener, so the solver posts to the main port under `/benders`.
+- An agent's `config.playground` cannot be changed by an update or a restore; cloning is the way to move an agent between projects.
+- A restore or an update deactivates the agent in its pod, so the pod reloads the new config on the next request.
+- Deleting a session is delegated to the pod, because the pod is the only writer of the sessions' `meta.json`.
 
 ## Related
 
 - [Backend routes](backend-routes.md)
 - [Backend workflows](backend-workflows.md)
-- [PiAgent](../agents/pi-agent.md)
+- [Web App](entry.md)
+- [RawPiAgent](../agents/raw-pi-agent.md) — what the pods build from these documents
+- [Configuration](../configuration.md)

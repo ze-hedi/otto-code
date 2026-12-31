@@ -19,7 +19,7 @@ sources:
 
 ## Purpose
 
-The frontend is a React 19 + Vite single-page app that provides the browser UI for Otto. It lets you create projects and agents, manage their sessions, and navigate into the chat, workflow-builder, dashboard, and knowledge-graph views. All data comes from the backend at `http://localhost:4000`.
+The frontend is a React 19 + Vite single-page app that provides the browser UI for Otto. It lets you create projects and agents, manage their sessions, and navigate into the chat, workflow-builder, dashboard, and knowledge-graph views. All data comes from the backend at `http://${process.env.OTTO_NODE_ADDR}`, which Vite injects at build time.
 
 ## How it works
 
@@ -44,8 +44,9 @@ The frontend is a React 19 + Vite single-page app that provides the browser UI f
 
 ## Data & config
 
-- Hardcoded backend base URL: `http://localhost:4000` (in every page and component that fetches).
-- No environment-based config for the API URL; it is not centralized.
+- Backend base URL: every page and component builds `http://${process.env.OTTO_NODE_ADDR}`. `vite.config.ts` reads the repo-root `.env` with `loadEnv(mode, '..', '')` and injects the value through `define`, defaulting to `localhost:4000`. `src/env.d.ts` declares the global for TypeScript.
+- There is no Vite dev proxy, so browser requests go directly cross-origin to that host.
+- `src/index.css` holds the design tokens and `src/ui.css` the shared class-based primitives; page CSS only holds page-specific rules.
 
 ## Gotchas
 

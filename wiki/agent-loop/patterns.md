@@ -1,0 +1,80 @@
+---
+title: Patterns
+sources:
+  - agent_loop/patterns/subagents.ts
+  - agent_loop/patterns/workflow.ts
+  - agent_loop/run_workflow.ts
+  - agent_loop/agent.ts
+  - agent_loop/utils/stats.ts
+  - agent_loop/utils/storage.ts
+---
+
+# Patterns
+
+## Purpose
+
+Two multi-agent patterns are built on the loop. A **sub-agent** is a tool that runs a fresh child agent for one call and returns its answer. A **workflow** is a compiled pipeline of agents and interface nodes, where each agent hands its result to the next through a terminating tool. Both create their agents from ordinary `AgentSettings`, so nothing new is needed in the loop itself.
+
+## How it works
+
+### Sub-agents
+
+1. `createSubagentTools(configs, sessionStorage, fileLocks)` validates every config up front — name (`^[a-zA-Z][a-zA-Z0-9_]*$`), non-empty description/model/systemPrompt/playground, positive `maxTokens`, no duplicate tool names — and returns one `ToolInput` per sub-agent.
+2. Each tool is `executionMode: "parallel"` (so several sub-agent calls in one model round run concurrently) and `promptInTools: false` (so it is listed under `# Available subagents #` in the prompt instead of in the generic tool list). Its only parameter is `task`.
+3. On a call, `execute` builds a **new** `Agent` and `AgentRuntime` for that call: model, `maxTokens`, `contextWindow`, system prompt, `reasoningEffort`, skills, the built-in tools filtered by `builtInTools`, and its own `guardrails`. The child is stateless — two calls of the same sub-agent share nothing.
+4. The child's tool set is built with the parent's `FileLocks` and an owner of `<name>#<toolCallId>`, so two sibling sub-agents cannot edit the same file.
+5. The child's events are forwarded to the parent's `onUpdate` channel as `{ type: "subagent_event", event }`, filtered to `agent_start`, `thinking`, `text`, `tool_call`, `tool_execution_start`, `tool_execution_update`, `tool_result`, `compaction`, `compaction_error` and `retry`. They never enter the parent's message list.
+6. The tool returns the child's last assistant text plus a hidden `subagent_stats` report; an empty answer throws `Subagent <name> returned no final answer`, which the parent sees as an `error` tool result.
+7. In `finally` the child's locks are released, its session closed and flushed.
+
+The child's session is separate: on disk `sub-agents/<parent tool call node id>.jsonl`, in Postgres its own session row. The parent's metrics file the run under `stats.subagents[name]` instead of counting it as an ordinary tool call.
+
+### Workflow
+
+1. `compileWorkflow(schema, agents, interfaces)` validates the graph: unique node ids, an agent config for every agent node, an interface config for every interface node, connections that join an agent and an interface, and the arity of each interface kind.
+2. It runs Kahn's algorithm to get execution levels, keeps the agent ids per level, and throws `Cycle detected in workflow graph` if any node is left over.
+3. The four interface kinds are `delegate` (1 → many), `route` (1 → many, exactly one chosen), `forward` (1 → 1) and `accumulate` (many → 1).
+4. The compiled object exposes `promptFor(agentId)` — which sentences are appended to that agent's system prompt describing its inputs and its outgoing tool — and `toolsFor(agentId, outbox)`, which builds the interface tools that push messages into an in-memory `outbox`.
+5. Each interface tool is declared `terminate: true`, so an agent hands off as its last action and the run ends with reason `tool_termination`. The parameter schema uses the downstream agent ids as enum literals, with their descriptions.
+6. `run(inputs, onEvent, signal)` starts every first-level agent through one `Promise.all` (they run concurrently), then walks the levels: a later agent starts only if the outbox holds a message for it, and its input is `[<from>]: <content>` lines. It returns `Record<agentId, finalText>`; events are relabelled with `agentId`.
+
+`agent_loop/run_workflow.ts` is a four-agent demo — planner → delegate → optimist and pessimist → accumulate → writer — using `deepseek/deepseek-flash`, no tools, and interface tool names `plan` and `collect`. It prints each agent's events and finally `outputs.writer`.
+
+## Key code
+
+- `agent_loop/patterns/subagents.ts` — `SubagentConfig`, `SubagentUpdate`, `subagentSystemPrompt`, `subagentTools`, `subagentAssembledSystemPrompt`, `createSubagentTools`.
+- `agent_loop/patterns/workflow.ts` — `InterfaceKind`, `InterfaceConfig`, `WorkflowAgent`, `WorkflowSchema`, `compileWorkflow`, `CompiledWorkflow` (`promptFor`, `toolsFor`, `run`).
+- `agent_loop/run_workflow.ts` — the demo pipeline.
+- `agent_loop/agent.ts` — creates the sub-agent tools (rejecting a name that collides with a tool) and owns the per-agent `FileLocks`.
+- `agent_loop/utils/stats.ts` — `SubagentReport` and the branch that keeps sub-agent stats out of the parent's counters.
+
+## Data & config
+
+Per sub-agent (the JSON form is in `coding-agent.json`, validated by the [TUI](../tui.md)): `name`, `description`, `model`, `systemPrompt`, `playground` (required); `guidelines`, `reasoningEffort`, `maxTokens`, `contextWindow`, `builtInTools`, `skills`, `permissions` (optional).
+
+| Behaviour | Default |
+|---|---|
+| `builtInTools` | unset means **no** built-in tools for the child |
+| `contextWindow` | unset means no child context meter and no automatic compaction |
+| `guidelines` | no bullet lines under the agent in the parent prompt |
+| interface tool name | the interface node id |
+| interface tool description | a per-kind default sentence |
+| workflow agent tools | only the interface tools, unless `settings.tools` is set |
+
+## Gotchas
+
+- A sub-agent never inherits the parent's guardrails; a child without its own `permissions` runs unguarded. In `coding-agent.json` only `worker` and `tester` declare permissions.
+- A child cannot spawn sub-agents: `subagents` is not passed through.
+- `tool_execution_complete` is not forwarded from a child to the parent's update channel.
+- Routing in a workflow is decided by the model, not enforced by the graph: an agent that finishes with plain text starts no downstream agent, and a later agent with no message is skipped with no entry in the output map.
+- The `outbox` is never filtered by level, so a message written several levels earlier is still visible to any later agent it addressed.
+- `terminate: true` means an agent cannot delegate and then keep working.
+- The workflow pattern has no production consumer: only `run_workflow.ts` and its test use it.
+- These are **not** the classes the web app runs. `runtime/` and `otto-backend/` use the Pi-based [sub-agents](../agents/sub-agents.md) and [workflow](../agents/workflow.md); the event envelope key also differs (`details.type === "subagent_event"` here, `details.subagentEvent` there).
+
+## Related
+
+- [Agent loop](entry.md)
+- [Core loop](core-loop.md)
+- [Tools and permissions](tools-and-permissions.md)
+- [Sessions and storage](sessions-and-storage.md)
