@@ -7,6 +7,7 @@ import type { AgentSession } from "./agent-session.js";
 import { Markdown } from "./markdown.js";
 import { Banner } from "./banner.js";
 import { AgentsPanel } from "./agent-info.js";
+import { AgentBar, AgentPicker } from "./agent-bar.js";
 import { StatsPanel } from "./stats-panel.js";
 import { loadModelOptions, modelContextWindow, saveAgentModel, saveAgentEffort } from "./agent-config.js";
 import type { AgentSettings } from "../../agent_loop/utils/configs.js";
@@ -329,6 +330,7 @@ export function App({ sessions, cwd, approvals }: { sessions: AgentSession[]; cw
   const [input, setInput] = useState("");
   const [showAgents, setShowAgents] = useState(false);
   const [showStats, setShowStats] = useState(false);
+  const [showPicker, setShowPicker] = useState(false);
   const [toolFocused, setToolFocused] = useState(false);
   // The agent on screen; the others keep running behind it.
   const [current, setCurrent] = useState(0);
@@ -429,7 +431,7 @@ export function App({ sessions, cwd, approvals }: { sessions: AgentSession[]; cw
   };
 
   const approval = approvalQueue[0];
-  const panelOpen = (showAgents || showStats) && !approval;
+  const panelOpen = (showAgents || showStats || showPicker) && !approval;
   useInput((key, modifiers) => {
     if (modifiers.ctrl && key === "c") {
       if (session.running) cancel();
@@ -460,24 +462,34 @@ export function App({ sessions, cwd, approvals }: { sessions: AgentSession[]; cw
       setShowStats(true);
       return;
     }
+    // "/agent" opens the picker; "/agent <name>" switches straight to that agent.
+    if (message === "/agent" || message.startsWith("/agent ")) {
+      const index = sessions.findIndex(item => item.name === message.slice("/agent".length).trim());
+      if (index >= 0) setCurrent(index);
+      else setShowPicker(true);
+      return;
+    }
     session.send(message);
   };
 
-  const others = sessions.filter(item => item !== session && item.running).length;
-  const status = `${sessions.length > 1 ? `${session.name} · ` : ""}${approval ? "Waiting for approval" : session.status}${others ? ` · ${others} other running` : ""}`;
+  const status = approval ? "Waiting for approval" : session.status;
+  const tabs = sessions.map(item => ({ name: item.name, running: item.running, model: item.settings.model }));
+  const switchTo = (index: number) => { setCurrent(index); setShowPicker(false); };
   const { settings } = session;
   return <Box flexDirection="column" height={Math.max(8, rows)}>
     {/* An approval hides the panels so its keys don't reach them; they come back after. */}
     {panelOpen && showAgents ? <AgentsPanel current={current} models={models} onModelChange={changeModel} onEffortChange={changeEffort}
         agents={sessions.map(item => ({ name: item.name, settings: item.settings, systemPrompt: item.runtime.getSystemPrompt(), running: item.running }))}
         onSwitch={index => { setCurrent(index); setShowAgents(false); }} onClose={() => setShowAgents(false)} />
+      : panelOpen && showPicker ? <AgentPicker agents={tabs} current={current} onSelect={switchTo} onClose={() => setShowPicker(false)} />
       : panelOpen ? <StatsPanel stats={runtime.getSessionStats()} context={runtime.getContextWindow()} settings={settings} onClose={() => setShowStats(false)} />
       : <ChatSpace key={session.name} cwd={cwd} exchanges={session.active ? [...session.completed, session.active] : session.completed} waitingId={session.active?.id ?? null} onToolFocus={setToolFocused} paused={approval !== undefined} />}
     {approval && <ApprovalPrompt key={approval.call.id} approval={approval} />}
     {session.queue.map((message, index) => <Box key={index} paddingX={1} flexShrink={0}><Text color="gray" wrap="truncate-end">Queued ❯ {message}</Text></Box>)}
-    <Box paddingX={1} flexShrink={0}><Text color="gray" wrap="truncate-end">{status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · /agents · /stats · /compact · /exit</Text></Box>
+    <Box paddingX={1} flexShrink={0}><Text color="gray" wrap="truncate-end">{status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · /agent · /agents · /stats · /compact · /exit</Text></Box>
+    <AgentBar agents={tabs} current={current} onSelect={switchTo} />
     <Box paddingX={1} flexShrink={0} borderStyle="single" borderColor="gray" borderLeft={false} borderRight={false}>
-      <Text color="green">❯ </Text><TextInput key={inputKey} value={input} onChange={setInput} onSubmit={submit} focus={!toolFocused && !panelOpen && !approval} placeholder={session.running ? "Agent is working… Enter queues a message" : `Message ${sessions.length > 1 ? session.name : "Otto"}…`} />
+      <Text color="green">❯ </Text><TextInput key={inputKey} value={input} onChange={setInput} onSubmit={submit} focus={!toolFocused && !panelOpen && !approval} placeholder={session.running ? "Agent is working… Enter queues a message" : `Message ${session.name}…`} />
     </Box>
     <Box paddingX={1} flexShrink={0} justifyContent="space-between"><Text color="gray">{settings.model} · effort: {settings.generation?.reasoningEffort ?? "default"}</Text><Text color="blue">{contextLabel(session.context)}</Text></Box>
   </Box>;
