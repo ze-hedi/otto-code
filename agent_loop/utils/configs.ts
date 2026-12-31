@@ -41,6 +41,8 @@ export type AgentSettings = RequestSettings & (
   subagents?: import("../patterns/subagents.js").SubagentConfig[];
   tools?: ToolInput[];
   guardrails?: GuardrailSettings;
+  /** Locks shared with other agents; owner names this agent. Subagents claim files as "<owner>/<name>#<call>". */
+  fileLocks?: { locks: import("./file-locks.js").FileLocks; owner: string };
 };
 
 export interface ModelConfig extends RequestSettings {

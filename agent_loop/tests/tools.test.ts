@@ -50,3 +50,18 @@ test("write and edit fail on a file another agent has claimed until it releases"
     await rm(cwd, { recursive: true, force: true });
   }
 });
+
+test("an agent and its own subagents share claims; other agents stay blocked", () => {
+  const locks = new FileLocks();
+  assert.equal(locks.claim("/x", "kg/worker#1"), undefined);
+  assert.equal(locks.claim("/x", "kg"), undefined);
+  assert.equal(locks.claim("/x", "kg/worker#2"), undefined);
+  assert.equal(locks.claim("/x", "wiki"), "kg");
+  // The parent took the claim over, so its subagent finishing does not free the file.
+  locks.releaseAll("kg/worker#1");
+  assert.equal(locks.claim("/x", "wiki"), "kg");
+  locks.releaseAll("kg");
+  assert.equal(locks.claim("/x", "wiki"), undefined);
+  assert.equal(locks.claim("/x", "wiki/worker#3"), undefined);
+  assert.equal(locks.claim("/x", "kg/worker#4"), "wiki");
+});

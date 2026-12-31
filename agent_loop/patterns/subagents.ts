@@ -55,9 +55,9 @@ export function subagentAssembledSystemPrompt(config: SubagentConfig): string {
   return toolSystemPrompt(skillSystemPrompt(config.systemPrompt, loadSkills(config.skills)), subagentTools(config));
 }
 
-/** Subagents of one parent share locks, so two running at once cannot edit the same file. */
+/** Subagents share the parent's locks, so two running at once cannot edit the same file. */
 export function createSubagentTools(configs: SubagentConfig[], sessionStorage?: (toolCallId: string) => SubagentStorage | undefined,
-  locks = new FileLocks()): ToolInput[] {
+  { locks, owner: parent } = { locks: new FileLocks(), owner: "main" }): ToolInput[] {
   const names = new Set<string>();
   return configs.map(config => {
     if (!/^[a-zA-Z][a-zA-Z0-9_]*$/.test(config.name)) throw new Error(`Invalid subagent name: ${config.name}`);
@@ -83,7 +83,7 @@ export function createSubagentTools(configs: SubagentConfig[], sessionStorage?: 
         const { AgentRuntime } = await import("../utils/runtime.js");
         const storage = sessionStorage?.(toolCallId) ?? { storage: Storage.None as const };
         // One owner per call: the same subagent may run twice in parallel.
-        const owner = `${config.name}#${toolCallId}`;
+        const owner = `${parent}/${config.name}#${toolCallId}`;
         const childAgent = new Agent({
           model: config.model, maxTokens: config.maxTokens, contextWindow: config.contextWindow, systemPrompt: config.systemPrompt,
           generation: config.reasoningEffort ? { reasoningEffort: config.reasoningEffort } : undefined,

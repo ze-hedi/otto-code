@@ -9,7 +9,7 @@ import { ChatExchange, toolReply, type AgentMessage } from "./messages.js";
 import { convertHistory } from "./history.js";
 import { Storage, type NodeData, type SessionStore } from "./storage.js";
 
-export type LoadOptions = Pick<AgentSettings, "tools" | "subagents" | "guardrails" | "maxRetries" | "timeoutMs" | "compaction" | "contextWindow"> & { maxTokens?: number };
+export type LoadOptions = Pick<AgentSettings, "tools" | "subagents" | "guardrails" | "maxRetries" | "timeoutMs" | "compaction" | "contextWindow" | "fileLocks"> & { maxTokens?: number };
 
 type Node = NodeData & { node_id: string; parent_id: string };
 
@@ -63,7 +63,7 @@ function parseSession(entries: any[], options: LoadOptions, storage: StorageSett
     generation: latest ? latest.generation : header.generation ?? (header.effort ? { reasoningEffort: header.effort } : undefined),
     contextWindow: options.contextWindow ?? latest?.contextWindow ?? header.contextWindow,
     compaction: { ...header.compaction, ...options.compaction },
-    tools: options.tools, subagents: options.subagents, guardrails: options.guardrails,
+    tools: options.tools, subagents: options.subagents, guardrails: options.guardrails, fileLocks: options.fileLocks,
   };
   const metrics = new SessionMetrics();
   const checkpoint = branch.find(node => node.type === "compaction");
