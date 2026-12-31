@@ -4,6 +4,7 @@ The graph name is fixed here, at creation: it is written into the agent's system
 
     uv run python agent/register.py                 # Benders_decomposition defaults
     uv run python agent/register.py --dry-run       # print the config, change nothing
+    uv run python agent/register.py --tui ../../../kg-creator.json   # otto TUI config instead
     uv run python agent/register.py --lang typescript --repo /home/bouchehdahed/code/otto_code \
         --graph otto_agents --src "agents otto-backend/src otto-frontend/src"
 
@@ -48,6 +49,7 @@ def main() -> None:
     p.add_argument("--backend", default="http://localhost:4000")
     p.add_argument("--kg-url", default="http://localhost:8100", help="knowledge-graph server")
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--tui", metavar="FILE", help="write an otto TUI agent config instead of posting")
     args = p.parse_args()
 
     values = {"GRAPH": args.graph, "REPO": args.repo, "SRC": args.src, "LANG": args.lang}
@@ -93,10 +95,58 @@ def main() -> None:
             }
         },
     }
+    if args.tui:
+        Path(args.tui).write_text(json.dumps(to_tui(config), indent=2) + "\n")
+        print(f"wrote {args.tui}")
+        return
     if args.dry_run:
         print(json.dumps(config, indent=2))
         return
     upsert(args.backend, config)
+
+
+# Same rules the other TUI agents use; no tool asks for approval.
+TUI_PERMISSIONS = {"denyBash": ["rm -rf /", "git push --force", "git reset --hard"]}
+
+
+def tui_servers(servers: dict, timeout_ms: int | None = None) -> dict:
+    extra = {"callTimeoutMs": timeout_ms} if timeout_ms else {}
+    return {name: {"url": url, **extra} for name, url in servers.items()}
+
+
+def to_tui(config: dict) -> dict:
+    """The web app config in the otto TUI format (tui/src/agent-config.ts).
+
+    No maxTokens, so the model writes as long as it needs; compaction comes from models.json;
+    the main agent has no playground: otto works in the directory it is started from.
+    """
+    subagents = [
+        {
+            "name": sub["name"],
+            "description": sub["description"],
+            "guidelines": sub["promptGuidelines"],
+            "model": sub["model"],
+            "systemPrompt": sub["systemPrompt"],
+            "reasoningEffort": config["thinkingLevel"],
+            "playground": sub["playground"],
+            "builtInTools": sub["builtInTools"],
+            "skills": sub["skills"],
+            "mcpServers": tui_servers(sub["mcpServers"]),
+            "permissions": TUI_PERMISSIONS,
+        }
+        for sub in config["subAgents"].values()
+    ]
+    return {
+        "model": config["model"],
+        "systemPrompt": config["systemPrompt"],
+        "generation": {"reasoningEffort": config["thinkingLevel"]},
+        "builtInTools": config["builtInTools"],
+        "skills": config["skills"],
+        # finalize_graph on a large repo can take longer than the 60 s default
+        "mcpServers": tui_servers(config["mcpServers"], timeout_ms=300_000),
+        "permissions": TUI_PERMISSIONS,
+        "subagents": subagents,
+    }
 
 
 def upsert(backend: str, config: dict) -> None:
