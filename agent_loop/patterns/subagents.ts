@@ -8,6 +8,7 @@ import type { AgentEvent } from "../utils/runtime.js";
 import { Storage, type SubagentStorage } from "../utils/storage.js";
 import type { SubagentReport } from "../utils/stats.js";
 import { createCodingTools } from "../utils/tools.js";
+import { FileLocks } from "../utils/file-locks.js";
 
 export interface SubagentConfig {
   name: string;
@@ -44,8 +45,8 @@ export function subagentSystemPrompt(prompt: string, subagents: SubagentConfig[]
 }
 
 /** Each tool call creates a fresh child runtime; no history is shared between calls. */
-function subagentTools(config: SubagentConfig): ToolInput[] {
-  const builtIn = createCodingTools(resolve(config.playground)).filter(tool => config.builtInTools?.includes(tool.name as "read" | "write" | "edit" | "bash"));
+function subagentTools(config: SubagentConfig, lock?: { locks: FileLocks; owner: string }): ToolInput[] {
+  const builtIn = createCodingTools(resolve(config.playground), lock).filter(tool => config.builtInTools?.includes(tool.name as "read" | "write" | "edit" | "bash"));
   return [...builtIn, ...(config.tools ?? [])];
 }
 
@@ -54,7 +55,9 @@ export function subagentAssembledSystemPrompt(config: SubagentConfig): string {
   return toolSystemPrompt(skillSystemPrompt(config.systemPrompt, loadSkills(config.skills)), subagentTools(config));
 }
 
-export function createSubagentTools(configs: SubagentConfig[], sessionStorage?: (toolCallId: string) => SubagentStorage | undefined): ToolInput[] {
+/** Subagents of one parent share locks, so two running at once cannot edit the same file. */
+export function createSubagentTools(configs: SubagentConfig[], sessionStorage?: (toolCallId: string) => SubagentStorage | undefined,
+  locks = new FileLocks()): ToolInput[] {
   const names = new Set<string>();
   return configs.map(config => {
     if (!/^[a-zA-Z][a-zA-Z0-9_]*$/.test(config.name)) throw new Error(`Invalid subagent name: ${config.name}`);
@@ -79,10 +82,12 @@ export function createSubagentTools(configs: SubagentConfig[], sessionStorage?: 
         const { Agent } = await import("../agent.js");
         const { AgentRuntime } = await import("../utils/runtime.js");
         const storage = sessionStorage?.(toolCallId) ?? { storage: Storage.None as const };
+        // One owner per call: the same subagent may run twice in parallel.
+        const owner = `${config.name}#${toolCallId}`;
         const childAgent = new Agent({
           model: config.model, maxTokens: config.maxTokens, contextWindow: config.contextWindow, systemPrompt: config.systemPrompt,
           generation: config.reasoningEffort ? { reasoningEffort: config.reasoningEffort } : undefined,
-          skills: config.skills, tools: childTools, guardrails: config.guardrails,
+          skills: config.skills, tools: subagentTools(config, { locks, owner }), guardrails: config.guardrails,
           ...storage,
         });
         const child = new AgentRuntime(childAgent);
@@ -100,6 +105,7 @@ export function createSubagentTools(configs: SubagentConfig[], sessionStorage?: 
           const details: SubagentReport = { type: "subagent_stats", stats: child.getSessionStats(), context: child.getContextWindow() };
           return { content: [{ type: "text" as const, text: answer }], details };
         } finally {
+          locks.releaseAll(owner);
           child.closeSession();
           await childAgent.flushed();
         }

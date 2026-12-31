@@ -20,6 +20,7 @@ import type { ToolCall } from "./utils/runtime.js";
 import { Guardrails } from "./utils/guardrails.js";
 import { loadSkills, skillSystemPrompt } from "./utils/skills.js";
 import { createSubagentTools, subagentSystemPrompt } from "./patterns/subagents.js";
+import { FileLocks } from "./utils/file-locks.js";
 
 export type { TokenUsage, UsageAdapter } from "./models/usage.js";
 export type { AgentSettings } from "./utils/configs.js";
@@ -40,6 +41,8 @@ export class Agent {
   /** A model or effort change waiting for the next user message, so a running turn keeps its provider. */
   private pending?: { model: string; generation?: GenerationSettings };
   private readonly tools = new Map<string, ToolInput>();
+  /** Files claimed by this agent's subagents while they run. */
+  private readonly fileLocks = new FileLocks();
   private readonly maxRetries: number;
   readonly systemPrompt: string;
   /** The prompt the model receives, including injected skills, subagents, and tool guidelines. */
@@ -74,7 +77,7 @@ export class Agent {
     this.model = api;
 
     const subagentTools = createSubagentTools(settings.subagents ?? [], settings.storage && settings.storage !== Storage.None
-      ? toolCallId => this.log?.subagentStorage(toolCallId) : undefined);
+      ? toolCallId => this.log?.subagentStorage(toolCallId) : undefined, this.fileLocks);
     const configuredTools = settings.tools ?? [];
     const names = new Set(configuredTools.map(tool => tool.name));
     for (const tool of subagentTools) {
