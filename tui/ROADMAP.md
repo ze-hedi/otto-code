@@ -24,7 +24,7 @@ Missing:
 Missing:
 - Prompt history with ↑/↓ (today ↑/↓ scroll the transcript; scroll could move to PgUp/PgDn only).
 - Multi-line input (Shift+Enter or `\` + Enter) and clean handling of pasted text.
-- Autocomplete for `/commands` and `@file` mentions that attach the file's content.
+- Autocomplete for `@file` mentions that attach the file's content.
 
 ## 3. Interrupt and steer
 

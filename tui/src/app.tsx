@@ -10,6 +10,8 @@ import { AgentsPanel } from "./agent-info.js";
 import { AgentBar, AgentPicker } from "./agent-bar.js";
 import { StatsPanel } from "./stats-panel.js";
 import { SessionsPanel } from "./sessions-panel.js";
+import { COMMANDS, commandHint, completeCommand, moveHighlight, startingHighlight, suggestCommands } from "./commands.js";
+import { CommandSuggest } from "./command-suggest.js";
 import { loadModelOptions, modelContextWindow, saveAgentModel, saveAgentEffort, saveAgentMaxTokens } from "./agent-config.js";
 import type { AgentSettings } from "../../agent_loop/utils/configs.js";
 import { EditView, WriteView } from "./code-view.js";
@@ -372,27 +374,69 @@ function ChatSpace({ cwd, exchanges, waitingId, onToolFocus, paused = false }: {
 }
 
 /** Holds the typed text itself, so a keystroke re-renders this line and not the whole transcript. */
-function PromptInput({ restore, onSubmit, focus, placeholder }: {
+export function PromptInput({ restore, onSubmit, focus, placeholder, onSuggestingChange }: {
   restore: { id: number; text: string };
   onSubmit: (message: string) => void;
   focus: boolean;
   placeholder: string;
+  onSuggestingChange?: (open: boolean) => void;
 }) {
   const [input, setInput] = useState("");
   // Remounting the input puts its cursor at the end after queued text is restored.
   const [inputKey, setInputKey] = useState(0);
+  const [highlight, setHighlight] = useState(0);
+  const [dismissed, setDismissed] = useState(false);
+  const { rows } = useWindowSize();
+  const suggestion = suggestCommands(input, highlight, dismissed);
+  // Focus decides whether the list is usable at all: a panel, a selected tool row or a popup takes the keyboard.
+  const open = suggestion.open && focus;
+  // Every text change restarts the list: undismissed, with the highlight on the exact match.
+  const change = (value: string) => {
+    setInput(value);
+    setDismissed(false);
+    setHighlight(startingHighlight(value));
+  };
   useEffect(() => {
     if (!restore.text) return;
-    setInput(previous => [restore.text, previous].filter(Boolean).join(" "));
+    change([restore.text, input].filter(Boolean).join(" "));
     setInputKey(previous => previous + 1);
+    // Only a new restore id fires this; the text typed so far is read when it does.
   }, [restore]);
+  useEffect(() => {
+    onSuggestingChange?.(open);
+  }, [open, onSuggestingChange]);
+  // Enter is left to TextInput: its onSubmit checks whether the list is open. Every listener fires,
+  // so the transcript's own ↑/↓ and Tab are gated through the `suggesting` flag instead.
+  useInput((_input, key) => {
+    if (key.upArrow) setHighlight(previous => moveHighlight(previous, -1, suggestion.matches.length));
+    else if (key.downArrow) setHighlight(previous => moveHighlight(previous, 1, suggestion.matches.length));
+    else if (key.tab && key.shift) setHighlight(previous => moveHighlight(previous, -1, suggestion.matches.length));
+    else if (key.tab) {
+      const command = suggestion.matches[suggestion.highlight];
+      if (!command) return;
+      change(completeCommand(command));
+      setInputKey(previous => previous + 1);
+    }
+    else if (key.escape) setDismissed(true);
+  }, { isActive: open });
   const submit = (value: string) => {
-    if (!value.trim()) return;
+    const trimmed = value.trim();
+    if (!trimmed) return;
+    // The list is open on a fully typed command too (e.g. "/stats"), so Enter runs the highlighted one.
+    const command = open ? suggestion.matches[suggestion.highlight] : undefined;
     setInput("");
-    onSubmit(value.trim());
+    setHighlight(0);
+    setDismissed(false);
+    onSubmit(command ? `/${command.name}` : trimmed);
   };
-  return <Box paddingX={1} flexShrink={0} borderStyle="single" borderColor="gray" borderLeft={false} borderRight={false}>
-    <Text color="green">❯ </Text><TextInput key={inputKey} value={input} onChange={setInput} onSubmit={submit} focus={focus} placeholder={placeholder} />
+  const size = Math.max(3, Math.min(COMMANDS.length, rows - 12));
+  return <Box flexDirection="column" flexShrink={0}>
+    {open && <CommandSuggest matches={suggestion.matches} cursor={suggestion.highlight}
+      start={Math.max(0, Math.min(suggestion.highlight - Math.floor(size / 2), suggestion.matches.length - size))} size={size} />}
+    {/* The dropdown's bottom rule is this row's top rule, so the two read as one box. */}
+    <Box paddingX={1} flexShrink={0} borderStyle="single" borderColor="gray" borderLeft={false} borderRight={false} borderTop={!open}>
+      <Text color="green">❯ </Text><TextInput key={inputKey} value={input} onChange={change} onSubmit={submit} focus={focus} placeholder={placeholder} />
+    </Box>
   </Box>;
 }
 
@@ -412,6 +456,8 @@ export function App({ sessions: initialSessions, cwd, approvals, questions, resu
   const [showPicker, setShowPicker] = useState(false);
   const [showSessions, setShowSessions] = useState(false);
   const [toolFocused, setToolFocused] = useState(false);
+  // The slash-command dropdown is open, so the transcript must not take ↑/↓ and Tab.
+  const [suggesting, setSuggesting] = useState(false);
   // The agent on screen; the others keep running behind it.
   const [current, setCurrent] = useState(0);
   const session = sessions[current];
@@ -548,7 +594,8 @@ export function App({ sessions: initialSessions, cwd, approvals, questions, resu
       else leave();
     }
     // Esc also closes panels, unselects tools and closes questions; it only cancels outside them.
-    if (modifiers.escape && session.running && !panelOpen && !toolFocused && !asking) cancel();
+    // A second Esc is needed when the suggestion list is open: the first one closes it.
+    if (modifiers.escape && session.running && !panelOpen && !toolFocused && !asking && !suggesting) cancel();
   });
 
   // Only on unmount: loading a session changes the list, and that must not stop the other agents.
@@ -612,13 +659,13 @@ export function App({ sessions: initialSessions, cwd, approvals, questions, resu
       : panelOpen && showPicker ? <AgentPicker agents={tabs} current={current} onSelect={switchTo} onClose={() => setShowPicker(false)} />
       : panelOpen && showSessions ? <SessionsPanel agents={sessions} dir={sessionsDir(cwd)} current={current} onLoad={openSession} onClose={() => setShowSessions(false)} />
       : panelOpen ? <StatsPanel agents={sessions.map(item => ({ name: item.name, stats: item.runtime.getSessionStats(), context: item.runtime.getContextWindow(), settings: item.settings }))} current={current} onClose={() => setShowStats(false)} />
-      : <ChatSpace key={session.storagePath} cwd={cwd} exchanges={session.active ? [...session.completed, session.active] : session.completed} waitingId={session.active?.id ?? null} onToolFocus={setToolFocused} paused={popup} />}
+      : <ChatSpace key={session.storagePath} cwd={cwd} exchanges={session.active ? [...session.completed, session.active] : session.completed} waitingId={session.active?.id ?? null} onToolFocus={setToolFocused} paused={popup || suggesting} />}
     {approval && <ApprovalPrompt key={approval.call.id} approval={approval} />}
     {asking && <QuestionPrompt key={asking.id} questions={asking.questions} agent={asking.agent} onSubmit={asking.resolve} onDismiss={() => asking.resolve(undefined)} />}
     {session.queue.map((message, index) => <Box key={index} paddingX={1} flexShrink={0}><Text color="gray" wrap="truncate-end">Queued ❯ {message}</Text></Box>)}
-    <Box paddingX={1} flexShrink={0}><Text color="gray" wrap="truncate-end">{status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · /agent · /agents · /sessions · /stats · /compact · /exit</Text></Box>
+    <Box paddingX={1} flexShrink={0}><Text color="gray" wrap="truncate-end">{status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · {commandHint()}</Text></Box>
     <AgentBar agents={tabs} current={current} onSelect={switchTo} />
-    <PromptInput restore={restore} onSubmit={submit} focus={!toolFocused && !panelOpen && !popup} placeholder={session.running ? "Agent is working… Enter queues a message" : `Message ${session.name}…`} />
+    <PromptInput restore={restore} onSubmit={submit} focus={!toolFocused && !panelOpen && !popup} onSuggestingChange={setSuggesting} placeholder={session.running ? "Agent is working… Enter queues a message" : `Message ${session.name}…`} />
     <Box paddingX={1} flexShrink={0} justifyContent="space-between"><Text color="gray">{settings.model} · effort: {settings.generation?.reasoningEffort ?? "default"}</Text><Text color="blue">{contextLabel(session.context)}</Text></Box>
   </Box>;
 }
