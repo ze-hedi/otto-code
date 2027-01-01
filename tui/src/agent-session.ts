@@ -16,7 +16,7 @@ export function sessionLabel(name: string, live: string[]): string {
 /**
  * One loaded agent and its chat, kept outside React so it keeps running while another agent is on screen.
  * Every session owns its runtime, so one agent can have several of them running at once.
- * The TUI subscribes to it and re-renders on every change.
+ * Only the selected session needs to send transcript updates to the TUI.
  */
 export class AgentSession {
   completed: Exchange[];
@@ -31,6 +31,7 @@ export class AgentSession {
   queue: string[] = [];
   private nextId: number;
   private readonly listeners = new Set<() => void>();
+  private readonly statusListeners = new Set<() => void>();
   private idle = Promise.resolve();
 
   constructor(
@@ -64,8 +65,19 @@ export class AgentSession {
     return () => this.listeners.delete(listener);
   }
 
+  /** Turn boundaries, queue changes and settings, without streamed content. */
+  subscribeStatus(listener: () => void): () => void {
+    this.statusListeners.add(listener);
+    return () => this.statusListeners.delete(listener);
+  }
+
   /** Call after changing the runtime's model or effort so the view picks it up. */
   changed(): void {
+    for (const listener of this.statusListeners) listener();
+    this.notifyView();
+  }
+
+  private notifyView(): void {
     for (const listener of this.listeners) listener();
   }
 
@@ -97,7 +109,7 @@ export class AgentSession {
 
   private update(exchange: Exchange) {
     this.active = exchange;
-    this.changed();
+    this.notifyView();
   }
 
   private start(message: string) {

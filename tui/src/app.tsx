@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
+import React, { memo, useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { Box, Text, measureElement, useApp, useBoxMetrics, useInput, useWindowSize, type DOMElement } from "ink";
 import TextInput from "ink-text-input";
 import type { ContextWindow } from "../../agent_loop/utils/runtime.js";
@@ -499,14 +499,21 @@ export function App({ sessions: initialSessions, cwd, approvals, questions, open
   // The slash-command dropdown is open, so the transcript must not take ↑/↓ and Tab.
   const [suggesting, setSuggesting] = useState(false);
   // The agent on screen; the others keep running behind it.
-  const [current, setCurrent] = useState(0);
+  const [current, selectSession] = useState(0);
   const session = sessions[current];
-  // Re-render whenever any session changes, so running badges stay live.
+  // Sessions are append-only. Remember the outgoing chat for each agent.
+  const [lastViewed, setLastViewed] = useState<Record<number, number>>({});
+  const setCurrent = (index: number) => {
+    setLastViewed(previous => ({ ...previous, [session.slot]: current }));
+    selectSession(index);
+  };
+  // Read the selected session’s buffered transcript during render, then follow its stream.
   const [, rerender] = useReducer((count: number) => count + 1, 0);
-  useEffect(() => {
-    const unsubscribe = sessions.map(item => item.subscribe(rerender));
+  useLayoutEffect(() => {
+    const unsubscribe = sessions.map(item =>
+      item === session ? item.subscribe(rerender) : item.subscribeStatus(rerender));
     return () => unsubscribe.forEach(stop => stop());
-  }, [sessions]);
+  }, [sessions, session]);
   const ending = useRef(false);
   const [restore, setRestore] = useState({ id: 0, text: "" });
 
@@ -683,7 +690,8 @@ export function App({ sessions: initialSessions, cwd, approvals, questions, open
     // "/agent" opens the picker; "/agent <name>" switches straight to that agent.
     if (message === "/agent" || message.startsWith("/agent ")) {
       const wanted = message.slice("/agent".length).trim();
-      const index = Math.max(sessions.findIndex(item => item.label === wanted), sessions.findIndex(item => item.name === wanted));
+      const tab = tabs.find(item => item.name === wanted);
+      const index = tab?.target ?? sessions.findIndex(item => item.label === wanted);
       if (index >= 0) setCurrent(index);
       else setShowPicker(true);
       return;
@@ -692,29 +700,37 @@ export function App({ sessions: initialSessions, cwd, approvals, questions, open
   };
 
   const status = approval ? "Waiting for approval" : asking ? "Waiting for your answers" : session.status;
-  // /sessions picks an agent, not a session: every live session of that agent marks its file as in chat.
-  const slots = [...new Set(sessions.map(item => item.slot))].sort((one, other) => one - other);
-  const slotAgents = slots.map(slot => ({
-    name: sessions.find(item => item.slot === slot)!.name,
-    live: sessions.filter(item => item.slot === slot).map(item => item.storagePath),
-  }));
-  const tabs = sessions.map(item => ({ name: item.label, running: item.running, model: item.settings.model, startedAt: item.startedAt, lastTurnMs: item.lastTurnMs }));
-  const switchTo = (index: number) => { setCurrent(index); setShowPicker(false); };
+  const slots = [...new Set(sessions.map(item => item.slot))].sort((a, b) => a - b);
+  const currentTab = slots.indexOf(session.slot);
+  const tabs = slots.map(slot => {
+    const group = sessions.filter(item => item.slot === slot);
+    const target = slot === session.slot ? current : lastViewed[slot] ?? sessions.indexOf(group[0]);
+    const viewed = sessions[target];
+    const running = group.filter(item => item.running);
+    // Keep the clock on the longest running turn, even if its chat is hidden.
+    return {
+      name: viewed.name, target, model: viewed.settings.model, live: group.map(item => item.storagePath),
+      running: running.length > 0, runningCount: running.length,
+      startedAt: running.length ? Math.min(...running.map(item => item.startedAt!)) : null,
+      lastTurnMs: viewed.lastTurnMs,
+    };
+  });
+  const switchTo = (index: number) => { setCurrent(tabs[index].target); setShowPicker(false); };
   const { settings } = session;
   return <Box flexDirection="column" height={Math.max(8, rows)}>
     {/* A popup hides the panels so its keys don't reach them; they come back after. */}
     {panelOpen && showAgents ? <AgentsPanel current={current} models={models} onModelChange={changeModel} onEffortChange={changeEffort} onMaxTokensChange={changeMaxTokens}
         agents={sessions.map(item => ({ name: item.label, settings: item.settings, systemPrompt: item.runtime.getSystemPrompt(), running: item.running }))}
         onSwitch={index => { setCurrent(index); setShowAgents(false); }} onClose={() => setShowAgents(false)} />
-      : panelOpen && showPicker ? <AgentPicker agents={tabs} current={current} onSelect={switchTo} onClose={() => setShowPicker(false)} />
-      : panelOpen && showSessions ? <SessionsPanel agents={slotAgents} dir={sessionsDir(cwd)} current={slots.indexOf(session.slot)} onLoad={(index, path) => openSession(slots[index], path)} onClose={() => setShowSessions(false)} />
+      : panelOpen && showPicker ? <AgentPicker agents={tabs} current={currentTab} onSelect={switchTo} onClose={() => setShowPicker(false)} />
+      : panelOpen && showSessions ? <SessionsPanel agents={tabs} dir={sessionsDir(cwd)} current={currentTab} onLoad={(index, path) => openSession(slots[index], path)} onClose={() => setShowSessions(false)} />
       : panelOpen ? <StatsPanel agents={sessions.map(item => ({ name: item.label, stats: item.runtime.getSessionStats(), context: item.runtime.getContextWindow(), settings: item.settings }))} current={current} onClose={() => setShowStats(false)} />
       : <ChatSpace key={session.storagePath} cwd={cwd} exchanges={session.active ? [...session.completed, session.active] : session.completed} waitingId={session.active?.id ?? null} onToolFocus={setToolFocused} paused={popup || suggesting} />}
     {approval && <ApprovalPrompt key={approval.call.id} approval={{ ...approval, agent: sessions.length > 1 ? approval.agent : undefined }} />}
     {asking && <QuestionPrompt key={asking.id} questions={asking.questions} agent={sessions.length > 1 ? asking.agent : undefined} onSubmit={asking.resolve} onDismiss={() => asking.resolve(undefined)} />}
     {session.queue.map((message, index) => <Box key={index} paddingX={1} flexShrink={0}><Text color="gray" wrap="truncate-end">Queued ❯ {message}</Text></Box>)}
     <Box paddingX={1} flexShrink={0}><Text color="gray" wrap="truncate-end">{status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · {commandHint()}</Text></Box>
-    <AgentBar agents={tabs} current={current} onSelect={switchTo} />
+    <AgentBar agents={tabs} current={currentTab} onSelect={switchTo} />
     <PromptInput restore={restore} onSubmit={submit} focus={!toolFocused && !panelOpen && !popup} onSuggestingChange={setSuggesting} placeholder={session.running ? "Agent is working… Enter queues a message" : `Message ${session.label}…`} />
     <Box paddingX={1} flexShrink={0} justifyContent="space-between"><Text color="gray">{settings.model} · effort: {settings.generation?.reasoningEffort ?? "default"}</Text><Text color="blue">{contextLabel(session.context)}</Text></Box>
   </Box>;

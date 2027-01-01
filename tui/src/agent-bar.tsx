@@ -4,6 +4,7 @@ import { Box, Text, measureElement, useInput, type DOMElement } from "ink";
 export type AgentTab = {
   name: string;
   running: boolean;
+  runningCount?: number;
   model: string;
   /** Epoch ms the running turn started, and how long the last one took. */
   startedAt?: number | null;
@@ -28,6 +29,10 @@ function useTicker(active: boolean): { spin: string; now: number } {
     return () => clearInterval(timer);
   }, [active]);
   return { spin: spinner[frame], now: Date.now() };
+}
+
+function tabLabel(agent: AgentTab): string {
+  return agent.runningCount ? `${agent.name} (${agent.runningCount})` : agent.name;
 }
 
 function badge(agent: AgentTab, spin: string) {
@@ -72,8 +77,8 @@ export function AgentBar({ agents, current, onSelect }: { agents: AgentTab[]; cu
         const clock = elapsed && <Text color={agent.running ? "magenta" : "gray"}> {elapsed}</Text>;
         return <Box key={agent.name} ref={node => { tabs.current[index] = node; }} marginRight={1} flexShrink={0}>
           {index === current
-            ? <Text backgroundColor="#1f3a5f" color="white" bold> {badge(agent, spin)} {agent.name}{clock} </Text>
-            : <Text color="gray"> {badge(agent, spin)} {agent.name}{clock} </Text>}
+            ? <Text backgroundColor="#1f3a5f" color="white" bold> {badge(agent, spin)} {tabLabel(agent)}{clock} </Text>
+            : <Text color="gray"> {badge(agent, spin)} {tabLabel(agent)}{clock} </Text>}
         </Box>;
       })}
     </Box>
@@ -92,14 +97,14 @@ export function AgentPicker({ agents, current, onSelect, onClose }: { agents: Ag
     else if (key.escape) onClose();
     else if (/^[1-9]$/.test(input) && Number(input) <= agents.length) onSelect(Number(input) - 1);
   });
-  const width = Math.max(...agents.map(agent => agent.name.length));
+  const width = Math.max(...agents.map(agent => tabLabel(agent).length));
   return <Box flexDirection="column" flexGrow={1} flexShrink={1} minHeight={1} overflow="hidden" borderStyle="single" borderColor="gray" paddingX={1}>
     <Text bold>Switch agent</Text>
     <Text> </Text>
     {agents.map((agent, index) => <Text key={agent.name} wrap="truncate-end">
       {index === cursor ? <Text color="cyan">❯ </Text> : <Text>  </Text>}
       <Text color="gray">{index + 1} </Text>
-      {badge(agent, spin)} <Text bold color={index === cursor ? "cyan" : undefined}>{agent.name.padEnd(width)}</Text>
+      {badge(agent, spin)} <Text bold color={index === cursor ? "cyan" : undefined}>{tabLabel(agent).padEnd(width)}</Text>
       <Text color="gray">  {agent.running ? "running" : "idle   "} · {agent.model}{index === current ? " · in chat" : ""}</Text>
     </Text>)}
     <Box flexGrow={1} />
