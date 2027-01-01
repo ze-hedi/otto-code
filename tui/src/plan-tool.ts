@@ -67,14 +67,17 @@ export function planMarkdown(plan: Plan): string {
   ].join("\n");
 }
 
-/** submit_plan checks a plan against the team's names and writes it to <cwd>/.otto-plans/<name>.json and .md. */
+/** submit_plan checks a plan against the team's names and writes it to <cwd>/.otto-plans/<name>.json and .md.
+ * A saved plan ends the run; a refused plan (schema, rules or the user's approval) does not, so the planner can fix it. */
 export function createPlanTool(cwd: string, team: string[]): ToolInput {
   return {
     name: "submit_plan", label: "Submit plan",
     description: "Save the approved plan: its goal, assumptions, architecture impact, risks and ordered tasks, each for one agent of the team. A plan that breaks a rule is refused with the reasons.",
     promptSnippet: "submit_plan: Save the approved plan as ordered tasks for the team",
-    promptGuidelines: ["Call submit_plan only after the user approves the plan.", "To change a saved plan, submit it again with the same name."],
+    promptGuidelines: ["Call submit_plan only after the user approves the plan.", "A saved plan ends your turn, so say everything the user needs before you call submit_plan.",
+      "To change a saved plan, submit it again with the same name."],
     parameters: Plan,
+    terminate: true,
     execute: async (_, input, signal) => {
       const plan = input as Plan;
       const errors = planErrors(plan, team);

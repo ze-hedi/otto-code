@@ -38,6 +38,7 @@ test("the schema requires every task field and a kebab-case name", () => {
 test("submit_plan writes the plan as JSON and Markdown, and refuses a plan that breaks a rule", async () => {
   const dir = mkdtempSync(join(tmpdir(), "otto-plan-"));
   const tool = createPlanTool(dir, ["coding-agent"]);
+  assert.equal(tool.terminate, true, "a saved plan ends the planner's run");
   const saved = plan([task("T1", "coding-agent")]);
   const result = await tool.execute("call", saved);
   assert.deepEqual(result.content, [{ type: "text", text: "Saved .otto-plans/agent-cards.md and .json: 1 task for coding-agent." }]);
