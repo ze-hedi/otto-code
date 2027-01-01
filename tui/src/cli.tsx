@@ -14,6 +14,7 @@ import { agentName, cliPathsFromArgs, defaultAgentPaths, loadAgentConfig, withRe
   type AgentTool, type CliAgentConfig, type McpServers, type Permissions, type TeamMember } from "./agent-config.js";
 import { createPlanTool } from "./plan-tool.js";
 import { createQuestionTool } from "./question-tool.js";
+import { createDashboardTools } from "./dashboard-tool.js";
 import { loadTranscript, sessionsDir } from "./session.js";
 import { readSession } from "../../agent_loop/utils/load.js";
 import { App, type ApprovalBridge, type QuestionBridge } from "./app.js";
@@ -70,6 +71,7 @@ async function loadAgent(cwd: string, name: string, agentPath: string | undefine
     ...createCodingTools(cwd, fileLocks).filter(tool => !custom || custom.builtInTools.includes(tool.name as AgentTool)),
     ...custom?.builtInTools.includes("submit_plan") ? [createPlanTool(cwd, team.map(member => member.name))] : [],
     ...custom?.builtInTools.includes("ask_user") ? [createQuestionTool((items, signal) => questions.ask(items, signal, labelled ? name : undefined))] : [],
+    ...createDashboardTools(cwd, name).filter(tool => custom?.builtInTools.includes(tool.name as AgentTool)),
     ...await connectMcp(custom?.mcpServers, labelled ? name : "agent"),
   ];
   const approval = (permissions: Permissions, agent?: string) => ({ tool_execution: [new UserApprovalStrategy(permissions.ask,

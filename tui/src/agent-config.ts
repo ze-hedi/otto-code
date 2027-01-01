@@ -3,11 +3,13 @@ import { basename, dirname, resolve } from "node:path";
 import type { AgentSettings } from "../../agent_loop/agent.js";
 import type { SubagentConfig } from "../../agent_loop/patterns/subagents.js";
 import type { McpServerConfig } from "../../agent_loop/utils/mcp.js";
+import { dashboardTools } from "./dashboard-tool.js";
 
 const codingTools = ["read", "write", "edit", "bash"] as const;
 type CodingTool = typeof codingTools[number];
-/** The main agent may also have submit_plan, which needs the other agents' names, and ask_user, which needs the user. */
-const agentTools = [...codingTools, "submit_plan", "ask_user"] as const;
+/** The main agent may also have submit_plan, which needs the other agents' names, ask_user, which needs the user,
+ * and the dashboard tools, which need its name. */
+const agentTools = [...codingTools, "submit_plan", "ask_user", ...dashboardTools] as const;
 export type AgentTool = typeof agentTools[number];
 
 /** ask: tools that wait for approval. allowBash/denyBash: command prefixes that skip approval or are refused. */

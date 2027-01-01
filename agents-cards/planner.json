@@ -8,7 +8,13 @@
   "builtInTools": [
     "read",
     "ask_user",
-    "submit_plan"
+    "submit_plan",
+    "scratchpad_read",
+    "scratchpad_edit",
+    "requirements_read",
+    "requirements_write",
+    "plan_read",
+    "plan_edit"
   ],
   "permissions": {
     "ask": [

@@ -10,7 +10,11 @@
     "read",
     "write",
     "edit",
-    "bash"
+    "bash",
+    "scratchpad_read",
+    "scratchpad_edit",
+    "requirements_read",
+    "plan_read"
   ],
   "skills": [
     "../skills/frontend",
