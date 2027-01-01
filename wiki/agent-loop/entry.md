@@ -2,7 +2,7 @@
 title: Agent loop
 sources:
   - agent_loop/**
-last_commit: 9c6b0e2
+last_commit: fb79230
 ---
 
 # Agent loop

@@ -4,16 +4,18 @@ sources:
   - agent_loop/utils/skills.ts
   - agent_loop/utils/mcp.ts
   - agent_loop/agent.ts
+  - agent_loop/models/model.ts
   - agent_loop/run_deepseek.ts
+  - tui/src/agent-config.ts
   - skills/frontend/SKILL.md
   - skills/web-design/SKILL.md
-last_commit: 9c6b0e2
+last_commit: fb79230
 ---
 
 # Skills and MCP
 
 **Summary:** Skills and MCP are the two ways to give the loop capabilities it does not ship with: a skill is a folder of instructions advertised in the system prompt, while an MCP server contributes real tools discovered up front.
-**Main code:** `agent_loop/utils/skills.ts`, `agent_loop/utils/mcp.ts`, `agent_loop/agent.ts`, `agent_loop/run_deepseek.ts`, `skills/frontend/SKILL.md`, `skills/web-design/SKILL.md`
+**Main code:** `agent_loop/utils/skills.ts`, `agent_loop/utils/mcp.ts`, `agent_loop/models/model.ts`, `agent_loop/agent.ts`, `agent_loop/run_deepseek.ts`, `skills/frontend/SKILL.md`, `skills/web-design/SKILL.md`, `tui/src/agent-config.ts`
 **Parent:** [Agent loop](entry.md)
 **Related:** [Agent loop](entry.md), [Tools and permissions](tools-and-permissions.md), [TUI](../tui.md), [MCP bridge](../agents/mcp-bridge.md)
 
@@ -43,15 +45,17 @@ The repository ships two sample skills, both referenced from `coding-agent.json`
 1. `connectMcpServer(config)` opens an MCP `Client` over `StreamableHTTPClientTransport` (HTTP/HTTPS only). `connectionTimeoutMs` (default 5000) bounds both `connect` and `listTools`; `callTimeoutMs` (default 60000) bounds each tool call.
 2. `createMcpTools(servers)` iterates the configured servers **sequentially**, all before any `Agent` is constructed. Server names and remote tool names must match `^[a-zA-Z][a-zA-Z0-9_]*$`, be unique, and the remote `inputSchema` must be an object schema.
 3. Each remote tool becomes a `ToolInput` named `<server>__<tool>` (double underscore) whose `validateArguments` runs Ajv against the remote JSON Schema, and whose parameters are passed through to the model as-is.
-4. `execute` closes over the server's bridge and the remote tool name, so dispatch never re-parses the namespaced name. After `close()`, a call throws `MCP server <name> is closed`.
-5. If discovery fails part-way, every bridge already opened is closed before the error propagates.
+4. `parseToolDescription` splits an optional `---pi-agent---` block off the end of the remote description. Inside that block a `snippet:` line becomes the tool's `promptSnippet` (with the callable name prepended) and a `guidelines:` bullet list becomes its `promptGuidelines`. Whatever is left is the description the provider sees; a description that was only a block falls back to the remote tool name.
+5. Because `promptSnippet` and `promptGuidelines` are the same fields the built-in tools use, that text is rendered by `toolSystemPrompt` into the `## Available tools ##` section of the system prompt instead of into the tool description.
+6. `execute` closes over the server's bridge and the remote tool name, so dispatch never re-parses the namespaced name. After `close()`, a call throws `MCP server <name> is closed`.
+7. If discovery fails part-way, every bridge already opened is closed before the error propagates.
 
 MCP is **not** part of `AgentSettings`: the caller discovers the tools and passes them in `tools`. The only configured example is `agent_loop/run_deepseek.ts`, which reads a JSON map from `OTTO_MCP_SERVERS`, for example `{"filesystem":{"url":"http://localhost:3001/mcp"}}`, and closes the bridges in a `finally`.
 
 ## Key code
 
 - `agent_loop/utils/skills.ts` — `loadSkills`, `skillSystemPrompt`.
-- `agent_loop/utils/mcp.ts` — `McpServerConfig`, `connectMcpServer`, `createMcpTools`.
+- `agent_loop/utils/mcp.ts` — `McpServerConfig`, `connectMcpServer`, `createMcpTools`, `parseToolDescription`.
 - `agent_loop/agent.ts` — the prompt composition that puts the skills section in place.
 - `agent_loop/run_deepseek.ts` — the one caller that wires MCP tools by hand.
 
@@ -63,14 +67,18 @@ MCP is **not** part of `AgentSettings`: the caller discovers the tools and passe
 | `McpServerConfig.connectionTimeoutMs` | `5000` | `agent_loop/utils/mcp.ts` | Connect and `listTools` timeout |
 | `McpServerConfig.callTimeoutMs` | `60000` | `agent_loop/utils/mcp.ts` | Per tool call timeout |
 | `OTTO_MCP_SERVERS` | `{}` | `agent_loop/run_deepseek.ts` | JSON map of MCP servers (script only) |
+| `---pi-agent---` block | absent | `agent_loop/utils/mcp.ts` | Optional trailing block in an MCP tool description; its `snippet:`/`guidelines:` become the tool's prompt text |
+| `promptSnippet` / `promptGuidelines` on an MCP tool | absent | `agent_loop/utils/mcp.ts` → `agent_loop/models/model.ts` | Without a snippet the prompt falls back to `<name>: <description>` |
 
 ## Gotchas
 
 - Only a file named exactly `SKILL.md` is recognised, and only in a folder listed explicitly in `skills`; subdirectories are not scanned.
 - A malformed `SKILL.md` is fatal: skill loading throws while the agent is being constructed, so one bad folder prevents the agent from starting.
 - Nothing validates that files a skill mentions actually exist — the reference is prompt text only.
-- The TUI has no MCP setting, so MCP is reachable from `agent_loop/` but not from the shipped TUI (inferred from the absence of any MCP key in the TUI config).
-- MCP tools are sequential (no `executionMode`) and have no `promptSnippet`, so they appear with the default `<name>: <description>` line in the prompt.
+- An `mcpServers` entry in a TUI agent config carries only `url` and `callTimeoutMs`: no stdio transport, no headers, no per-server prompt text. The prompt text comes from the tool descriptions the server advertises.
+- MCP tools are sequential (no `executionMode`). They appear in the prompt as their `promptSnippet` plus guidelines when the description has a `---pi-agent---` block, and as `<name>: <description>` otherwise.
+- The block must be at the very end of the description and must use the exact lowercase `snippet:` / `guidelines:` keys; a stray `---` inside the block truncates it (inferred from the regex).
+- A resumed session keeps the prompt it was stored with, so a server that later changes its tool descriptions does not change an already-recorded prompt.
 - Sub-agent `permissions.ask` entries must name tools from the sub-agent's `builtInTools`, which can never include an MCP tool name (inferred from the two code paths in the TUI validator).
 
 ## Failure paths
@@ -80,7 +88,7 @@ Skill loading is synchronous and strict: a missing `SKILL.md`, a malformed front
 ## Relevant tests
 
 - `agent_loop/tests/skills.test.ts` — metadata in the prompt (body excluded), session header, three load errors.
-- `agent_loop/tests/mcp.test.ts` — namespacing, execution outcomes, guardrail block, cleanup after failed discovery — with an injected fake bridge.
+- `agent_loop/tests/mcp.test.ts` — namespacing, execution outcomes, guardrail block, cleanup after failed discovery, and the `---pi-agent---` block turning into `promptSnippet` / `promptGuidelines` — with an injected fake bridge.
 - Not covered: `connectMcpServer` (`agent_loop/utils/mcp.ts`) and the Stack A bridge `agents/mcp-bridge.ts`.
 
 ## Where to make changes
@@ -89,7 +97,7 @@ Skill loading is synchronous and strict: a missing `SKILL.md`, a malformed front
 |---|---|
 | Change skill parsing or prompt rendering | `agent_loop/utils/skills.ts` `loadSkills`, `skillSystemPrompt` |
 | Change MCP connection rules | `agent_loop/utils/mcp.ts` `connectMcpServer`, `createMcpTools` |
-| Change how MCP tools look to the model | `agent_loop/utils/mcp.ts` namespacing and schema checks |
+| Change how MCP tools look to the model | `agent_loop/utils/mcp.ts` namespacing, schema checks and `parseToolDescription`; the prompt section is rendered in `agent_loop/models/model.ts` `toolSystemPrompt` |
 | Change the skill folders the TUI loads | `coding-agent.json` `skills`, validated by `tui/src/agent-config.ts` `loadAgentConfig` |
 
 ## Related

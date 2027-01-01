@@ -2,8 +2,10 @@
 title: Architecture
 sources:
   - package.json
-  - tui/bin/otto.js
+  - tui/bin/meri-code.js
   - tui/src/cli.tsx
+  - meri-code-web/src/main.tsx
+  - mcp/servers/knowledge-graph/app/main.py
   - otto-backend/src/index.ts
   - runtime/src/server.ts
   - observability/src/server.ts
@@ -12,19 +14,19 @@ sources:
   - agents/pi-agent.ts
   - agent_loop/agent.ts
   - .gitignore
-last_commit: 9c6b0e2
+last_commit: fb79230
 ---
 
 # Architecture
 
-**Summary:** Otto Code contains two code-disjoint agent stacks — `agents/` (built on the Pi coding agent SDK) and `agent_loop/` (a hand-written loop on the raw OpenAI and Anthropic clients) — plus a three-tier web product and one terminal UI. This page is the map: which top-level directory does what, how they depend on each other, who owns which state, and which parts this wiki does not cover.
-**Main code:** `agents/pi-agent.ts`, `agent_loop/agent.ts`, `tui/src/cli.tsx`, `otto-backend/src/index.ts`, `runtime/src/server.ts`, `observability/src/server.ts`, `common/server.ts`
+**Summary:** Otto Code contains two code-disjoint agent stacks — `agents/` (built on the Pi coding agent SDK) and `agent_loop/` (a hand-written loop on the raw OpenAI and Anthropic clients) — plus a three-tier web product, one terminal UI and a standalone knowledge-graph viewer. This page is the map: which top-level directory does what, how they depend on each other, who owns which state, and which parts this wiki does not cover.
+**Main code:** `agents/pi-agent.ts`, `agent_loop/agent.ts`, `tui/src/cli.tsx`, `meri-code-web/src/main.tsx`, `mcp/servers/knowledge-graph/app/main.py`, `otto-backend/src/index.ts`, `runtime/src/server.ts`, `observability/src/server.ts`, `common/server.ts`
 **Parent:** [Otto Code wiki](entry.md)
-**Related:** [Configuration](configuration.md), [Testing](testing.md), [Agents](agents/entry.md), [Agent loop](agent-loop/entry.md), [TUI](tui.md), [Web App](otto-app/entry.md)
+**Related:** [Configuration](configuration.md), [Testing](testing.md), [Agents](agents/entry.md), [Agent loop](agent-loop/entry.md), [TUI](tui.md), [meri-code-web](meri-code-web.md), [Knowledge graph](knowledge-graph.md), [Web App](otto-app/entry.md)
 
 ## Purpose
 
-A reader needs this page to answer two questions before opening any other page: which of the two agent stacks am I looking at, and which directory must I change. The repository is one product (`otto-frontend` → `otto-backend` → pods → `agents/`) plus one isolated side project (`tui/` → `agent_loop/`).
+A reader needs this page to answer two questions before opening any other page: which of the two agent stacks am I looking at, and which directory must I change. The repository is one product (`otto-frontend` → `otto-backend` → pods → `agents/`), one isolated side project (`tui/` → `agent_loop/`), and one small service with two clients (the knowledge-graph server, read by the terminal agents over MCP and by the viewer over REST).
 
 ## Module map
 
@@ -32,15 +34,17 @@ A reader needs this page to answer two questions before opening any other page: 
 |---|---|---|---|
 | `agents/` | Stack A: `PiAgent`, `RawPiAgent`, sub-agent and workflow patterns, MCP bridge, types (a library, no binary) | none | none |
 | `agent_loop/` | Stack B: `Agent`, four provider adapters, tools, guardrails, skills, compaction, session stores, patterns + 3 CLI runners | `agent_loop/run_deepseek.ts`, `agent_loop/run_db.ts`, `agent_loop/run_workflow.ts` | none |
-| `tui/` | Ink terminal UI (`otto`): transcript, approvals, `/agents`, `/stats` | `tui/bin/otto.js` → `tui/src/cli.tsx` | `agent_loop/` |
+| `tui/` | Ink terminal UI (`meri-code`): several agents side by side, agent bar, transcript, approvals, `/agents`, `/stats`; also launches the graph viewer with `--webview` | `tui/bin/meri-code.js` → `tui/src/cli.tsx` | `agent_loop/` |
+| `meri-code-web/` | Standalone Vite + React 19 SPA that draws one repository's knowledge graph; its own `package.json` and lockfile, no tests | `meri-code-web/src/main.tsx` | none (HTTP to the knowledge-graph server only) |
 | `otto-backend/` | Express control plane on port 4000; owns MongoDB; creates pods | `otto-backend/src/index.ts` | `agents/`, `observability_tool/` |
 | `otto-frontend/` | React + Vite SPA | `otto-frontend/src/main.tsx` | none (HTTP to `:4000` only) |
 | `runtime/` | Per-project pod: chat, workflows, sub-agents, session files | `runtime/src/server.ts` | `agents/`, `common/` |
 | `observability/` | Per-project eval pod: session titles, taxonomy, LLM judges | `observability/src/server.ts` | `observability_tool/`, `common/` |
 | `observability_tool/` | Prompts and tools for the four eval agents; also runnable standalone (`observability_tool/run-taxonomy.ts`) | `observability_tool/run-taxonomy.ts` | `agents/` |
 | `common/` | 3-file shared pod skeleton: `/healthz`, bearer gate, error handler, `/internal` client | library | none |
-| `mcp/` | Standalone MCP servers (Python/TS), gateway and nginx | `mcp/servers/*/Dockerfile` | none |
+| `mcp/` | Standalone MCP servers (Python/TS), gateway and nginx. Only `mcp/servers/knowledge-graph/` is documented here | `mcp/servers/*/Dockerfile` | none |
 | `skills/` | Two `SKILL.md` prompt folders used by `coding-agent.json` | n/a | none |
+| root `*.json` | Three agent configs for the terminal UI — `coding-agent.json`, `kg-creator.json`, `wiki-agent.json` — and `models.json` | n/a | none |
 | `tests/`, `examples/` | Manual scripts for Stack A; mostly unrunnable (see [Testing](testing.md)) | each script | `agents/` |
 | `storage/`, `storage_postgre/` | Untracked local `mongod` and Postgres data directories, not source (`.gitignore`) | n/a | n/a |
 | `memory/`, root `package.json` | Leftovers: a Qdrant compose file and scripts pointing at deleted files | n/a | n/a |
@@ -55,6 +59,7 @@ observability/      -> observability_tool/ , common/
 observability_tool/ -> agents/
 examples/ , tests/  -> agents/
 otto-frontend/      -> nothing (HTTP to http://${OTTO_NODE_ADDR})
+meri-code-web/      -> nothing (HTTP to the knowledge-graph server on :8100)
 agents/ , agent_loop/ , common/ , mcp/servers/*  -> nothing internal
 ```
 
@@ -73,10 +78,18 @@ Browser (otto-frontend)
 ```
 
 ```text
-Terminal: otto  (tui/bin/otto.js -> tui/src/cli.tsx)
-  -> agent_loop/agent.ts Agent           own provider clients in agent_loop/models/*
-  -> agent_loop/utils/storage.ts         SessionLog: Disk JSONL or Db (Postgres)
-  -> tui/src/app.tsx App                 Ink UI; approvals ask through agent_loop/utils/guardrails.ts
+Terminal: meri-code  (tui/bin/meri-code.js -> tui/src/cli.tsx)
+  -> one AgentSession per --agent         tui/src/agent-session.ts, one AgentRuntime each
+  -> agent_loop/agent.ts Agent            own provider clients in agent_loop/models/*
+  -> agent_loop/utils/storage.ts          SessionLog: Disk JSONL or Db (Postgres)
+  -> tui/src/app.tsx App                  Ink UI; one shared FileLocks and one approval queue
+```
+
+```text
+Knowledge graph: meri-code --webview  (tui/src/cli.tsx)
+  -> npx vite --open in meri-code-web/        OTTO_REPO = launch directory
+  -> meri-code-web  --HTTP--> knowledge-graph server on :8100   REST /graphs/...
+Terminal agents   --MCP-->    knowledge-graph server on :8100   /mcp/, /mcp-extractor/, /mcp-reader/
 ```
 
 Details: [Web App](otto-app/entry.md) and [TUI](tui.md).
@@ -91,7 +104,9 @@ Details: [Web App](otto-app/entry.md) and [TUI](tui.md).
 | Session→version map | `<playground>/.otto-sessions/meta.json` | runtime pod only (`runtime/src/session-meta.ts`) | backend |
 | Error notes | `<playground>/.otto-sessions/.notes/<agentId>-<sessionKey>-notes.jsonl` | runtime pod **and** backend | `observability_tool/load-errors.ts`, eval pod |
 | Eval sessions | `<WORKSPACE>/.otto-eval/` | eval pod (`process.chdir` in `observability/src/server.ts`) | eval pod |
-| TUI sessions, Stack B | `<cwd>/.otto-sessions/<uuid>.jsonl` | TUI via `agent_loop/utils/storage.ts` | TUI |
+| TUI sessions, Stack B | `<cwd>/.otto-sessions/<uuid>.jsonl` | TUI via `agent_loop/utils/storage.ts`, one file per agent | TUI |
+| Knowledge graphs | Memgraph behind `mcp/servers/knowledge-graph`, one `(:Graph {name, source_root, …})` node each | `upsert_class` / `finalize_graph` (MCP) and the REST routes | the graph server, the viewer, the terminal agents |
+| Graph view state | browser `localStorage` key `meri-code-web:layout:<graph>` (`meri-code-web/src/kg/layout-store.ts`) | the viewer | the viewer |
 | Stack B DB sessions | Postgres tables `agent_sessions`, `agent_session_entries`, `agent_subagent_sessions`, `agent_subagent_entries` | `agent_loop/utils/postgres.ts` | same |
 | Control-plane data | MongoDB `otto_web`: `projects`, `agents`, `agent_versions`, `workflows`, `workflow_versions`, `session_titles`, `observability_agents`, `signals`, `signal_results` (`otto-backend/src/db/mongo.ts` and the route files) | `otto-backend` only | `otto-backend` |
 | Dashboards | MongoDB `project_dashboard`, new client per request (`routes/dashboards.ts`) | backend | backend |
@@ -104,8 +119,8 @@ Two writers share `.otto-sessions`: the backend appends and deletes note files w
 
 Highest wins, per layer:
 
-- **Stack B / TUI:** saved session (resume) → `--agent` JSON → environment (`OTTO_MODEL`) → built-in default. Within `agent_loop`, per-setting precedence on resume is `LoadOptions` → last `settings` row → session header; `model`, `generation` and `systemPrompt` come only from the session. See [Invariants, failures and precedence](agent-loop/invariants-and-failures.md).
-- **Web stack:** `otto-runtime-secrets` (pod env) → orchestrator defaults (`otto-backend/src/services/orchestrator.ts`) → backend process env (`routes/runtime.ts`) → hardcoded fallbacks. The SPA's backend address is `OTTO_NODE_ADDR` baked at build time (`otto-frontend/vite.config.ts`), default `localhost:4000`.
+- **Stack B / TUI:** saved session (resume) → `--agent` JSON → environment (`OTTO_MODEL`) → built-in default. Each agent resolves its own settings; the shared parts (file locks, approval queue, working directory) come from the process. Within `agent_loop`, per-setting precedence on resume is `LoadOptions` → last `settings` row → session header; `model`, `generation` and `systemPrompt` come only from the session. See [Invariants, failures and precedence](agent-loop/invariants-and-failures.md).
+- **Web stack:** `otto-runtime-secrets` (pod env) → orchestrator defaults (`otto-backend/src/services/orchestrator.ts`) → backend process env (`routes/runtime.ts`) → hardcoded fallbacks. The SPA's backend address is `OTTO_NODE_ADDR` baked at build time (`otto-frontend/vite.config.ts`), default `localhost:4000`. The graph viewer bakes `OTTO_REPO` and `KG_URL` into its bundle (`meri-code-web/vite.config.ts`).
 - Full table: [Configuration](configuration.md).
 
 ## Invariants
@@ -115,12 +130,14 @@ Highest wins, per layer:
 - Every proxied request goes through `orchestrator.start()` first, so a pod is guaranteed to exist before forwarding — and a plain GET can create and scale one.
 - The backend and the pods must expose the **same** path for a forwarded route: `pod-proxy.ts` builds the pod path as prefix + `req.url`, and the routers are mounted with `mergeParams: true`.
 - `agents/pi-agent.ts` is the single producer of session filenames; every parser of those names lives elsewhere (backend routes, runtime routes, eval routes, `observability_tool/load-errors.ts`).
+- Two TUI agents may not edit the same file at the same time, but only while their turns are running: file claims are released at the end of each turn, `bash` never claims, and the sharing exists only because `tui/src/cli.tsx` passes one `FileLocks` to every agent.
 
 ## Gotchas
 
 - Three copies of the agent routes exist — `otto-backend/src/routes/agents.ts`, `runtime/src/routes.ts`, `observability/src/routes.ts` (the last two carry the comment "Copied from otto-backend/src/routes/agents.ts"). They already diverge; a fix must be applied to each.
 - Two workflow engines (`agents/workflow.ts` and `agent_loop/patterns/workflow.ts`), two sub-agent implementations (`agents/sub-agent-pattern.ts` vs `agent_loop/patterns/subagents.ts`), and two near-identical workflow managers (`runtime/src/workflow-manager.ts`, `otto-backend/src/services/workflow-manager.ts`).
 - Three places list model metadata (`models.json`, `runtime/models.json`, `otto-frontend/src/models.ts`).
+- The knowledge-graph viewer exists twice: `meri-code-web/src/kg/*` and `meri-code-web/src/components/Kg*` are byte-identical copies of the same files in `otto-frontend/src/`, and `KnowledgeGraphPage.tsx` is a fork. They differ in where they get their data: the standalone viewer calls the graph server directly, while `otto-frontend` calls `otto-backend`, whose `routes/knowledge-graphs.ts` is never mounted — so the standalone viewer is the one with a live backend.
 - `otto-backend` will not compile without `observability_tool/`.
 - `storage/`, `storage.bak.*` and `storage.snapshot-*` are local database directories; exclude them from searches.
 - `memory/`, `mem0_*.db`, `memory.db`, `QDRANT_URL` in `.env` and the `better-sqlite3`/`ollama`/`@qdrant/js-client-rest` entries in root `package.json` are leftovers of a removed memory layer; no source file references them.
@@ -132,11 +149,13 @@ Highest wins, per layer:
 |---|---|---|
 | `agent_loop/` (loop, providers, tools, skills, MCP, sessions, compaction, patterns, invariants) | Documented | [Agent loop](agent-loop/entry.md) |
 | `agents/` (PiAgent, RawPiAgent, sub-agents, workflow, event handling, MCP bridge, config) | Documented | [Agents](agents/entry.md) |
-| `tui/` | Documented | [TUI](tui.md) |
+| `tui/` | Documented | [TUI](tui.md), [TUI rendering](tui-rendering.md) |
+| `meri-code-web/` | Documented | [meri-code-web](meri-code-web.md) |
+| `mcp/servers/knowledge-graph/` | Partially documented (REST and MCP surface, `source_root`, register scripts) | [Knowledge graph](knowledge-graph.md) |
 | `otto-backend/`, `otto-frontend/` | Documented | [Web App](otto-app/entry.md) |
 | `runtime/`, `observability/`, `common/` | Partially documented (routes, env, failure paths); no per-route reference | [Pod servers](otto-app/pods.md) |
 | `observability_tool/` | Partially documented (eval-agent prompts, signal runs) | [Pod servers](otto-app/pods.md), [Backend routes](otto-app/backend-routes.md) |
-| `mcp/` servers and gateway | Not documented | — |
+| The other `mcp/servers/*`, gateway and nginx | Not documented | — |
 | `skills/` | Documented as a format (read by `agent_loop/utils/skills.ts` and the TUI config) | [Skills and MCP](agent-loop/skills-and-mcp.md) |
 | `examples/`, `tests/` scripts | Summarized only in [Testing](testing.md) | — |
 | `slack-clone/`, `specs/`, `docs/`, `documentation/` | Not documented; not part of the product | — |
@@ -151,10 +170,12 @@ When a question leaves this map, search the code directly: the fastest entry poi
 - **Pod image or environment**: `otto-backend/src/services/orchestrator.ts` (`deploymentSpec`) and `routes/runtime.ts` overrides, then the Dockerfiles. Existing Deployments are not patched.
 - **Session filename scheme**: `agents/pi-agent.ts` plus the five parsers listed under Invariants.
 - **Model lists**: `models.json` (TUI), `runtime/models.json` (pods), `otto-frontend/src/models.ts` (SPA).
+- **The knowledge-graph viewer**: `meri-code-web/src/KnowledgeGraphPage.tsx`; remember the copy in `otto-frontend/src/` when the change is visual or belongs to the graph model, and the launcher in `tui/src/cli.tsx` for how it is started.
+- **The knowledge-graph service**: `mcp/servers/knowledge-graph/app/` for routes, tools and store; the configs written for agents come from `agent/register.py`.
 
 ## Relevant tests
 
-No test exercises cross-module wiring: there is no test for `otto-backend`, the pods, `common/`, or the frontend, and `agents/` is covered only by manual scripts. `agent_loop/` and `tui/` each have a `node:test` suite. See [Testing](testing.md).
+No test exercises cross-module wiring: there is no test for `otto-backend`, the pods, `common/`, the frontend or `meri-code-web/`, and `agents/` is covered only by manual scripts. `agent_loop/` and `tui/` each have a `node:test` suite, and the knowledge-graph server has a `pytest` suite. See [Testing](testing.md).
 
 ## Open questions
 

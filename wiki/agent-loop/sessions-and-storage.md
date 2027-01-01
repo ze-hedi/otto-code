@@ -6,7 +6,7 @@ sources:
   - agent_loop/utils/load.ts
   - agent_loop/utils/configs.ts
   - agent_loop/run_db.ts
-last_commit: 9c6b0e2
+last_commit: fb79230
 ---
 
 # Sessions and storage
@@ -66,7 +66,7 @@ Text and thinking deltas are buffered in memory and only become nodes when the r
 1. Split off the header and root; lift `settings` rows out of the node set.
 2. Validate strictly: header fields, a root with `parent_id: null`, unique node ids whose parents exist, and legacy `subagent_call` nodes that match their tool call.
 3. Pick the tip as the last node in file order and walk `parent_id` back to build the branch, then reverse it. If the last node is a rollback marker, its parent — the last completed exchange — is what the branch starts from.
-4. Rebuild `AgentSettings`: caller options win over the latest `settings` row, which wins over the header. `tools`, `subagents`, `guardrails` and `compaction.summarizer` are functions, so they can never be stored and must be supplied again by the caller.
+4. Rebuild `AgentSettings`: caller options win over the latest `settings` row, which wins over the header. `tools`, `subagents`, `guardrails`, `fileLocks` and `compaction.summarizer` are functions or live objects, so they can never be stored and must be supplied again by the caller; `fileLocks` is part of `LoadOptions` for that reason.
 5. Replay the branch into a `ChatExchange` and `SessionMetrics`, so the numbers a resumed session reports are identical to the live ones.
 6. If the branch contains a compaction checkpoint, its saved `history` is converted to the current model's format and prepended to the replayed suffix.
 
@@ -96,6 +96,7 @@ Because the agent is built with a resume point, the system prompt is taken verba
 | `timeoutMs` | no | unset | Positive 32-bit integer |
 | `compaction` | no | `{}` | See [Compaction and stats](compaction-and-stats.md) |
 | `skills`, `subagents`, `tools`, `guardrails` | no | empty | `guardrails` is validated by the strategies themselves |
+| `fileLocks` | no | private table, owner `main` | `{ locks, owner }` shared by several agents; carried through `LoadOptions` on resume |
 | `agentId`, `agentVersion` | no | — | Recorded in the session header only |
 
 `generation` accepts `temperature`, `topP`, `topK`, `frequencyPenalty`, `presencePenalty`, `repetitionPenalty`, `minP`, `topA`, `seed`, `stop`, `logprobs`, `topLogprobs`, `logitBias`, `reasoningEffort` and `thinking`; each provider rejects the keys it does not support.
@@ -107,6 +108,8 @@ Because the agent is built with a resume point, the system prompt is taken verba
 - `checkpoint()` writes no marker when the run produced no nodes at all.
 - `settings` rows sit outside the node tree on purpose, so a model change survives regardless of which branch is restored.
 - Legacy `subagent_call` nodes are still accepted and rendered, but `replay` skips them, so their embedded events never enter history or stats.
+- `maxTokens` is **not** written to the `settings` row, so an output-limit change made during a session is restored from the session header on resume unless the caller passes `options.maxTokens`.
+- A `setModel` call without a context window writes a `settings` row with no `contextWindow`, so a later resume falls back to the header's original window.
 - `readSubagentSession` exists on the `SessionStore` interface and in `PostgresStore`, but nothing in `agent_loop/` or the TUI calls it (unknown whether it is reserved or dead).
 
 ## Failure paths

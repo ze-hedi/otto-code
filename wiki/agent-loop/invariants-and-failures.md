@@ -15,7 +15,7 @@ sources:
   - agent_loop/utils/stats.ts
   - agent_loop/patterns/subagents.ts
   - agent_loop/patterns/workflow.ts
-last_commit: 9c6b0e2
+last_commit: fb79230
 ---
 
 # Invariants, failures and precedence
@@ -107,9 +107,9 @@ On resume, per setting: `LoadOptions` → the last `settings` row → the sessio
 | `compaction` | reserve 16384, keep 20000, threshold = window − reserve | per-key merge, options win |
 | `maxRetries` | `3` | `options ?? header` |
 | `timeoutMs` | `undefined` | `options ?? header` |
-| `tools`, `subagents`, `guardrails`, `skills` | empty | **not persisted** — the caller must re-supply them |
+| `tools`, `subagents`, `guardrails`, `skills`, `fileLocks` | empty | **not persisted** — the caller must re-supply them |
 
-`setModel(model, contextWindow?)` applies `contextWindow` immediately (rebuilding the `Compactor`) and defers `model`/`generation` to the next request through `pending`. `setEffort` throws for Anthropic because `reasoningEffort` is not an Anthropic generation key. A compaction header containing a `summarizer` function loses it on resume, because the header is JSON-serialised.
+`setModel(model, contextWindow?)` applies `contextWindow` immediately (rebuilding the `Compactor`) and defers `model`/`generation` to the next request through `pending`; `setMaxTokens` defers its value the same way, with `0` stored as `undefined` (no limit). `setEffort` throws for Anthropic because `reasoningEffort` is not an Anthropic generation key. A compaction header containing a `summarizer` function loses it on resume, because the header is JSON-serialised.
 
 ## State ownership
 
@@ -120,7 +120,7 @@ On resume, per setting: `LoadOptions` → the last `settings` row → the sessio
 | `AgentRuntime` | `metrics`, `summary`, `history`, `messages`, `chatting`, `active`, `closed`, `calls` | metrics, summary, history and messages are restored; the rest start fresh |
 | `SessionMetrics` | counters, usage, trailing window | rebuilt by replaying the restored branch |
 | `UserApprovalStrategy` | "always allow" lists | not restored — resuming resets them |
-| `patterns/subagents.ts` | nothing durable; a shared `FileLocks` reference | n/a |
+| `patterns/subagents.ts` | nothing durable; the shared `FileLocks` reference it was given | n/a |
 | `Compactor` | threshold, keep, reserve | re-created from restored settings |
 
 ## Edge cases and unusual behaviour
@@ -130,8 +130,10 @@ On resume, per setting: `LoadOptions` → the last `settings` row → the sessio
 - `toolReply` treats `skipped` as a failure: skipped calls are sent as blocked with `Tool error: ["Skipped because a previous tool ended the run."]`.
 - `executeBatch` rethrows only the **first** rejection in call order.
 - A guardrail strategy that throws a non-abort error *after* the tool ran loses the result: no `tool_result` node is written.
-- `Agent.fileLocks` is per `Agent`, so the parent's own `write`/`edit` are only lock-aware when the caller passes a shared `FileLocks`; the TUI does not, so only sibling sub-agents are protected from each other.
+- The lock table is per `Agent` unless the caller passes `AgentSettings.fileLocks`: without it, an agent's own `write`/`edit` claim into a private table and only its sub-agents are protected from each other. The TUI does share one table across its agents.
 - `claim()` throws inside the tool and becomes a tool error the model sees; `write` claims the lock before creating the parent directory and keeps the claim even if the write fails.
+- `setMaxTokens(0)` throws on an `anthropic/*` model, because a change is validated by building the provider API straight away and Anthropic requires a limit; nothing is recorded in that case.
+- A `settings` row written by `setModel` without a context window carries no `contextWindow`, so a later resume takes the header's original value.
 - `subagentAssembledSystemPrompt` in `patterns/subagents.ts` has no caller in the repository.
 - Sub-agent `tool_execution_complete` events are emitted only for parallel batches (`batch.length > 1`); in a parallel batch a `terminate` tool cannot stop its siblings, while a sequential sequence makes each tool its own barrier.
 - `readDbSession` drops `parentSessionId` / `toolCallNodeId`, so a resumed sub-agent DB session would write to the parent tables; nothing in `agent_loop/` reads sub-agent sessions today.

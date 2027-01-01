@@ -9,15 +9,19 @@ sources:
   - otto-backend/src/types.ts
   - otto-backend/src/services/orchestrator.ts
   - runtime/src/routes.ts
-last_commit: 9c6b0e2
+  - tui/src/agent-session.ts
+  - agent_loop/utils/file-locks.ts
+  - agent_loop/utils/mcp.ts
+  - mcp/servers/knowledge-graph/app/store.py
+last_commit: fb79230
 ---
 
 # Glossary
 
 **Summary:** The terms this repository uses in code, with the file that defines each one. Where a term means different things in the two agent stacks, both meanings are listed.
-**Main code:** `agents/pi-agent.ts`, `agent_loop/agent.ts`, `agent_loop/utils/guardrails.ts`, `agent_loop/utils/storage.ts`, `otto-backend/src/types.ts`
+**Main code:** `agents/pi-agent.ts`, `agent_loop/agent.ts`, `agent_loop/utils/guardrails.ts`, `agent_loop/utils/file-locks.ts`, `agent_loop/utils/mcp.ts`, `agent_loop/utils/storage.ts`, `tui/src/agent-session.ts`, `mcp/servers/knowledge-graph/app/store.py`, `otto-backend/src/types.ts`
 **Parent:** [Otto Code wiki](entry.md)
-**Related:** [Architecture](architecture.md), [Agents](agents/entry.md), [Agent loop](agent-loop/entry.md), [Web App](otto-app/entry.md)
+**Related:** [Architecture](architecture.md), [Agents](agents/entry.md), [Agent loop](agent-loop/entry.md), [TUI](tui.md), [Knowledge graph](knowledge-graph.md), [Web App](otto-app/entry.md)
 
 ## Agent stacks
 
@@ -42,11 +46,30 @@ last_commit: 9c6b0e2
 | **`UserApprovalStrategy`** | The guardrail strategy that asks a human; remembers "always allow" per tool or bash prefix for the session. | `agent_loop/utils/guardrails.ts` |
 | **`ApprovalBridge`** | The interface between the agent loop and the TUI popup; the App replaces the default (deny-all) handler on mount. | `tui/src/app.tsx`, `tui/src/cli.tsx` |
 | **Bash rules** | `allowBash` / `denyBash` prefix rules matched against each part of a command line; deny wins anywhere. | `agent_loop/utils/bash-rules.ts` |
-| **`FileLocks`** | Per-`Agent` lock table so two sub-agents cannot edit the same path; holders are named `<subagent>#<toolCallId>`. | `agent_loop/utils/file-locks.ts` |
+| **`FileLocks`** | Lock table from file path to owner, so two agents cannot edit the same file; owners are hierarchical (`main`, `main/worker#3`). Only shared when the host passes one table through `AgentSettings.fileLocks`. | `agent_loop/utils/file-locks.ts` |
+| **`---pi-agent---` block** | Optional trailing block in an MCP tool description whose `snippet:` and `guidelines:` become the tool's `promptSnippet` and `promptGuidelines`, i.e. text in the system prompt. | `agent_loop/utils/mcp.ts` |
 | **Skill** | A folder containing `SKILL.md` with YAML front matter (`name`, `description`). Only name, description and path reach the prompt. | `agent_loop/utils/skills.ts` |
 | **Sub-agent / `explore_code`-style tool** | A tool whose execution starts a fresh child agent with its own playground and session. | `agent_loop/patterns/subagents.ts`, `agents/sub-agent-pattern.ts` |
 | **`terminate` tool** | A tool marked `terminate: true` whose successful execution ends the run after its batch. | `agent_loop/models/model.ts`, `agent_loop/utils/runtime.ts` |
 | **Parallel batch** | The set of tool calls executed together; only `executionMode: "parallel"` tools share one. | `agent_loop/utils/runtime.ts` |
+
+## Terminal UI
+
+| Term | Meaning | Defined at |
+|---|---|---|
+| **`meri-code`** | The TUI's command and npm package name (was `otto`); environment variables and `.otto-sessions/` keep the old name. | `tui/package.json`, `tui/bin/meri-code.js` |
+| **`AgentSession`** | One loaded agent plus its chat, held outside React so it keeps running while another agent is on screen. Holds the runtime, session file, settings, transcript, queue, context usage and the turn clock. | `tui/src/agent-session.ts` |
+| **Agent bar** | The row of agent tabs above the input: current agent highlighted, running agent spinning, elapsed time per tab, click or `/agent` to switch. | `tui/src/agent-bar.tsx` |
+| **Turn clock** | `startedAt` while a turn runs, converted to `lastTurnMs` when it ends; `elapsedLabel` and `formatElapsed` render it. | `tui/src/agent-session.ts`, `tui/src/agent-bar.tsx` |
+| **`--webview`** | The TUI flag that starts the knowledge-graph viewer instead of the terminal UI; must be the only argument. | `tui/src/agent-config.ts`, `tui/src/cli.tsx` |
+
+## Knowledge graph
+
+| Term | Meaning | Defined at |
+|---|---|---|
+| **Knowledge graph** | A stored map of a codebase's classes, methods, attributes and namespaces, kept in Memgraph and served over REST and MCP on port `8100`. | `mcp/servers/knowledge-graph/app/main.py` |
+| **`source_root`** | The absolute path of the repository a graph describes; it is the base for every source read and how a graph is found without a name. | `mcp/servers/knowledge-graph/app/store.py` |
+| **`__OTTO_REPO__`, `__KG_URL__`** | Constants the viewer's Vite config bakes in: the repository to open and the graph server's address. | `meri-code-web/vite.config.ts` |
 
 ## Sessions and storage
 

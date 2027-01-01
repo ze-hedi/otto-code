@@ -7,7 +7,7 @@ sources:
   - agent_loop/utils/errors.ts
   - agent_loop/utils/messages.ts
   - agent_loop/utils/history.ts
-last_commit: 9c6b0e2
+last_commit: fb79230
 ---
 
 # Core loop
@@ -50,11 +50,12 @@ runtime.chat() in utils/runtime.ts
 - `agent_loop/agent.ts`
   - `Agent` — constructor validates `contextWindow`, builds the `Compactor`, the summarizer, the `Guardrails`, the model adapter, the sub-agent tools and the assembled system prompt.
   - `Agent.stream` / `Agent.continueWithTools` — the two streaming entry points.
-  - `Agent.setModel` / `setEffort` — defer the switch to the next request; `setModel` also rebuilds the `Compactor` immediately when a `contextWindow` is passed.
+  - `Agent.setModel` / `setEffort` / `setMaxTokens` — defer the switch to the next request; `setModel` also rebuilds the `Compactor` immediately when a `contextWindow` is passed. `getModel()` reports model, effort, context window and output limit.
+  - `Agent.maxTokens` / `setMaxTokens` — the output limit; `setMaxTokens(0)` removes it so the provider default applies, which `anthropic/*` models reject with `Anthropic requires maxTokens`.
   - `Agent.executeBatch` / `invokeTool` — validate arguments, call guardrails, execute, and decide whether the result may enter the model's context.
   - `Agent.compact` — delegate to the `Compactor` and write a compaction checkpoint.
 - `agent_loop/utils/runtime.ts`
-  - `AgentRuntime` — `chat`, `execute` (stateless one-shot), `compact`, `abort`, `getMessages`, `getContextUsage`, `getContextWindow`, `getSessionStats`, `setModel`, `setEffort`, `closeSession`, `flush`, `flushed`.
+  - `AgentRuntime` — `chat`, `execute` (stateless one-shot), `compact`, `abort`, `getMessages`, `getContextUsage`, `getContextWindow`, `getSessionStats`, `getModel`, `setModel`, `setEffort`, `setMaxTokens`, `closeSession`, `flush`, `flushed`.
   - `AgentRuntime.loadSession` / `loadDbSession` — rebuild a runtime from a saved session.
   - `AgentRuntime.rounds` / `batches` / `collect` — the loop itself.
 - `agent_loop/utils/messages.ts` — `ChatExchange` builds the provider-neutral `AgentMessage` list from events; `toolReply` decides what the model sees for each tool outcome (refusal text, "Tool result withheld.", error text, or JSON content).
@@ -69,6 +70,7 @@ runtime.chat() in utils/runtime.ts
 | `maxRetries` | `3` | `agent_loop/agent.ts` | Retries per provider request; total attempts = 1 + `maxRetries` |
 | `timeoutMs` | unset | `agent_loop/utils/configs.ts` | Per-attempt SDK timeout; no default from `agent_loop` |
 | `contextWindow` | unset | `agent_loop/agent.ts` | Positive integer; drives the context meter and the compaction threshold |
+| `maxTokens` | unset | `agent_loop/agent.ts` | Output token limit; unset means the provider default. Changeable at runtime with `setMaxTokens`, `0` meaning "no limit" |
 | `generation` | unset | adapters | Sampling and reasoning settings, validated per provider |
 | `storage` | `Storage.None` | `agent_loop/agent.ts` | Enables the session log; when set, only one run may be active at a time |
 
@@ -76,7 +78,9 @@ runtime.chat() in utils/runtime.ts
 
 - Retries only happen while no event has been yielded from the request. Once any output has streamed, a failure is surfaced rather than replayed.
 - Retry backoff is exponential with ±20 % jitter, capped at 60 s, and a server `retry-after` / `retry-after-ms` header overrides it. `retry` events are forwarded to listeners but never written to the session log.
-- A model or effort change applies at the next user message, so a running turn keeps its provider. `contextWindow` is the exception: it changes immediately.
+- A model, effort or `maxTokens` change applies at the next user message, so a running turn keeps its provider and limit. `contextWindow` is the exception: it changes immediately.
+- `setMaxTokens` rejects a negative or non-integer value. Because a change is validated by building the provider API straight away, `setMaxTokens(0)` throws synchronously on an `anthropic/*` model and records nothing.
+- `setModel` and `setEffort` carry the current `maxTokens` with them, so a chained change does not lose a pending limit.
 - `chat` and `compact` are single-flight ("Wait for the current chat to finish"); `execute` is not. When storage is enabled, a second concurrent run is refused outright.
 - A `terminate: true` tool only ends the run when it *succeeds* — a blocked or failed call leaves the model free to recover.
 - Tool arguments that fail to parse keep their raw string instead of crashing the run; the model then receives "Invalid tool arguments. Expected a JSON object.".

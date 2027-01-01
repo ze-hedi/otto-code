@@ -7,7 +7,7 @@ sources:
   - agent_loop/agent.ts
   - agent_loop/utils/stats.ts
   - agent_loop/utils/storage.ts
-last_commit: 9c6b0e2
+last_commit: fb79230
 ---
 
 # Patterns
@@ -25,13 +25,13 @@ Two multi-agent patterns are built on the loop. A **sub-agent** is a tool that r
 
 ### Sub-agents
 
-1. `createSubagentTools(configs, sessionStorage, fileLocks)` validates every config up front — name (`^[a-zA-Z][a-zA-Z0-9_]*$`), non-empty description/model/systemPrompt/playground, positive `maxTokens`, no duplicate tool names — and returns one `ToolInput` per sub-agent.
+1. `createSubagentTools(configs, sessionStorage, { locks, owner })` validates every config up front — name (`^[a-zA-Z][a-zA-Z0-9_]*$`), non-empty description/model/systemPrompt/playground, positive `maxTokens`, no duplicate tool names — and returns one `ToolInput` per sub-agent.
 2. Each tool is `executionMode: "parallel"` (so several sub-agent calls in one model round run concurrently) and `promptInTools: false` (so it is listed under `# Available subagents #` in the prompt instead of in the generic tool list). Its only parameter is `task`.
 3. On a call, `execute` builds a **new** `Agent` and `AgentRuntime` for that call: model, `maxTokens`, `contextWindow`, system prompt, `reasoningEffort`, skills, the built-in tools filtered by `builtInTools`, and its own `guardrails`. The child is stateless — two calls of the same sub-agent share nothing.
-4. The child's tool set is built with the parent's `FileLocks` and an owner of `<name>#<toolCallId>`, so two sibling sub-agents cannot edit the same file.
+4. The child's tool set is built with the parent's `FileLocks` and an owner of `<parent>/<name>#<toolCallId>` — a child of the parent in the hierarchical naming the lock table uses. A parent and its own sub-agents never block each other, siblings do, and unrelated agents do; the parent takes over a claim its sub-agent made, and `releaseAll` on the parent frees its sub-agents' files too. See [Tools and permissions](tools-and-permissions.md).
 5. The child's events are forwarded to the parent's `onUpdate` channel as `{ type: "subagent_event", event }`, filtered to `agent_start`, `thinking`, `text`, `tool_call`, `tool_execution_start`, `tool_execution_update`, `tool_result`, `compaction`, `compaction_error` and `retry`. They never enter the parent's message list.
 6. The tool returns the child's last assistant text plus a hidden `subagent_stats` report; an empty answer throws `Subagent <name> returned no final answer`, which the parent sees as an `error` tool result.
-7. In `finally` the child's locks are released, its session closed and flushed.
+7. In `finally` the child's locks are released (`releaseAll` on the child owner), its session closed and flushed.
 
 The child's session is separate: on disk `sub-agents/<parent tool call node id>.jsonl`, in Postgres its own session row. The parent's metrics file the run under `stats.subagents[name]` instead of counting it as an ordinary tool call.
 
@@ -51,7 +51,7 @@ The child's session is separate: on disk `sub-agents/<parent tool call node id>.
 - `agent_loop/patterns/subagents.ts` — `SubagentConfig`, `SubagentUpdate`, `subagentSystemPrompt`, `subagentTools`, `subagentAssembledSystemPrompt`, `createSubagentTools`.
 - `agent_loop/patterns/workflow.ts` — `InterfaceKind`, `InterfaceConfig`, `WorkflowAgent`, `WorkflowSchema`, `compileWorkflow`, `CompiledWorkflow` (`promptFor`, `toolsFor`, `run`).
 - `agent_loop/run_workflow.ts` — the demo pipeline.
-- `agent_loop/agent.ts` — creates the sub-agent tools (rejecting a name that collides with a tool) and owns the per-agent `FileLocks`.
+- `agent_loop/agent.ts` — creates the sub-agent tools (rejecting a name that collides with a tool) and passes them the lock table from `AgentSettings.fileLocks`, falling back to a private one owned by `main`.
 - `agent_loop/utils/stats.ts` — `SubagentReport` and the branch that keeps sub-agent stats out of the parent's counters.
 
 ## Data & config
