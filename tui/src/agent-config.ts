@@ -6,8 +6,8 @@ import type { McpServerConfig } from "../../agent_loop/utils/mcp.js";
 
 const codingTools = ["read", "write", "edit", "bash"] as const;
 type CodingTool = typeof codingTools[number];
-/** The main agent may also have submit_plan, which needs the other agents' names. */
-const agentTools = [...codingTools, "submit_plan"] as const;
+/** The main agent may also have submit_plan, which needs the other agents' names, and ask_user, which needs the user. */
+const agentTools = [...codingTools, "submit_plan", "ask_user"] as const;
 export type AgentTool = typeof agentTools[number];
 
 /** ask: tools that wait for approval. allowBash/denyBash: command prefixes that skip approval or are refused. */

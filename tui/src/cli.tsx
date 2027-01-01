@@ -13,9 +13,10 @@ import type { SubagentConfig } from "../../agent_loop/patterns/subagents.js";
 import { agentName, cliPathsFromArgs, defaultAgentPaths, loadAgentConfig, withRepo, withTeam, loadModelOptions, modelContextWindow,
   type AgentTool, type CliAgentConfig, type McpServers, type Permissions, type TeamMember } from "./agent-config.js";
 import { createPlanTool } from "./plan-tool.js";
+import { createQuestionTool } from "./question-tool.js";
 import { loadTranscript } from "./session.js";
 import { readSession } from "../../agent_loop/utils/load.js";
-import { App, type ApprovalBridge } from "./app.js";
+import { App, type ApprovalBridge, type QuestionBridge } from "./app.js";
 import { AgentSession } from "./agent-session.js";
 import { FileLocks } from "../../agent_loop/utils/file-locks.js";
 import { UserApprovalStrategy } from "../../agent_loop/utils/guardrails.js";
@@ -47,7 +48,7 @@ async function webview(repo: string): Promise<void> {
 
 /** Builds one agent from its config (or the default coding agent) and wraps it in a session for the TUI. team: the other loaded agents. */
 async function loadAgent(cwd: string, name: string, agentPath: string | undefined, config: CliAgentConfig | undefined, team: TeamMember[],
-  resumePath: string | undefined, locks: FileLocks, approvals: ApprovalBridge, labelled: boolean): Promise<AgentSession> {
+  resumePath: string | undefined, locks: FileLocks, approvals: ApprovalBridge, questions: QuestionBridge, labelled: boolean): Promise<AgentSession> {
   const custom = config && withTeam(withRepo(config, cwd), team);
   const storagePath = resumePath ? resolve(cwd, resumePath) : resolve(cwd, `.otto-sessions/${randomUUID()}.jsonl`);
   const saved = resumePath ? readSession(storagePath, {}).settings : undefined;
@@ -65,6 +66,7 @@ async function loadAgent(cwd: string, name: string, agentPath: string | undefine
   const tools = [
     ...createCodingTools(cwd, fileLocks).filter(tool => !custom || custom.builtInTools.includes(tool.name as AgentTool)),
     ...custom?.builtInTools.includes("submit_plan") ? [createPlanTool(cwd, team.map(member => member.name))] : [],
+    ...custom?.builtInTools.includes("ask_user") ? [createQuestionTool((items, signal) => questions.ask(items, signal, labelled ? name : undefined))] : [],
     ...await connectMcp(custom?.mcpServers, labelled ? name : "agent"),
   ];
   const approval = (permissions: Permissions, agent?: string) => ({ tool_execution: [new UserApprovalStrategy(permissions.ask,
@@ -112,6 +114,7 @@ try {
   const locks = new FileLocks();
   // The App installs the popup handler once it mounts; tool calls only start after that.
   const approvals: ApprovalBridge = { request: async () => false };
+  const questions: QuestionBridge = { ask: async () => undefined };
   const sessions: AgentSession[] = [];
   // Every config is read before any agent is built: each agent's {{AGENTS}} lists the others.
   const team: TeamMember[] = agentPaths.map(path => ({ name: agentName(path), config: loadAgentConfig(path) }));
@@ -119,10 +122,10 @@ try {
   for (const [index, path] of configs.entries()) {
     const member = team[index];
     sessions.push(await loadAgent(cwd, member?.name ?? "main", path, member?.config, team.filter(other => other !== member),
-      resumePath, locks, approvals, configs.length > 1));
+      resumePath, locks, approvals, questions, configs.length > 1));
   }
   try {
-    const app = render(<App sessions={sessions} cwd={cwd} approvals={approvals} />, { exitOnCtrlC: false, alternateScreen: true });
+    const app = render(<App sessions={sessions} cwd={cwd} approvals={approvals} questions={questions} />, { exitOnCtrlC: false, alternateScreen: true });
     await app.waitUntilExit();
   } finally {
     for (const session of sessions) {

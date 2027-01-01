@@ -169,19 +169,22 @@ test("saveAgentMaxTokens writes the limit and deletes the key when cleared", () 
   assert.throws(() => saveAgentMaxTokens(path, -1), /non-negative integer/);
 });
 
-test("an agent card loads its description and guidelines, and submit_plan is a main-agent tool only", () => {
+test("an agent card loads its description and guidelines, and submit_plan and ask_user are main-agent tools only", () => {
   const dir = mkdtempSync(join(tmpdir(), "otto-agent-config-"));
   const path = join(dir, "planner.json");
   writeFileSync(path, JSON.stringify({ model: "deepseek/test", systemPrompt: "Plan", description: "Plans features. Does not write code.",
-    guidelines: ["Give it the whole feature"], builtInTools: ["read", "submit_plan"] }));
+    guidelines: ["Give it the whole feature"], builtInTools: ["read", "ask_user", "submit_plan"] }));
   const config = loadAgentConfig(path);
   assert.equal(config.description, "Plans features. Does not write code.");
   assert.deepEqual(config.guidelines, ["Give it the whole feature"]);
-  assert.deepEqual(config.builtInTools, ["read", "submit_plan"]);
+  assert.deepEqual(config.builtInTools, ["read", "ask_user", "submit_plan"]);
   writeFileSync(path, JSON.stringify({ model: "deepseek/test", systemPrompt: "Plan", description: " " }));
   assert.throws(() => loadAgentConfig(path), /description must be a non-empty string/);
   writeFileSync(path, JSON.stringify({ model: "deepseek/test", systemPrompt: "Plan",
     subagents: [{ name: "explorer", description: "Explore", model: "deepseek/test", systemPrompt: "Inspect", playground: ".", builtInTools: ["submit_plan"] }] }));
+  assert.throws(() => loadAgentConfig(path), /subagents\[0\]\.builtInTools/);
+  writeFileSync(path, JSON.stringify({ model: "deepseek/test", systemPrompt: "Plan",
+    subagents: [{ name: "explorer", description: "Explore", model: "deepseek/test", systemPrompt: "Inspect", playground: ".", builtInTools: ["ask_user"] }] }));
   assert.throws(() => loadAgentConfig(path), /subagents\[0\]\.builtInTools/);
 });
 

@@ -13,6 +13,8 @@ import { loadModelOptions, modelContextWindow, saveAgentModel, saveAgentEffort, 
 import type { AgentSettings } from "../../agent_loop/utils/configs.js";
 import { EditView, WriteView } from "./code-view.js";
 import { PlanView, readPlan } from "./plan-view.js";
+import { QuestionPrompt, QuestionsView, readQuestions } from "./question-view.js";
+import { readAnswers, type Answers, type Question } from "./question-tool.js";
 import type { ToolCall } from "../../agent_loop/utils/runtime.js";
 import type { ApprovalAnswer } from "../../agent_loop/utils/guardrails.js";
 import { bashPrefix } from "../../agent_loop/utils/bash-rules.js";
@@ -21,6 +23,9 @@ import { bashPrefix } from "../../agent_loop/utils/bash-rules.js";
 /** agent names who is asking ("kg › class_extractor"); it is undefined for a lone main agent. */
 export interface ApprovalBridge { request: (call: ToolCall, signal?: AbortSignal, agent?: string) => Promise<ApprovalAnswer> }
 type Approval = { call: ToolCall; agent?: string; resolve: (answer: ApprovalAnswer) => void };
+/** Lets ask_user put its questions to the user through the TUI; undefined answers mean the user closed them. */
+export interface QuestionBridge { ask: (questions: Question[], signal?: AbortSignal, agent?: string) => Promise<Answers | undefined> }
+type Asking = { id: number; questions: Question[]; agent?: string; resolve: (answers: Answers | undefined) => void };
 
 type ToolBlock = Extract<Block, { kind: "tool" }>;
 type ScrollPanel = { node: DOMElement; move: (delta: number) => void; pageSize: number };
@@ -92,18 +97,22 @@ function ToolBox({ block, expanded, selected, register, registerPanel }: {
     ? ["◐", "◓", "◑", "◒"][spinnerFrame] : showDetails ? "▾" : "▸";
   const args = block.args as Record<string, unknown> | undefined;
   const plan = block.name === "submit_plan" ? readPlan(block.args) : undefined;
+  const asked = block.name === "ask_user" ? readQuestions(block.args) : undefined;
+  const answers = asked && block.status === "done" && block.output ? readAnswers(block.output) : [];
   const code = plan ? <PlanView plan={plan} expanded={showDetails} />
+    : asked ? <QuestionsView questions={asked} answers={answers.length ? answers : undefined} expanded={showDetails} />
     : block.name === "edit" && typeof args?.oldText === "string" && typeof args.newText === "string"
     ? <EditView path={typeof args.path === "string" ? args.path : undefined} oldText={args.oldText} newText={args.newText} done={block.status === "done"} expanded={showDetails} />
     : block.name === "write" && typeof args?.content === "string"
       ? <WriteView path={typeof args.path === "string" ? args.path : undefined} content={args.content} expanded={showDetails} />
       : null;
   return <Box flexDirection="column" paddingLeft={1} marginBottom={1}>
-    <Box ref={register}><Text color={selected ? "cyan" : color}>{marker} {block.name} <Text color="gray">{plan ? "" : toolSummary(block)}</Text> <Text dimColor>{block.status}</Text></Text></Box>
+    <Box ref={register}><Text color={selected ? "cyan" : color}>{marker} {block.name} <Text color="gray">{plan || asked ? "" : toolSummary(block)}</Text> <Text dimColor>{block.status}</Text></Text></Box>
     {showDetails && block.child !== undefined && <SubagentPanel block={block} register={registerPanel} />}
     {code && <Box flexDirection="column" paddingLeft={2}>
       {code}
-      {(showDetails || plan) && block.output !== undefined && <Text color={block.status === "error" ? "red" : "gray"}>{block.output || "(empty)"}</Text>}
+      {/* Answers show in the view above; a closed or failed ask_user shows its output. */}
+      {(showDetails || plan || asked) && block.output !== undefined && !answers.length && <Text color={block.status === "error" ? "red" : "gray"}>{block.output || "(empty)"}</Text>}
     </Box>}
     {showDetails && block.name === "compact" && <Box paddingLeft={2}><Markdown>{block.output ?? ""}</Markdown></Box>}
     {showDetails && !code && block.name !== "compact" && block.child === undefined && <Box flexDirection="column" paddingLeft={2}>
@@ -391,7 +400,7 @@ function PromptInput({ restore, onSubmit, focus, placeholder }: {
   </Box>;
 }
 
-export function App({ sessions, cwd, approvals }: { sessions: AgentSession[]; cwd: string; approvals?: ApprovalBridge }) {
+export function App({ sessions, cwd, approvals, questions }: { sessions: AgentSession[]; cwd: string; approvals?: ApprovalBridge; questions?: QuestionBridge }) {
   const { exit } = useApp();
   const { rows } = useWindowSize();
   const [showAgents, setShowAgents] = useState(false);
@@ -491,6 +500,22 @@ export function App({ sessions, cwd, approvals }: { sessions: AgentSession[]; cw
       setApprovalQueue(queue => [...queue, approval]);
     });
   }, [approvals]);
+  // ask_user calls wait the same way, one at a time.
+  const [questionQueue, setQuestionQueue] = useState<Asking[]>([]);
+  const askingId = useRef(0);
+  useEffect(() => {
+    if (!questions) return;
+    questions.ask = (items, signal, agent) => new Promise(resolve => {
+      const asking: Asking = { id: askingId.current++, questions: items, agent, resolve: answers => {
+        signal?.removeEventListener("abort", onAbort);
+        setQuestionQueue(queue => queue.filter(item => item !== asking));
+        resolve(answers);
+      } };
+      const onAbort = () => asking.resolve(undefined);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      setQuestionQueue(queue => [...queue, asking]);
+    });
+  }, [questions]);
 
   // Quitting stops every agent first, so their sessions are saved whole.
   const leave = () => {
@@ -509,14 +534,17 @@ export function App({ sessions, cwd, approvals }: { sessions: AgentSession[]; cw
   };
 
   const approval = approvalQueue[0];
-  const panelOpen = (showAgents || showStats || showPicker) && !approval;
+  // One popup at a time: approvals first, then questions.
+  const asking = approval ? undefined : questionQueue[0];
+  const popup = approval !== undefined || asking !== undefined;
+  const panelOpen = (showAgents || showStats || showPicker) && !popup;
   useInput((key, modifiers) => {
     if (modifiers.ctrl && key === "c") {
       if (session.running) cancel();
       else leave();
     }
-    // Esc also closes panels and unselects tools; it only cancels outside them.
-    if (modifiers.escape && session.running && !panelOpen && !toolFocused) cancel();
+    // Esc also closes panels, unselects tools and closes questions; it only cancels outside them.
+    if (modifiers.escape && session.running && !panelOpen && !toolFocused && !asking) cancel();
   });
 
   useEffect(() => () => {
@@ -547,23 +575,24 @@ export function App({ sessions, cwd, approvals }: { sessions: AgentSession[]; cw
     session.send(message);
   };
 
-  const status = approval ? "Waiting for approval" : session.status;
+  const status = approval ? "Waiting for approval" : asking ? "Waiting for your answers" : session.status;
   const tabs = sessions.map(item => ({ name: item.name, running: item.running, model: item.settings.model }));
   const switchTo = (index: number) => { setCurrent(index); setShowPicker(false); };
   const { settings } = session;
   return <Box flexDirection="column" height={Math.max(8, rows)}>
-    {/* An approval hides the panels so its keys don't reach them; they come back after. */}
+    {/* A popup hides the panels so its keys don't reach them; they come back after. */}
     {panelOpen && showAgents ? <AgentsPanel current={current} models={models} onModelChange={changeModel} onEffortChange={changeEffort} onMaxTokensChange={changeMaxTokens}
         agents={sessions.map(item => ({ name: item.name, settings: item.settings, systemPrompt: item.runtime.getSystemPrompt(), running: item.running }))}
         onSwitch={index => { setCurrent(index); setShowAgents(false); }} onClose={() => setShowAgents(false)} />
       : panelOpen && showPicker ? <AgentPicker agents={tabs} current={current} onSelect={switchTo} onClose={() => setShowPicker(false)} />
       : panelOpen ? <StatsPanel stats={runtime.getSessionStats()} context={runtime.getContextWindow()} settings={settings} onClose={() => setShowStats(false)} />
-      : <ChatSpace key={session.name} cwd={cwd} exchanges={session.active ? [...session.completed, session.active] : session.completed} waitingId={session.active?.id ?? null} onToolFocus={setToolFocused} paused={approval !== undefined} />}
+      : <ChatSpace key={session.name} cwd={cwd} exchanges={session.active ? [...session.completed, session.active] : session.completed} waitingId={session.active?.id ?? null} onToolFocus={setToolFocused} paused={popup} />}
     {approval && <ApprovalPrompt key={approval.call.id} approval={approval} />}
+    {asking && <QuestionPrompt key={asking.id} questions={asking.questions} agent={asking.agent} onSubmit={asking.resolve} onDismiss={() => asking.resolve(undefined)} />}
     {session.queue.map((message, index) => <Box key={index} paddingX={1} flexShrink={0}><Text color="gray" wrap="truncate-end">Queued ❯ {message}</Text></Box>)}
     <Box paddingX={1} flexShrink={0}><Text color="gray" wrap="truncate-end">{status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · /agent · /agents · /stats · /compact · /exit</Text></Box>
     <AgentBar agents={tabs} current={current} onSelect={switchTo} />
-    <PromptInput restore={restore} onSubmit={submit} focus={!toolFocused && !panelOpen && !approval} placeholder={session.running ? "Agent is working… Enter queues a message" : `Message ${session.name}…`} />
+    <PromptInput restore={restore} onSubmit={submit} focus={!toolFocused && !panelOpen && !popup} placeholder={session.running ? "Agent is working… Enter queues a message" : `Message ${session.name}…`} />
     <Box paddingX={1} flexShrink={0} justifyContent="space-between"><Text color="gray">{settings.model} · effort: {settings.generation?.reasoningEffort ?? "default"}</Text><Text color="blue">{contextLabel(session.context)}</Text></Box>
   </Box>;
 }
