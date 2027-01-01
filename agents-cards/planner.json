@@ -35,7 +35,15 @@
       ],
       "mcpServers": {
         "knowledge_graph": {
-          "url": "http://localhost:8100/mcp-reader/"
+          "command": "uv",
+          "args": [
+            "run",
+            "python",
+            "-m",
+            "app.stdio",
+            "reader"
+          ],
+          "cwd": "../mcp/servers/knowledge-graph"
         }
       },
       "permissions": {

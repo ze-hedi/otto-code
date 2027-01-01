@@ -19,6 +19,14 @@ uv run uvicorn app.main:app --host 127.0.0.1 --port 8100
 uv run pytest                                           # needs Memgraph running
 ```
 
+meri-code agents don't use the HTTP server: each one starts its own MCP server over stdio,
+with the same three tool sets (`all`, `extractor`, `reader`), and stops it when it exits.
+Only Memgraph must be running:
+
+```bash
+uv run python -m app.stdio reader                       # what agents-cards/planner.json runs
+```
+
 Open Lab at http://localhost:3000 and connect to `memgraph:7687` to browse a graph, e.g.
 `MATCH (c:Class {graph: "benders_decomposition"})-[r:USES]->(t) RETURN c, r, t`.
 

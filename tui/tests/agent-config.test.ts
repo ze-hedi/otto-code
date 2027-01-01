@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import test from "node:test";
 import { agentName, cliPathsFromArgs, defaultAgentPaths, loadAgentConfig, saveAgentMaxTokens, withRepo, withTeam } from "../src/agent-config.js";
 
@@ -104,29 +104,37 @@ test("subagent permissions only list tools the subagent has", () => {
   assert.throws(() => loadAgentConfig(path), /subagents\[0\]\.permissions\.ask lists edit/);
 });
 
-test("agent and subagents load their MCP servers", () => {
+test("agent and subagents load the MCP servers they start, cwd relative to the card", () => {
   const dir = mkdtempSync(join(tmpdir(), "otto-agent-config-"));
   const path = join(dir, "agent.json");
+  const server = (tools: string) => ({ command: "uv", args: ["run", "python", "-m", "app.stdio", tools], cwd: "../kg" });
   writeFileSync(path, JSON.stringify({ model: "deepseek/deepseek-flash", systemPrompt: "Build the graph",
-    mcpServers: { knowledge_graph: { url: "http://localhost:8100/mcp/", callTimeoutMs: 300000 } },
+    mcpServers: { knowledge_graph: { ...server("all"), env: { MEMGRAPH_URI: "bolt://db:7687" }, callTimeoutMs: 300000 } },
     subagents: [{ name: "class_extractor", description: "Extracts classes", model: "deepseek/deepseek-flash",
-      systemPrompt: "Extract", playground: ".", mcpServers: { knowledge_graph: { url: "http://localhost:8100/mcp-extractor/" } } }] }));
+      systemPrompt: "Extract", playground: ".", mcpServers: { knowledge_graph: { command: "kg-server" } } }] }));
   const config = loadAgentConfig(path);
-  assert.deepEqual(config.mcpServers, { knowledge_graph: { url: "http://localhost:8100/mcp/", callTimeoutMs: 300000 } });
-  assert.deepEqual(config.subagents?.[0].mcpServers, { knowledge_graph: { url: "http://localhost:8100/mcp-extractor/" } });
+  assert.deepEqual(config.mcpServers, { knowledge_graph: { ...server("all"), cwd: resolve(dir, "../kg"),
+    env: { MEMGRAPH_URI: "bolt://db:7687" }, callTimeoutMs: 300000 } });
+  assert.deepEqual(config.subagents?.[0].mcpServers, { knowledge_graph: { command: "kg-server" } });
 });
 
 test("invalid MCP servers report the bad field", () => {
   const dir = mkdtempSync(join(tmpdir(), "otto-agent-config-"));
   const path = join(dir, "agent.json");
   const write = (mcpServers: unknown) => writeFileSync(path, JSON.stringify({ model: "deepseek/deepseek-flash", systemPrompt: "x", mcpServers }));
-  write({ "bad-name": { url: "http://a" } });
+  write({ "bad-name": { command: "kg" } });
   assert.throws(() => loadAgentConfig(path), /invalid server name/);
-  write({ kg: { url: "file:///tmp" } });
-  assert.throws(() => loadAgentConfig(path), /mcpServers\.kg\.url/);
-  write({ kg: { url: "http://a", callTimeoutMs: 0 } });
+  write({ kg: { url: "http://localhost:8100/mcp/" } });
+  assert.throws(() => loadAgentConfig(path), /mcpServers\.kg\.url: meri-code starts its MCP servers itself/);
+  write({ kg: { args: ["serve"] } });
+  assert.throws(() => loadAgentConfig(path), /mcpServers\.kg\.command/);
+  write({ kg: { command: "kg", args: "serve" } });
+  assert.throws(() => loadAgentConfig(path), /mcpServers\.kg\.args must be an array/);
+  write({ kg: { command: "kg", env: { PORT: 8100 } } });
+  assert.throws(() => loadAgentConfig(path), /mcpServers\.kg\.env must map variable names to strings/);
+  write({ kg: { command: "kg", callTimeoutMs: 0 } });
   assert.throws(() => loadAgentConfig(path), /callTimeoutMs/);
-  write({ kg: { url: "http://a", headers: {} } });
+  write({ kg: { command: "kg", headers: {} } });
   assert.throws(() => loadAgentConfig(path), /Unknown mcpServers\.kg field: headers/);
 });
 
@@ -188,7 +196,7 @@ test("{{AGENTS}} is filled with the cards of the other agents", () => {
   const dir = mkdtempSync(join(tmpdir(), "otto-agent-config-"));
   const path = join(dir, "coder.json");
   writeFileSync(path, JSON.stringify({ model: "deepseek/test", systemPrompt: "Code", description: "Writes code.",
-    guidelines: ["Give it the files to change"], builtInTools: ["read", "edit"], mcpServers: { knowledge_graph: { url: "http://localhost:8100/mcp/" } },
+    guidelines: ["Give it the files to change"], builtInTools: ["read", "edit"], mcpServers: { knowledge_graph: { command: "kg-server" } },
     subagents: [{ name: "tester", description: "Test", model: "deepseek/test", systemPrompt: "Test", playground: "." }] }));
   writeFileSync(join(dir, "bare.json"), JSON.stringify({ model: "deepseek/test", systemPrompt: "Bare", builtInTools: [] }));
   const team = [{ name: "coder", config: loadAgentConfig(path) }, { name: "bare", config: loadAgentConfig(join(dir, "bare.json")) }];

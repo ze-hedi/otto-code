@@ -14,7 +14,15 @@
   ],
   "mcpServers": {
     "knowledge_graph": {
-      "url": "http://localhost:8100/mcp/",
+      "command": "uv",
+      "args": [
+        "run",
+        "python",
+        "-m",
+        "app.stdio",
+        "all"
+      ],
+      "cwd": "../mcp/servers/knowledge-graph",
       "callTimeoutMs": 300000
     }
   },
@@ -43,7 +51,15 @@
       ],
       "mcpServers": {
         "knowledge_graph": {
-          "url": "http://localhost:8100/mcp-extractor/"
+          "command": "uv",
+          "args": [
+            "run",
+            "python",
+            "-m",
+            "app.stdio",
+            "extractor"
+          ],
+          "cwd": "../mcp/servers/knowledge-graph"
         }
       },
       "permissions": {

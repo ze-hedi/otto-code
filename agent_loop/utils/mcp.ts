@@ -1,14 +1,31 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { Type } from "@sinclair/typebox";
 import { Ajv } from "ajv";
 import type { ToolInput, ToolResult } from "../models/model.js";
 
-export interface McpServerConfig {
-  url: string;
+interface McpTimeouts {
   connectionTimeoutMs?: number;
   callTimeoutMs?: number;
 }
+
+/** A server that is already running, reached over HTTP. */
+export interface McpHttpServer extends McpTimeouts {
+  url: string;
+}
+
+/** A server the agent starts itself and talks to over stdin/stdout; closing the bridge stops it. */
+export interface McpProcessServer extends McpTimeouts {
+  command: string;
+  args?: string[];
+  /** Added to PATH, HOME and the few other variables the process gets by default. */
+  env?: Record<string, string>;
+  cwd?: string;
+}
+
+export type McpServerConfig = McpHttpServer | McpProcessServer;
 
 export interface McpBridge {
   tools: { name: string; description?: string; inputSchema: Record<string, unknown> }[];
@@ -17,16 +34,26 @@ export interface McpBridge {
 }
 
 export async function connectMcpServer(config: McpServerConfig): Promise<McpBridge> {
-  const url = new URL(config.url);
-  if (!(["http:", "https:"].includes(url.protocol))) throw new Error("MCP URL must use HTTP or HTTPS");
   const timeout = config.connectionTimeoutMs ?? 5000;
   const callTimeout = config.callTimeoutMs ?? 60000;
   if (!Number.isSafeInteger(timeout) || timeout <= 0 || !Number.isSafeInteger(callTimeout) || callTimeout <= 0) {
     throw new Error("MCP timeouts must be positive integers");
   }
+  let transport: Transport;
+  let log = "";
+  if ("url" in config) {
+    const url = new URL(config.url);
+    if (!(["http:", "https:"].includes(url.protocol))) throw new Error("MCP URL must use HTTP or HTTPS");
+    transport = new StreamableHTTPClientTransport(url);
+  } else {
+    // Piped, so the server's logs never reach the terminal; the last of them explain a server that fails to start.
+    const stdio = new StdioClientTransport({ command: config.command, args: config.args, env: config.env, cwd: config.cwd, stderr: "pipe" });
+    stdio.stderr?.on("data", (chunk: Buffer) => { log = (log + chunk.toString()).slice(-2000); });
+    transport = stdio;
+  }
   const client = new Client({ name: "otto-agent-loop", version: "1.0.0" });
   try {
-    await client.connect(new StreamableHTTPClientTransport(url), { timeout });
+    await client.connect(transport, { timeout });
     const listed = await client.listTools(undefined, { timeout });
     return {
       tools: listed.tools.map(tool => ({ name: tool.name, description: tool.description,
@@ -41,7 +68,8 @@ export async function connectMcpServer(config: McpServerConfig): Promise<McpBrid
     };
   } catch (error) {
     await client.close().catch(() => {});
-    throw error;
+    if (!log.trim()) throw error;
+    throw new Error(`${error instanceof Error ? error.message : String(error)}\n${log.trim()}`);
   }
 }
 

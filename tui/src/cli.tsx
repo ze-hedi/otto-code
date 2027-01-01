@@ -22,7 +22,7 @@ import { FileLocks } from "../../agent_loop/utils/file-locks.js";
 import { UserApprovalStrategy } from "../../agent_loop/utils/guardrails.js";
 
 const mcpConnections: { close: () => Promise<void> }[] = [];
-// Connect before building the agent, so a server that is down fails at startup, not mid-run.
+// Start the servers before building the agent, so one that cannot start fails at startup, not mid-run.
 async function connectMcp(servers: McpServers | undefined, owner: string) {
   if (!servers) return [];
   try {
@@ -30,8 +30,8 @@ async function connectMcp(servers: McpServers | undefined, owner: string) {
     mcpConnections.push(mcp);
     return mcp.tools;
   } catch (error) {
-    const urls = Object.entries(servers).map(([name, server]) => `${name} (${server.url})`).join(", ");
-    throw new Error(`${owner}: cannot connect to MCP server ${urls}: ${error instanceof Error ? error.message : String(error)}`);
+    const commands = Object.entries(servers).map(([name, server]) => `${name} (${[server.command, ...server.args ?? []].join(" ")})`).join(", ");
+    throw new Error(`${owner}: cannot start MCP server ${commands}: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 

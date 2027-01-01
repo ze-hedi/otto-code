@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import type { AgentSettings } from "../../agent_loop/agent.js";
 import type { SubagentConfig } from "../../agent_loop/patterns/subagents.js";
-import type { McpServerConfig } from "../../agent_loop/utils/mcp.js";
+import type { McpProcessServer } from "../../agent_loop/utils/mcp.js";
 import { dashboardTools } from "./dashboard-tool.js";
 
 const codingTools = ["read", "write", "edit", "bash"] as const;
@@ -35,10 +35,13 @@ function parsePermissions(value: unknown, legacyAsk: unknown): Permissions {
   };
 }
 
-export type McpServers = Record<string, McpServerConfig>;
+export type McpServers = Record<string, McpProcessServer>;
 
-/** mcpServers: { "<name>": { url, callTimeoutMs? } }; each server's tools become <name>__<tool>. */
-function parseMcpServers(value: unknown, label: string): McpServers | undefined {
+/**
+ * mcpServers: { "<name>": { command, args?, cwd?, env?, callTimeoutMs? } }; each server's tools become <name>__<tool>.
+ * meri-code starts every server itself and stops it on exit, so an agent needs nothing already running. cwd is relative to the card.
+ */
+function parseMcpServers(value: unknown, label: string, file: string): McpServers | undefined {
   if (value === undefined) return undefined;
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${label} must be an object`);
   return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([name, entry]) => {
@@ -46,12 +49,24 @@ function parseMcpServers(value: unknown, label: string): McpServers | undefined 
     if (!/^[a-zA-Z][a-zA-Z0-9_]*$/.test(name)) throw new Error(`${label} has an invalid server name: ${name}`);
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error(`${server} must be an object`);
     const item = entry as Record<string, unknown>;
-    for (const key of Object.keys(item)) if (!["url", "callTimeoutMs"].includes(key)) throw new Error(`Unknown ${server} field: ${key}`);
-    if (typeof item.url !== "string" || !/^https?:\/\//.test(item.url)) throw new Error(`${server}.url must be an http(s) URL`);
+    if ("url" in item) throw new Error(`${server}.url: meri-code starts its MCP servers itself; give the command that runs it instead`);
+    for (const key of Object.keys(item)) if (!["command", "args", "cwd", "env", "callTimeoutMs"].includes(key)) throw new Error(`Unknown ${server} field: ${key}`);
+    if (typeof item.command !== "string" || !item.command.trim()) throw new Error(`${server}.command must be the program that runs the server`);
+    if (item.cwd !== undefined && (typeof item.cwd !== "string" || !item.cwd.trim())) throw new Error(`${server}.cwd must be a folder`);
+    const env = item.env as Record<string, unknown> | undefined;
+    if (env !== undefined && (!env || typeof env !== "object" || Array.isArray(env) || Object.values(env).some(value => typeof value !== "string"))) {
+      throw new Error(`${server}.env must map variable names to strings`);
+    }
     if (item.callTimeoutMs !== undefined && (!Number.isSafeInteger(item.callTimeoutMs) || (item.callTimeoutMs as number) <= 0)) {
       throw new Error(`${server}.callTimeoutMs must be a positive integer`);
     }
-    return [name, { url: item.url, ...(item.callTimeoutMs !== undefined && { callTimeoutMs: item.callTimeoutMs as number }) }];
+    return [name, {
+      command: item.command,
+      ...(item.args !== undefined && { args: stringList(item.args, `${server}.args`) }),
+      ...(item.cwd !== undefined && { cwd: resolve(dirname(file), item.cwd as string) }),
+      ...(env && { env: env as Record<string, string> }),
+      ...(item.callTimeoutMs !== undefined && { callTimeoutMs: item.callTimeoutMs as number }),
+    }];
   }));
 }
 
@@ -104,7 +119,7 @@ function parseSubagents(value: unknown, file: string): CliSubagentConfig[] | und
       throw new Error(`${label}.reasoningEffort is invalid`);
     }
     const permissions = item.permissions === undefined ? undefined : parsePermissions(item.permissions, undefined);
-    const mcpServers = parseMcpServers(item.mcpServers, `${label}.mcpServers`);
+    const mcpServers = parseMcpServers(item.mcpServers, `${label}.mcpServers`, file);
     const unknown = permissions?.ask.find(tool => !(item.builtInTools as string[] | undefined)?.includes(tool));
     if (unknown) throw new Error(`${label}.permissions.ask lists ${unknown}, which is not one of its builtInTools`);
     return {
@@ -217,7 +232,7 @@ export function loadAgentConfig(path: string): CliAgentConfig {
     throw new Error(`builtInTools must contain only ${agentTools.join(", ")}`);
   }
   const permissions = parsePermissions(config.permissions, config.requireApproval);
-  const mcpServers = parseMcpServers(config.mcpServers, "mcpServers");
+  const mcpServers = parseMcpServers(config.mcpServers, "mcpServers", file);
   return {
     model: config.model,
     systemPrompt: config.systemPrompt,

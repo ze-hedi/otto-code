@@ -1,14 +1,19 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { Agent } from "../agent.js";
-import { createMcpTools, type McpBridge } from "../utils/mcp.js";
+import { connectMcpServer, createMcpTools, type McpBridge, type McpHttpServer } from "../utils/mcp.js";
 import { AgentRuntime } from "../utils/runtime.js";
+
+const echoServer = join(import.meta.dirname, "fixtures", "echo-mcp-server.mjs");
 
 test("MCP discovery namespaces tools and routes execution through runtime", async t => {
   const calls: string[] = [];
   const closes: string[] = [];
   const mcp = await createMcpTools({ alpha: { url: "http://a/mcp" }, beta: { url: "http://b/mcp" } }, async config => {
-    const server = new URL(config.url).host;
+    const server = new URL((config as McpHttpServer).url).host;
     return {
       tools: [{ name: "lookup", description: "Find a value", inputSchema: { type: "object", properties: { key: { type: "string" } }, required: ["key"] } }],
       async callTool(name, args, signal) {
@@ -46,11 +51,26 @@ test("MCP discovery namespaces tools and routes execution through runtime", asyn
 test("failed discovery closes already connected MCP servers", async () => {
   let closed = false;
   await assert.rejects(createMcpTools({ good: { url: "http://a" }, bad: { url: "http://b" } }, async config => ({
-    tools: [{ name: "lookup", inputSchema: config.url.endsWith("b") ? {} : { type: "object" } }],
+    tools: [{ name: "lookup", inputSchema: (config as McpHttpServer).url.endsWith("b") ? {} : { type: "object" } }],
     async callTool() { return { content: [] }; },
     async close() { closed = true; },
   })), /Invalid schema/);
   assert.equal(closed, true);
+});
+
+test("a server given as a command is started, called over stdio and stopped on close", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "otto-mcp-"));
+  const bridge = await connectMcpServer({ command: process.execPath, args: [echoServer], env: { ECHO_PREFIX: "> " }, cwd });
+  assert.deepEqual(bridge.tools.map(tool => tool.name), ["echo"]);
+  assert.deepEqual((await bridge.callTool("echo", { text: "hi" })).content, [{ type: "text", text: `> hi from ${realpathSync(cwd)}` }]);
+  await bridge.close();
+  await assert.rejects(bridge.callTool("echo", { text: "hi" }), /Not connected/);
+});
+
+test("a server that cannot start reports what it printed", async () => {
+  await assert.rejects(connectMcpServer({ command: process.execPath, args: ["-e", "console.error('memgraph is down'); process.exit(1)"] }),
+    /Connection closed\nmemgraph is down/);
+  await assert.rejects(connectMcpServer({ command: "no-such-mcp-server" }), /ENOENT/);
 });
 
 test("a pi-agent block in the description becomes the tool's prompt snippet and guidelines", async () => {
