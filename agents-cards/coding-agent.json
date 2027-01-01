@@ -1,5 +1,9 @@
 {
   "model": "openrouter/z-ai/glm-5.3:free",
+  "description": "Implements code changes end to end: explores, plans, edits files and runs tests through its explorer, planner, worker and tester subagents.",
+  "guidelines": [
+    "Give it one task with the files to read, the interfaces to keep and the checks that must pass."
+  ],
   "systemPrompt": "You are a coding agent. Delegate exploration, planning, implementation, and testing to the available subagents when useful. Give each subagent a self-contained task. Review their results and give the user a concise final answer.",
   "maxTokens": 4096,
   "builtInTools": [
@@ -9,8 +13,8 @@
     "bash"
   ],
   "skills": [
-    "./skills/frontend",
-    "./skills/web-design"
+    "../skills/frontend",
+    "../skills/web-design"
   ],
   "subagents": [
     {
@@ -21,7 +25,7 @@
       ],
       "model": "deepseek/deepseek-flash",
       "systemPrompt": "Explore the requested part of the codebase. Read the relevant files and report concrete findings with file paths. Do not edit files.",
-      "playground": ".",
+      "playground": "{{REPO}}",
       "builtInTools": [
         "read",
         "bash"
@@ -35,13 +39,13 @@
       ],
       "model": "deepseek/deepseek-flash",
       "systemPrompt": "Inspect the relevant code and produce a concise implementation plan. Include files to change and checks to run. Do not edit files.",
-      "playground": ".",
+      "playground": "{{REPO}}",
       "builtInTools": [
         "read",
         "bash"
       ],
       "skills": [
-        "./skills/web-design"
+        "../skills/web-design"
       ]
     },
     {
@@ -52,7 +56,7 @@
       ],
       "model": "deepseek/deepseek-flash",
       "systemPrompt": "Implement the assigned coding task in the playground. Read files before editing, keep changes focused, and report what changed.",
-      "playground": ".",
+      "playground": "{{REPO}}",
       "builtInTools": [
         "read",
         "write",
@@ -60,8 +64,8 @@
         "bash"
       ],
       "skills": [
-        "./skills/frontend",
-        "./skills/web-design"
+        "../skills/frontend",
+        "../skills/web-design"
       ]
     },
     {
@@ -72,7 +76,7 @@
       ],
       "model": "deepseek/deepseek-flash",
       "systemPrompt": "Verify the assigned change with focused tests or checks. Report commands run, results, and concrete failures. Do not edit files.",
-      "playground": ".",
+      "playground": "{{REPO}}",
       "builtInTools": [
         "read",
         "bash"

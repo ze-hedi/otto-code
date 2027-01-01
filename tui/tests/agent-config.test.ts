@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { agentName, cliPathsFromArgs, loadAgentConfig, saveAgentMaxTokens, withRepo } from "../src/agent-config.js";
+import { agentName, cliPathsFromArgs, defaultAgentPaths, loadAgentConfig, saveAgentMaxTokens, withRepo, withTeam } from "../src/agent-config.js";
 
 test("--agent can be given several times", () => {
   assert.deepEqual(cliPathsFromArgs([]), { agents: [], resume: undefined });
@@ -167,4 +167,60 @@ test("saveAgentMaxTokens writes the limit and deletes the key when cleared", () 
   assert.equal(loadAgentConfig(path).subagents?.[0].maxTokens, undefined);
   assert.throws(() => saveAgentMaxTokens(path, 1024, 3), /No subagent 3 in/);
   assert.throws(() => saveAgentMaxTokens(path, -1), /non-negative integer/);
+});
+
+test("an agent card loads its description and guidelines, and submit_plan is a main-agent tool only", () => {
+  const dir = mkdtempSync(join(tmpdir(), "otto-agent-config-"));
+  const path = join(dir, "planner.json");
+  writeFileSync(path, JSON.stringify({ model: "deepseek/test", systemPrompt: "Plan", description: "Plans features. Does not write code.",
+    guidelines: ["Give it the whole feature"], builtInTools: ["read", "submit_plan"] }));
+  const config = loadAgentConfig(path);
+  assert.equal(config.description, "Plans features. Does not write code.");
+  assert.deepEqual(config.guidelines, ["Give it the whole feature"]);
+  assert.deepEqual(config.builtInTools, ["read", "submit_plan"]);
+  writeFileSync(path, JSON.stringify({ model: "deepseek/test", systemPrompt: "Plan", description: " " }));
+  assert.throws(() => loadAgentConfig(path), /description must be a non-empty string/);
+  writeFileSync(path, JSON.stringify({ model: "deepseek/test", systemPrompt: "Plan",
+    subagents: [{ name: "explorer", description: "Explore", model: "deepseek/test", systemPrompt: "Inspect", playground: ".", builtInTools: ["submit_plan"] }] }));
+  assert.throws(() => loadAgentConfig(path), /subagents\[0\]\.builtInTools/);
+});
+
+test("{{AGENTS}} is filled with the cards of the other agents", () => {
+  const dir = mkdtempSync(join(tmpdir(), "otto-agent-config-"));
+  const path = join(dir, "coder.json");
+  writeFileSync(path, JSON.stringify({ model: "deepseek/test", systemPrompt: "Code", description: "Writes code.",
+    guidelines: ["Give it the files to change"], builtInTools: ["read", "edit"], mcpServers: { knowledge_graph: { url: "http://localhost:8100/mcp/" } },
+    subagents: [{ name: "tester", description: "Test", model: "deepseek/test", systemPrompt: "Test", playground: "." }] }));
+  writeFileSync(join(dir, "bare.json"), JSON.stringify({ model: "deepseek/test", systemPrompt: "Bare", builtInTools: [] }));
+  const team = [{ name: "coder", config: loadAgentConfig(path) }, { name: "bare", config: loadAgentConfig(join(dir, "bare.json")) }];
+  const planner = { model: "deepseek/test", systemPrompt: "Team:\n{{AGENTS}}", builtInTools: [], permissions: { ask: [], allowBash: [], denyBash: [] } };
+  assert.equal(withTeam(planner, team).systemPrompt, [
+    "Team:",
+    "- coder: Writes code. Tools: read, edit, knowledge_graph (MCP). Subagents: tester.",
+    "  - Give it the files to change",
+    "- bare: (no description) Tools: none.",
+  ].join("\n"));
+  assert.equal(withTeam(planner, []).systemPrompt, "Team:\n(no other agents are loaded)");
+  const coder = team[0].config;
+  assert.equal(withTeam(coder, team), coder);
+});
+
+test("without --agent, every JSON card in the folder loads, sorted by name", () => {
+  const dir = mkdtempSync(join(tmpdir(), "otto-agent-cards-"));
+  for (const file of ["wiki.json", "coder.json", "notes.md"]) writeFileSync(join(dir, file), "{}");
+  mkdirSync(join(dir, "old.json"));
+  assert.deepEqual(defaultAgentPaths(dir), [join(dir, "coder.json"), join(dir, "wiki.json")]);
+  assert.deepEqual(defaultAgentPaths(join(dir, "missing")), []);
+});
+
+test("the repository's agent cards all load and their skill folders exist", () => {
+  const paths = defaultAgentPaths();
+  assert.ok(paths.map(agentName).includes("planner"), "agents-cards/ holds planner.json");
+  for (const path of paths) {
+    const config = withRepo(loadAgentConfig(path), "/repo");
+    assert.ok(config.description, `${agentName(path)} has a description`);
+    for (const skill of [...config.skills ?? [], ...config.subagents?.flatMap(subagent => subagent.skills ?? []) ?? []]) {
+      assert.ok(existsSync(skill), `${agentName(path)}: skill folder ${skill} exists`);
+    }
+  }
 });

@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import type { AgentSettings } from "../../agent_loop/agent.js";
 import type { SubagentConfig } from "../../agent_loop/patterns/subagents.js";
@@ -6,6 +6,9 @@ import type { McpServerConfig } from "../../agent_loop/utils/mcp.js";
 
 const codingTools = ["read", "write", "edit", "bash"] as const;
 type CodingTool = typeof codingTools[number];
+/** The main agent may also have submit_plan, which needs the other agents' names. */
+const agentTools = [...codingTools, "submit_plan"] as const;
+export type AgentTool = typeof agentTools[number];
 
 /** ask: tools that wait for approval. allowBash/denyBash: command prefixes that skip approval or are refused. */
 export interface Permissions { ask: string[]; allowBash: string[]; denyBash: string[] }
@@ -54,11 +57,14 @@ function parseMcpServers(value: unknown, label: string): McpServers | undefined 
 export interface CliAgentConfig {
   model: string;
   systemPrompt: string;
+  /** The agent's card for the other agents: what it does and cannot do, and what a task for it must contain. */
+  description?: string;
+  guidelines?: string[];
   maxTokens?: number;
   contextWindow?: number;
   generation?: AgentSettings["generation"];
   skills?: string[];
-  builtInTools: CodingTool[];
+  builtInTools: AgentTool[];
   permissions: Permissions;
   mcpServers?: McpServers;
   subagents?: CliSubagentConfig[];
@@ -125,9 +131,36 @@ export function withRepo(config: CliAgentConfig, repo: string): CliAgentConfig {
     subagents: config.subagents?.map(subagent => ({ ...subagent, systemPrompt: fill(subagent.systemPrompt), playground: fill(subagent.playground) })) };
 }
 
+export interface TeamMember { name: string; config: CliAgentConfig }
+
+/** One card per agent, laid out like the subagent list: name, description, tools, then guidelines. */
+export function teamPrompt(team: TeamMember[]): string {
+  if (!team.length) return "(no other agents are loaded)";
+  return team.map(({ name, config }) => {
+    const tools = [...config.builtInTools, ...Object.keys(config.mcpServers ?? {}).map(server => `${server} (MCP)`)];
+    const subagents = config.subagents?.map(subagent => subagent.name) ?? [];
+    return [
+      `- ${name}: ${config.description ?? "(no description)"} Tools: ${tools.join(", ") || "none"}.${subagents.length ? ` Subagents: ${subagents.join(", ")}.` : ""}`,
+      ...(config.guidelines ?? []).map(guideline => `  - ${guideline}`),
+    ].join("\n");
+  }).join("\n");
+}
+
+/** Fills {{AGENTS}} in the main prompt with the cards of the other agents loaded beside this one. */
+export function withTeam(config: CliAgentConfig, team: TeamMember[]): CliAgentConfig {
+  return config.systemPrompt.includes("{{AGENTS}}") ? { ...config, systemPrompt: config.systemPrompt.replaceAll("{{AGENTS}}", teamPrompt(team)) } : config;
+}
+
 /** The name meri-code shows for an agent config: its file name without .json. */
 export function agentName(path: string): string {
   return basename(path).replace(/\.json$/i, "");
+}
+
+/** Every agent config in dir, sorted by file name: what meri-code loads when no --agent is given. None if dir is missing. */
+export function defaultAgentPaths(dir = resolve(import.meta.dirname, "../../agents-cards")): string[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true }).filter(entry => entry.isFile() && entry.name.toLowerCase().endsWith(".json"))
+    .map(entry => entry.name).sort().map(file => resolve(dir, file));
 }
 
 const USAGE = "Usage: meri-code [--agent <file>.json]... [--resume <session>.jsonl] | meri-code --webview";
@@ -163,10 +196,14 @@ export function loadAgentConfig(path: string): CliAgentConfig {
   }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Agent config must be a JSON object");
   const config = raw as Record<string, unknown>;
-  const allowed = new Set(["model", "systemPrompt", "maxTokens", "contextWindow", "generation", "skills", "builtInTools", "permissions", "requireApproval", "mcpServers", "subagents"]);
+  const allowed = new Set(["model", "systemPrompt", "description", "guidelines", "maxTokens", "contextWindow", "generation", "skills", "builtInTools", "permissions", "requireApproval", "mcpServers", "subagents"]);
   for (const key of Object.keys(config)) if (!allowed.has(key)) throw new Error(`Unknown agent config field: ${key}`);
   if (typeof config.model !== "string" || !config.model.trim()) throw new Error("Agent config requires model");
   if (typeof config.systemPrompt !== "string" || !config.systemPrompt.trim()) throw new Error("Agent config requires systemPrompt");
+  if (config.description !== undefined && (typeof config.description !== "string" || !config.description.trim())) {
+    throw new Error("description must be a non-empty string");
+  }
+  const guidelines = config.guidelines === undefined ? undefined : stringList(config.guidelines, "guidelines");
   if (config.maxTokens !== undefined && (!Number.isSafeInteger(config.maxTokens) || (config.maxTokens as number) <= 0)) {
     throw new Error("maxTokens must be a positive integer");
   }
@@ -179,19 +216,21 @@ export function loadAgentConfig(path: string): CliAgentConfig {
   if (config.skills !== undefined && (!Array.isArray(config.skills) || config.skills.some(skill => typeof skill !== "string" || !skill.trim()))) {
     throw new Error("skills must be an array of folder paths");
   }
-  if (config.builtInTools !== undefined && (!Array.isArray(config.builtInTools) || config.builtInTools.some(tool => !codingTools.includes(tool)))) {
-    throw new Error(`builtInTools must contain only ${codingTools.join(", ")}`);
+  if (config.builtInTools !== undefined && (!Array.isArray(config.builtInTools) || config.builtInTools.some(tool => !agentTools.includes(tool)))) {
+    throw new Error(`builtInTools must contain only ${agentTools.join(", ")}`);
   }
   const permissions = parsePermissions(config.permissions, config.requireApproval);
   const mcpServers = parseMcpServers(config.mcpServers, "mcpServers");
   return {
     model: config.model,
     systemPrompt: config.systemPrompt,
+    ...(config.description !== undefined && { description: config.description as string }),
+    ...(guidelines && { guidelines }),
     maxTokens: config.maxTokens as number | undefined,
     contextWindow: config.contextWindow as number | undefined,
     generation: config.generation as AgentSettings["generation"],
     skills: (config.skills as string[] | undefined)?.map(skill => resolve(dirname(file), skill)),
-    builtInTools: (config.builtInTools as CodingTool[] | undefined) ?? [...codingTools],
+    builtInTools: (config.builtInTools as AgentTool[] | undefined) ?? [...codingTools],
     permissions,
     subagents: parseSubagents(config.subagents, file),
     ...(mcpServers && { mcpServers }),

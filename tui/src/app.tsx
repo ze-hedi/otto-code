@@ -33,7 +33,7 @@ function contextLabel(window: ContextWindow): string {
 
 function toolSummary(block: ToolBlock): string {
   const args = block.args && typeof block.args === "object" ? block.args as Record<string, unknown> : {};
-  const detail = args.task ?? args.path ?? args.command ?? "";
+  const detail = args.task ?? args.path ?? args.command ?? args.goal ?? "";
   const line = String(detail).split("\n")[0];
   return line.length > 72 ? `${line.slice(0, 72)}…` : line;
 }
