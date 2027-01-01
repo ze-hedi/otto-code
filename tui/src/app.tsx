@@ -123,10 +123,11 @@ function ToolBox({ block, expanded, selected, register, registerPanel }: {
   </Box>;
 }
 
+// The bottom margin is what stops consecutive blocks pasting together, matching ToolBox.
 function ResultBlock({ block }: { block: Exclude<Block, ToolBlock> }) {
-  if (block.kind === "text") return <Markdown>{block.text}</Markdown>;
-  if (block.kind === "thinking") return <Box flexDirection="column"><Text color="yellow" dimColor>Thinking</Text><Text color="gray">{block.text}</Text></Box>;
-  return <Text color="yellow">{block.text}</Text>;
+  if (block.kind === "text") return <Box flexDirection="column" marginBottom={1}><Markdown>{block.text}</Markdown></Box>;
+  if (block.kind === "thinking") return <Box flexDirection="column" marginBottom={1}><Text color="yellow" dimColor>Thinking</Text><Text color="gray">{block.text}</Text></Box>;
+  return <Box flexDirection="column" marginBottom={1}><Text color="yellow">{block.text}</Text></Box>;
 }
 
 function ApprovalPrompt({ approval }: { approval: Approval }) {
@@ -212,6 +213,9 @@ function Offscreen({ content, scrollTop, viewportHeight, pinned, children }: {
     : <Box ref={ref} flexDirection="column" flexShrink={0}>{children}</Box>;
 }
 
+// Terminals have no alpha channel, so "translucent white" is a low-contrast grey lift that reads as a tint over a dark background.
+const PROMPT_BG = "#333333";
+
 const Transcript = memo(function Transcript({ exchange, waiting, expanded, selected, register, registerPanel }: {
   exchange: Exchange;
   waiting: boolean;
@@ -221,7 +225,9 @@ const Transcript = memo(function Transcript({ exchange, waiting, expanded, selec
   registerPanel: (key: string, panel: ScrollPanel | null) => void;
 }) {
   return <Box flexDirection="column" marginBottom={1}>
-    <Text color="white" bold>❯ {exchange.prompt}</Text>
+    <Box backgroundColor={PROMPT_BG} paddingX={1} marginBottom={1}>
+      <Text color="white" bold>❯ {exchange.prompt}</Text>
+    </Box>
     {waiting && exchange.blocks.length === 0 && <WaitingIndicator />}
     {exchange.blocks.map((block, index) => {
       if (block.kind !== "tool") return <ResultBlock key={index} block={block} />;
