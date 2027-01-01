@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { Type } from "@sinclair/typebox";
 import type { ToolInput } from "../models/model.js";
-import type { FileLocks } from "./file-locks.js";
+import type { FileLocks, LockMode } from "./file-locks.js";
 
 const MAX_BYTES = 50 * 1024;
 const result = (text: string) => ({ content: [{ type: "text" as const, text }] });
@@ -20,11 +20,17 @@ function bounded(text: string, maxLines: number, tail = false) {
   return { output, omitted: lines.length > selected.length };
 }
 
-/** Local coding tools for AgentSettings.tools or Agent.set_tool(). With lock, write and edit claim each file for owner. */
+/** Local coding tools for AgentSettings.tools or Agent.set_tool(). Reads share a path and mutations require exclusive access. */
 export function createCodingTools(cwd: string, lock?: { locks: FileLocks; owner: string }): ToolInput[] {
-  const claim = (path: string, target: string) => {
-    const holder = lock?.locks.claim(target, lock.owner);
-    if (holder) throw new Error(`${path} is being edited by another agent (${holder}). Do not retry; work on other files or report this in your answer.`);
+  const withFileLock = async <T>(path: string, mode: LockMode, action: (target: string) => Promise<T>): Promise<T> => {
+    const target = file(cwd, path);
+    const holder = lock?.locks.claim(target, lock.owner, mode);
+    if (holder !== undefined) throw new Error(`${path} is locked by ${holder}. Do not retry. Work on other files or report the conflict.`);
+    try {
+      return await action(target);
+    } finally {
+      lock?.locks.release(target, lock.owner, mode);
+    }
   };
   const read: ToolInput = {
     name: "read", label: "Read", executionMode: "parallel",
@@ -36,14 +42,16 @@ export function createCodingTools(cwd: string, lock?: { locks: FileLocks; owner:
       const { path, offset = 1, limit = 200 } = input as { path: string; offset?: number; limit?: number };
       if (!Number.isSafeInteger(offset) || offset < 1 || !Number.isSafeInteger(limit) || limit < 1) throw new Error("offset and limit must be positive integers");
       signal?.throwIfAborted();
-      const lines = (await readFile(file(cwd, path), "utf8")).split("\n");
-      if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
-      if (offset > lines.length) throw new Error(`Offset ${offset} is beyond end of file (${lines.length} lines)`);
-      const selected = lines.slice(offset - 1, offset - 1 + Math.min(limit, 200));
-      const { output, omitted } = bounded(selected.join("\n"), 200);
-      const shown = output ? output.split("\n").length : 0;
-      const next = offset + shown;
-      return result(output + (next <= lines.length ? `\n\n[Showing lines ${offset}-${next - 1} of ${lines.length}. Use offset=${next} to continue.]` : omitted ? "\n[Output truncated at 50 KB.]" : ""));
+      return withFileLock(path, "read", async target => {
+        const lines = (await readFile(target, { encoding: "utf8", signal })).split("\n");
+        if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+        if (offset > lines.length) throw new Error(`Offset ${offset} is beyond end of file (${lines.length} lines)`);
+        const selected = lines.slice(offset - 1, offset - 1 + Math.min(limit, 200));
+        const { output, omitted } = bounded(selected.join("\n"), 200);
+        const shown = output ? output.split("\n").length : 0;
+        const next = offset + shown;
+        return result(output + (next <= lines.length ? `\n\n[Showing lines ${offset}-${next - 1} of ${lines.length}. Use offset=${next} to continue.]` : omitted ? "\n[Output truncated at 50 KB.]" : ""));
+      });
     },
   };
   const write: ToolInput = {
@@ -54,12 +62,12 @@ export function createCodingTools(cwd: string, lock?: { locks: FileLocks; owner:
     execute: async (_, input, signal) => {
       const { path, content } = input as { path: string; content: string };
       signal?.throwIfAborted();
-      const target = file(cwd, path);
-      claim(path, target);
-      await mkdir(dirname(target), { recursive: true });
-      signal?.throwIfAborted();
-      await writeFile(target, content, "utf8");
-      return result(`Wrote ${path}`);
+      return withFileLock(path, "write", async target => {
+        await mkdir(dirname(target), { recursive: true });
+        signal?.throwIfAborted();
+        await writeFile(target, content, "utf8");
+        return result(`Wrote ${path}`);
+      });
     },
   };
   const edit: ToolInput = {
@@ -71,15 +79,15 @@ export function createCodingTools(cwd: string, lock?: { locks: FileLocks; owner:
       const { path, oldText, newText } = input as { path: string; oldText: string; newText: string };
       if (!oldText) throw new Error("oldText must not be empty");
       signal?.throwIfAborted();
-      const target = file(cwd, path);
-      claim(path, target);
-      const content = await readFile(target, "utf8");
-      const at = content.indexOf(oldText);
-      if (at < 0) throw new Error("oldText was not found");
-      if (content.indexOf(oldText, at + oldText.length) >= 0) throw new Error("oldText is not unique");
-      signal?.throwIfAborted();
-      await writeFile(target, content.slice(0, at) + newText + content.slice(at + oldText.length), "utf8");
-      return result(`Edited ${path}`);
+      return withFileLock(path, "write", async target => {
+        const content = await readFile(target, "utf8");
+        const at = content.indexOf(oldText);
+        if (at < 0) throw new Error("oldText was not found");
+        if (content.indexOf(oldText, at + oldText.length) >= 0) throw new Error("oldText is not unique");
+        signal?.throwIfAborted();
+        await writeFile(target, content.slice(0, at) + newText + content.slice(at + oldText.length), "utf8");
+        return result(`Edited ${path}`);
+      });
     },
   };
   const bash: ToolInput = {

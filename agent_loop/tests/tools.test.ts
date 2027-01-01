@@ -31,37 +31,92 @@ test("local coding tools read 200 lines and modify files", async () => {
   }
 });
 
-test("write and edit fail on a file another agent has claimed until it releases", async () => {
+test("write and edit hold the path only while the call is running", async t => {
   const cwd = await mkdtemp(join(tmpdir(), "otto-locks-"));
-  try {
-    const locks = new FileLocks();
-    const edit = (owner: string) => createCodingTools(cwd, { locks, owner }).find(tool => tool.name === "edit")!;
-    const [a, b] = [edit("coder#1"), edit("coder#2")];
-    await createCodingTools(cwd).find(tool => tool.name === "write")!.execute("w", { path: "x.txt", content: "one two" });
-    await a.execute("e1", { path: "x.txt", oldText: "one", newText: "1" });
-    await a.execute("e2", { path: "./x.txt", oldText: "two", newText: "2" });
-    await assert.rejects(b.execute("e3", { path: "x.txt", oldText: "1", newText: "x" }), /being edited by another agent \(coder#1\)/);
-    const write = createCodingTools(cwd, { locks, owner: "coder#2" }).find(tool => tool.name === "write")!;
-    await assert.rejects(write.execute("w2", { path: "x.txt", content: "lost" }), /being edited by another agent/);
-    locks.releaseAll("coder#1");
-    await b.execute("e4", { path: "x.txt", oldText: "1", newText: "x" });
-    assert.equal(await readFile(join(cwd, "x.txt"), "utf8"), "x 2");
-  } finally {
-    await rm(cwd, { recursive: true, force: true });
-  }
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const locks = new FileLocks();
+  const run = (owner: string, name: string, args: object, signal?: AbortSignal) =>
+    createCodingTools(cwd, { locks, owner }).find(tool => tool.name === name)!.execute(name, args, signal);
+  const write = { path: "x.txt", content: "one" };
+  const edit = { path: "./x.txt", oldText: "one", newText: "two" };
+
+  const writing = run("a", "write", write);
+  await Promise.all([
+    assert.rejects(run("b", "read", { path: "./x.txt" }), /locked by a/),
+    assert.rejects(run("b", "edit", edit), /locked by a/),
+    assert.rejects(run("a", "write", write), /locked by/),
+    assert.rejects(run("c", "write", write), /locked by/),
+    writing,
+  ]);
+  const editing = run("b", "edit", edit);
+  await Promise.all([
+    assert.rejects(run("a", "read", { path: write.path }), /locked by b/),
+    assert.rejects(run("a", "write", write), /locked by b/),
+    editing,
+  ]);
+  assert.equal(await readFile(join(cwd, write.path), "utf8"), "two");
+
+  await assert.rejects(run("a", "edit", edit), /oldText was not found/);
+  const controller = new AbortController();
+  const cancelled = run("b", "write", write, controller.signal);
+  controller.abort();
+  await assert.rejects(cancelled, { name: "AbortError" });
+  await run("a", "write", write);
+  assert.equal(await readFile(join(cwd, write.path), "utf8"), "one");
 });
 
-test("an agent and its own subagents share claims; other agents stay blocked", () => {
+test("a parent claim blocks both workers until the parent releases it", () => {
+  const locks = new FileLocks();
+  assert.equal(locks.claim("/x", "kg"), undefined);
+  assert.equal(locks.claim("/x", "kg/worker#1"), "kg");
+  assert.equal(locks.claim("/x", "kg/worker#2"), "kg");
+  locks.release("/x", "kg/worker#1");
+  assert.equal(locks.claim("/x", "kg/worker#2"), "kg");
+  locks.release("/x", "kg");
+  assert.equal(locks.claim("/x", "kg/worker#2"), undefined);
+});
+
+test("a parent cannot take over or release a worker's claim", () => {
   const locks = new FileLocks();
   assert.equal(locks.claim("/x", "kg/worker#1"), undefined);
+  assert.equal(locks.claim("/x", "kg"), "kg/worker#1");
+  locks.release("/x", "kg");
+  assert.equal(locks.claim("/x", "kg/worker#2"), "kg/worker#1");
+  locks.release("/x", "kg/worker#1");
   assert.equal(locks.claim("/x", "kg"), undefined);
-  assert.equal(locks.claim("/x", "kg/worker#2"), undefined);
-  assert.equal(locks.claim("/x", "wiki"), "kg");
-  // The parent took the claim over, so its subagent finishing does not free the file.
-  locks.releaseAll("kg/worker#1");
-  assert.equal(locks.claim("/x", "wiki"), "kg");
-  locks.releaseAll("kg");
-  assert.equal(locks.claim("/x", "wiki"), undefined);
-  assert.equal(locks.claim("/x", "wiki/worker#3"), undefined);
-  assert.equal(locks.claim("/x", "kg/worker#4"), "wiki");
+});
+
+test("parallel reads share a path and block mutations until the last release", () => {
+  const locks = new FileLocks();
+  for (const owner of ["a", "a", "b"]) assert.equal(locks.claim("/x", owner, "read"), undefined);
+  locks.release("/x", "a", "read");
+  locks.release("/x", "b", "read");
+  assert.equal(locks.claim("/x", "c"), "a");
+  locks.release("/x", "a", "read");
+  assert.equal(locks.claim("/x", "c"), undefined);
+});
+
+test("read tools share locks and release them after success, failure and cancellation", async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "otto-reads-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const locks = new FileLocks();
+  const run = (owner: string, name: string, args: object, signal?: AbortSignal) =>
+    createCodingTools(cwd, { locks, owner }).find(tool => tool.name === name)!.execute(name, args, signal);
+  const path = "x.txt";
+  const write = () => run("c", "write", { path, content: "one" });
+  await assert.rejects(run("a", "read", { path }), /ENOENT/);
+  await write();
+  await Promise.all([
+    run("a", "read", { path }),
+    run("b", "read", { path }),
+    assert.rejects(write(), /locked by a/),
+    assert.rejects(run("c", "edit", { path, oldText: "one", newText: "two" }), /locked by a/),
+    run("c", "write", { path: "other.txt", content: "independent" }),
+  ]);
+  await write();
+  const controller = new AbortController();
+  const reading = run("a", "read", { path }, controller.signal);
+  controller.abort();
+  await assert.rejects(reading, { name: "AbortError" });
+  await write();
 });

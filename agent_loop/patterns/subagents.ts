@@ -105,7 +105,6 @@ export function createSubagentTools(configs: SubagentConfig[], sessionStorage?: 
           const details: SubagentReport = { type: "subagent_stats", stats: child.getSessionStats(), context: child.getContextWindow() };
           return { content: [{ type: "text" as const, text: answer }], details };
         } finally {
-          locks.releaseAll(owner);
           child.closeSession();
           await childAgent.flushed();
         }

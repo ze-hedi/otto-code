@@ -101,7 +101,7 @@ async function loadAgent(cwd: string, name: string, agentPath: string | undefine
     fileLocks,
   };
   const runtime = resumePath ? AgentRuntime.loadSession(storagePath, { tools, subagents, contextWindow, guardrails, fileLocks }) : new AgentRuntime(new Agent(settings));
-  return new AgentSession(name, runtime, settings, agentPath, storagePath, initialExchanges, () => locks.releaseAll(name));
+  return new AgentSession(name, runtime, settings, agentPath, storagePath, initialExchanges);
 }
 
 try {

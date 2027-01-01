@@ -30,7 +30,7 @@ export class AgentSession {
     readonly configPath: string | undefined,
     readonly storagePath: string,
     initialExchanges: Exchange[] = [],
-    /** Runs after every turn, e.g. to release the files the agent claimed. */
+    /** Runs after every turn, before starting the next queued message. */
     private readonly onTurnEnd?: () => void,
   ) {
     this.completed = initialExchanges;

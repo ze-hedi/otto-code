@@ -1,22 +1,36 @@
-/**
- * Files claimed by running agents, so two of them don't edit the same file.
- * Owners are paths like "main" and "main/worker#call1": an agent and its own subagents never block each other.
- */
-export class FileLocks {
-  private owners = new Map<string, string>();
+export type LockMode = "read" | "write";
 
-  /** Claims an absolute path for owner; returns the other holder if it is taken. */
-  claim(path: string, owner: string): string | undefined {
-    const holder = this.owners.get(path);
-    if (holder && !related(holder, owner)) return holder;
-    // The outer agent keeps the claim: it outlives its subagents.
-    if (!holder || holder.startsWith(`${owner}/`)) this.owners.set(path, owner);
+// Parallel reads by the same agent each need their own release.
+type Readers = Map<string, number>;
+
+export class FileLocks {
+  private holders = new Map<string, string | Readers>();
+
+  /** Returns a blocking owner on conflict, otherwise holds the path until release. */
+  claim(path: string, owner: string, mode: LockMode = "write"): string | undefined {
+    const current = this.holders.get(path);
+    if (typeof current === "string") return current;
+    if (mode === "write") {
+      if (current) return current.keys().next().value;
+      this.holders.set(path, owner);
+    } else {
+      const readers = current ?? new Map<string, number>();
+      readers.set(owner, (readers.get(owner) ?? 0) + 1);
+      this.holders.set(path, readers);
+    }
   }
 
-  /** Releases owner's files and those of its subagents. */
-  releaseAll(owner: string): void {
-    for (const [path, holder] of this.owners) if (holder === owner || holder.startsWith(`${owner}/`)) this.owners.delete(path);
+  release(path: string, owner: string, mode: LockMode = "write"): void {
+    const current = this.holders.get(path);
+    if (mode === "write") {
+      if (current === owner) this.holders.delete(path);
+      return;
+    }
+    if (!(current instanceof Map)) return;
+    const count = current.get(owner);
+    if (!count) return;
+    if (count === 1) current.delete(owner);
+    else current.set(owner, count - 1);
+    if (current.size === 0) this.holders.delete(path);
   }
 }
-
-const related = (a: string, b: string) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
