@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentRuntime } from "../../agent_loop/utils/runtime.js";
-import { AgentSession } from "../src/agent-session.js";
+import { AgentSession, sessionLabel } from "../src/agent-session.js";
 
 /** A runtime whose chat streams one text event and ends when finish() or abort() is called. */
 function fakeRuntime() {
@@ -25,8 +25,8 @@ test("sessions run on their own and queue messages sent during a turn", async ()
   const a = fakeRuntime();
   const b = fakeRuntime();
   let released = 0;
-  const kg = new AgentSession("kg", a.runtime, { model: "m" }, undefined, "/tmp/a.jsonl", [], () => released++);
-  const wiki = new AgentSession("wiki", b.runtime, { model: "m" }, undefined, "/tmp/b.jsonl");
+  const kg = new AgentSession("kg", "kg", 0, a.runtime, { model: "m" }, undefined, "/tmp/a.jsonl", [], () => released++);
+  const wiki = new AgentSession("wiki", "wiki", 1, b.runtime, { model: "m" }, undefined, "/tmp/b.jsonl");
   let changes = 0;
   kg.subscribe(() => changes++);
 
@@ -54,7 +54,7 @@ test("sessions run on their own and queue messages sent during a turn", async ()
 
 test("a turn records how long it ran, from thinking through to the last tool call", async () => {
   const { runtime, turns } = fakeRuntime();
-  const session = new AgentSession("main", runtime, { model: "m" }, undefined, "/tmp/t.jsonl");
+  const session = new AgentSession("main", "main", 0, runtime, { model: "m" }, undefined, "/tmp/t.jsonl");
   assert.equal(session.startedAt, null);
   session.send("one");
   assert.ok(session.startedAt !== null);
@@ -75,11 +75,19 @@ test("a turn records how long it ran, from thinking through to the last tool cal
 
 test("cancel hands queued messages back", async () => {
   const { runtime } = fakeRuntime();
-  const session = new AgentSession("main", runtime, { model: "m" }, undefined, "/tmp/c.jsonl");
+  const session = new AgentSession("main", "main", 0, runtime, { model: "m" }, undefined, "/tmp/c.jsonl");
   session.send("one");
   session.send("two");
   assert.deepEqual(session.cancel(), ["two"]);
   await session.stop();
   assert.equal(session.completed.length, 1);
   assert.equal(session.status, "Ready");
+});
+
+test("a live session's label is its agent's name, numbered once that agent already has one", () => {
+  assert.equal(sessionLabel("coding-agent", []), "coding-agent", "the agent's first session keeps its name");
+  assert.equal(sessionLabel("coding-agent", ["planner"]), "coding-agent", "another agent's session does not count");
+  assert.equal(sessionLabel("coding-agent", ["coding-agent"]), "coding-agent (2)");
+  assert.equal(sessionLabel("coding-agent", ["coding-agent", "coding-agent (2)"]), "coding-agent (3)");
+  assert.equal(sessionLabel("coding-agent", ["coding-agent (2)"]), "coding-agent", "the plain name is free again");
 });

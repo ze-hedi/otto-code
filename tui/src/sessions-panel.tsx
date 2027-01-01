@@ -8,21 +8,21 @@ export function formatWhen(date: Date): string {
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}`;
 }
 
-/** storagePath: the session the agent has in chat now. */
-export type SessionAgent = { name: string; storagePath: string };
+/** live: the session files that agent has open in running sessions; those show as in chat. */
+export type SessionAgent = { name: string; live: string[] };
 
 const count = (n: number) => `${n} session${n === 1 ? "" : "s"}`;
 
 /**
- * /sessions: pick an agent, then one of its saved sessions; Enter loads it in place of the agent's chat.
- * With a single agent it opens on that agent's sessions.
+ * /sessions: pick an agent, then one of its saved sessions; Enter opens it as another session of
+ * that agent, alongside the ones already running. With a single agent it opens on its sessions.
  */
 export function SessionsPanel({ agents, dir, current, onLoad, onClose }: {
   agents: SessionAgent[];
   dir: string;
   current: number;
-  /** Rejects with the reason the session can't be loaded; the panel shows it. */
-  onLoad: (index: number, path: string) => Promise<void>;
+  /** Rejects with the reason the session can't be loaded; the panel shows it. agent: the slot it belongs to. */
+  onLoad: (agent: number, path: string) => Promise<void>;
   onClose: () => void;
 }) {
   const single = agents.length === 1;
@@ -40,7 +40,7 @@ export function SessionsPanel({ agents, dir, current, onLoad, onClose }: {
     setStatus(undefined);
   };
   const load = (index: number, session: SavedSession) => {
-    setStatus({ text: `Loading ${agents[index].name}'s session…`, error: false });
+    setStatus({ text: `Opening ${agents[index].name}'s session…`, error: false });
     onLoad(index, session.path).catch(error => setStatus({ text: error instanceof Error ? error.message : String(error), error: true }));
   };
   useInput((input, key) => {
@@ -81,7 +81,7 @@ export function SessionsPanel({ agents, dir, current, onLoad, onClose }: {
         const index = start + offset;
         return <Text key={session.path} wrap="truncate-end">
           {pointer(index)}<Text color={index === cursor ? "cyan" : "gray"}>{formatWhen(session.modified)}</Text>
-          {session.path === agents[agent].storagePath && <Text color="green"> ● in chat</Text>}
+          {agents[agent].live.includes(session.path) && <Text color="green"> ● in chat</Text>}
           <Text bold={index === cursor}>  {session.prompt.replace(/\s+/g, " ").trim()}</Text>
         </Text>;
       })}

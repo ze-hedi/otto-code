@@ -477,13 +477,16 @@ export function PromptInput({ restore, onSubmit, focus, placeholder, onSuggestin
   </Box>;
 }
 
-/** resume: builds the agent at index again from a saved session file, for /sessions. */
-export function App({ sessions: initialSessions, cwd, approvals, questions, resume }: {
+/**
+ * open: builds another session of the agent at slot, on the saved session at path when there is
+ * one, for /sessions. The agent's other sessions keep running.
+ */
+export function App({ sessions: initialSessions, cwd, approvals, questions, open }: {
   sessions: AgentSession[];
   cwd: string;
   approvals?: ApprovalBridge;
   questions?: QuestionBridge;
-  resume?: (index: number, path: string) => Promise<AgentSession>;
+  open?: (slot: number, path?: string) => Promise<AgentSession>;
 }) {
   const { exit } = useApp();
   const { rows } = useWindowSize();
@@ -645,16 +648,19 @@ export function App({ sessions: initialSessions, cwd, approvals, questions, resu
     }
   }, []);
 
-  // A saved session replaces the agent's chat; the agent must be idle, so no turn is lost.
-  const openSession = async (index: number, path: string) => {
-    const previous = sessions[index];
-    if (path !== previous.storagePath) {
-      if (!resume) throw new Error("This meri-code can't load sessions");
-      if (previous.running) throw new Error(`${previous.name} is running; wait for its turn to end or cancel it first`);
-      const next = await resume(index, path);
-      previous.runtime.closeSession();
-      setSessions(list => list.map((item, i) => i === index ? next : item));
+  // A saved session opens as another live session of that agent; its other sessions keep running.
+  const openSession = async (slot: number, path: string) => {
+    // A file already open in a live session is switched to instead of opened twice.
+    const running = live.current.findIndex(item => item.storagePath === path);
+    if (running >= 0) {
+      setCurrent(running);
+      setShowSessions(false);
+      return;
     }
+    if (!open) throw new Error("This meri-code can't load sessions");
+    const next = await open(slot, path);
+    const index = live.current.length;
+    setSessions(list => [...list, next]);
     setCurrent(index);
     setShowSessions(false);
   };
@@ -676,7 +682,8 @@ export function App({ sessions: initialSessions, cwd, approvals, questions, resu
     }
     // "/agent" opens the picker; "/agent <name>" switches straight to that agent.
     if (message === "/agent" || message.startsWith("/agent ")) {
-      const index = sessions.findIndex(item => item.name === message.slice("/agent".length).trim());
+      const wanted = message.slice("/agent".length).trim();
+      const index = Math.max(sessions.findIndex(item => item.label === wanted), sessions.findIndex(item => item.name === wanted));
       if (index >= 0) setCurrent(index);
       else setShowPicker(true);
       return;
@@ -685,24 +692,30 @@ export function App({ sessions: initialSessions, cwd, approvals, questions, resu
   };
 
   const status = approval ? "Waiting for approval" : asking ? "Waiting for your answers" : session.status;
-  const tabs = sessions.map(item => ({ name: item.name, running: item.running, model: item.settings.model, startedAt: item.startedAt, lastTurnMs: item.lastTurnMs }));
+  // /sessions picks an agent, not a session: every live session of that agent marks its file as in chat.
+  const slots = [...new Set(sessions.map(item => item.slot))].sort((one, other) => one - other);
+  const slotAgents = slots.map(slot => ({
+    name: sessions.find(item => item.slot === slot)!.name,
+    live: sessions.filter(item => item.slot === slot).map(item => item.storagePath),
+  }));
+  const tabs = sessions.map(item => ({ name: item.label, running: item.running, model: item.settings.model, startedAt: item.startedAt, lastTurnMs: item.lastTurnMs }));
   const switchTo = (index: number) => { setCurrent(index); setShowPicker(false); };
   const { settings } = session;
   return <Box flexDirection="column" height={Math.max(8, rows)}>
     {/* A popup hides the panels so its keys don't reach them; they come back after. */}
     {panelOpen && showAgents ? <AgentsPanel current={current} models={models} onModelChange={changeModel} onEffortChange={changeEffort} onMaxTokensChange={changeMaxTokens}
-        agents={sessions.map(item => ({ name: item.name, settings: item.settings, systemPrompt: item.runtime.getSystemPrompt(), running: item.running }))}
+        agents={sessions.map(item => ({ name: item.label, settings: item.settings, systemPrompt: item.runtime.getSystemPrompt(), running: item.running }))}
         onSwitch={index => { setCurrent(index); setShowAgents(false); }} onClose={() => setShowAgents(false)} />
       : panelOpen && showPicker ? <AgentPicker agents={tabs} current={current} onSelect={switchTo} onClose={() => setShowPicker(false)} />
-      : panelOpen && showSessions ? <SessionsPanel agents={sessions} dir={sessionsDir(cwd)} current={current} onLoad={openSession} onClose={() => setShowSessions(false)} />
-      : panelOpen ? <StatsPanel agents={sessions.map(item => ({ name: item.name, stats: item.runtime.getSessionStats(), context: item.runtime.getContextWindow(), settings: item.settings }))} current={current} onClose={() => setShowStats(false)} />
+      : panelOpen && showSessions ? <SessionsPanel agents={slotAgents} dir={sessionsDir(cwd)} current={slots.indexOf(session.slot)} onLoad={(index, path) => openSession(slots[index], path)} onClose={() => setShowSessions(false)} />
+      : panelOpen ? <StatsPanel agents={sessions.map(item => ({ name: item.label, stats: item.runtime.getSessionStats(), context: item.runtime.getContextWindow(), settings: item.settings }))} current={current} onClose={() => setShowStats(false)} />
       : <ChatSpace key={session.storagePath} cwd={cwd} exchanges={session.active ? [...session.completed, session.active] : session.completed} waitingId={session.active?.id ?? null} onToolFocus={setToolFocused} paused={popup || suggesting} />}
-    {approval && <ApprovalPrompt key={approval.call.id} approval={approval} />}
-    {asking && <QuestionPrompt key={asking.id} questions={asking.questions} agent={asking.agent} onSubmit={asking.resolve} onDismiss={() => asking.resolve(undefined)} />}
+    {approval && <ApprovalPrompt key={approval.call.id} approval={{ ...approval, agent: sessions.length > 1 ? approval.agent : undefined }} />}
+    {asking && <QuestionPrompt key={asking.id} questions={asking.questions} agent={sessions.length > 1 ? asking.agent : undefined} onSubmit={asking.resolve} onDismiss={() => asking.resolve(undefined)} />}
     {session.queue.map((message, index) => <Box key={index} paddingX={1} flexShrink={0}><Text color="gray" wrap="truncate-end">Queued ❯ {message}</Text></Box>)}
     <Box paddingX={1} flexShrink={0}><Text color="gray" wrap="truncate-end">{status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · {commandHint()}</Text></Box>
     <AgentBar agents={tabs} current={current} onSelect={switchTo} />
-    <PromptInput restore={restore} onSubmit={submit} focus={!toolFocused && !panelOpen && !popup} onSuggestingChange={setSuggesting} placeholder={session.running ? "Agent is working… Enter queues a message" : `Message ${session.name}…`} />
+    <PromptInput restore={restore} onSubmit={submit} focus={!toolFocused && !panelOpen && !popup} onSuggestingChange={setSuggesting} placeholder={session.running ? "Agent is working… Enter queues a message" : `Message ${session.label}…`} />
     <Box paddingX={1} flexShrink={0} justifyContent="space-between"><Text color="gray">{settings.model} · effort: {settings.generation?.reasoningEffort ?? "default"}</Text><Text color="blue">{contextLabel(session.context)}</Text></Box>
   </Box>;
 }

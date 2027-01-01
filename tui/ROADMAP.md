@@ -71,6 +71,8 @@ Missing: rendering tests for the app (`ink-testing-library`), covering the appro
 
 - `/help` listing commands and keys.
 - `/clear` to start a fresh session without restarting.
+- Close a live session from the agent bar or `/sessions`: today a session opened there stays until the app exits.
+- A `new session` row in `/sessions`, so an agent can open a second empty session without loading a saved file.
 - `/resume` picker instead of a `--resume <path>` flag.
 - Read the banner version from `package.json` instead of hard-coding it.
 - Upgrade the pi packages (0.70.6 installed, 0.73.1 latest).
