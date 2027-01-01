@@ -12,6 +12,7 @@ import { StatsPanel } from "./stats-panel.js";
 import { loadModelOptions, modelContextWindow, saveAgentModel, saveAgentEffort, saveAgentMaxTokens } from "./agent-config.js";
 import type { AgentSettings } from "../../agent_loop/utils/configs.js";
 import { EditView, WriteView } from "./code-view.js";
+import { PlanView, readPlan } from "./plan-view.js";
 import type { ToolCall } from "../../agent_loop/utils/runtime.js";
 import type { ApprovalAnswer } from "../../agent_loop/utils/guardrails.js";
 import { bashPrefix } from "../../agent_loop/utils/bash-rules.js";
@@ -90,17 +91,19 @@ function ToolBox({ block, expanded, selected, register, registerPanel }: {
   const marker = block.child !== undefined && block.status === "running"
     ? ["◐", "◓", "◑", "◒"][spinnerFrame] : showDetails ? "▾" : "▸";
   const args = block.args as Record<string, unknown> | undefined;
-  const code = block.name === "edit" && typeof args?.oldText === "string" && typeof args.newText === "string"
+  const plan = block.name === "submit_plan" ? readPlan(block.args) : undefined;
+  const code = plan ? <PlanView plan={plan} expanded={showDetails} />
+    : block.name === "edit" && typeof args?.oldText === "string" && typeof args.newText === "string"
     ? <EditView path={typeof args.path === "string" ? args.path : undefined} oldText={args.oldText} newText={args.newText} done={block.status === "done"} expanded={showDetails} />
     : block.name === "write" && typeof args?.content === "string"
       ? <WriteView path={typeof args.path === "string" ? args.path : undefined} content={args.content} expanded={showDetails} />
       : null;
   return <Box flexDirection="column" paddingLeft={1} marginBottom={1}>
-    <Box ref={register}><Text color={selected ? "cyan" : color}>{marker} {block.name} <Text color="gray">{toolSummary(block)}</Text> <Text dimColor>{block.status}</Text></Text></Box>
+    <Box ref={register}><Text color={selected ? "cyan" : color}>{marker} {block.name} <Text color="gray">{plan ? "" : toolSummary(block)}</Text> <Text dimColor>{block.status}</Text></Text></Box>
     {showDetails && block.child !== undefined && <SubagentPanel block={block} register={registerPanel} />}
     {code && <Box flexDirection="column" paddingLeft={2}>
       {code}
-      {showDetails && block.output !== undefined && <Text color={block.status === "error" ? "red" : "gray"}>{block.output || "(empty)"}</Text>}
+      {(showDetails || plan) && block.output !== undefined && <Text color={block.status === "error" ? "red" : "gray"}>{block.output || "(empty)"}</Text>}
     </Box>}
     {showDetails && block.name === "compact" && <Box paddingLeft={2}><Markdown>{block.output ?? ""}</Markdown></Box>}
     {showDetails && !code && block.name !== "compact" && block.child === undefined && <Box flexDirection="column" paddingLeft={2}>
@@ -145,9 +148,11 @@ function ApprovalPrompt({ approval }: { approval: Approval }) {
   const always = command === undefined ? `${name} this session` : `\`${bashPrefix(command) ?? command}\` commands this session`;
   // A call to a subagent carries its task; show it as text instead of JSON.
   const task = !["read", "write", "edit", "bash"].includes(name) && typeof args.task === "string" ? args.task : undefined;
-  const summary = task !== undefined ? "" : toolSummary({ kind: "tool", id: approval.call.id, name, args, status: "running" } as ToolBlock);
+  const plan = name === "submit_plan" ? readPlan(args) : undefined;
+  const summary = task !== undefined || plan ? "" : toolSummary({ kind: "tool", id: approval.call.id, name, args, status: "running" } as ToolBlock);
   const detail = command !== undefined ? <Text>{command}</Text>
     : task !== undefined ? <Text>{task}</Text>
+    : plan ? <PlanView plan={plan} expanded />
     : name === "edit" && typeof args.oldText === "string" && typeof args.newText === "string"
       ? <EditView path={typeof args.path === "string" ? args.path : undefined} oldText={args.oldText} newText={args.newText} done={false} expanded />
       : name === "write" && typeof args.content === "string" ? <WriteView path={typeof args.path === "string" ? args.path : undefined} content={args.content} expanded /> : null;
