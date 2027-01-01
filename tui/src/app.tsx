@@ -405,6 +405,15 @@ export function PromptInput({ restore, onSubmit, focus, placeholder, onSuggestin
   useEffect(() => {
     onSuggestingChange?.(open);
   }, [open, onSuggestingChange]);
+  // Ctrl+U clears the line, as in a shell. TextInput types the "u" too, and the two listeners run in either order,
+  // so the clear waits until both have run; the remount puts the cursor back at the start.
+  useInput((key, modifiers) => {
+    if (!modifiers.ctrl || key !== "u") return;
+    queueMicrotask(() => {
+      change("");
+      setInputKey(previous => previous + 1);
+    });
+  }, { isActive: focus });
   // Enter is left to TextInput: its onSubmit checks whether the list is open. Every listener fires,
   // so the transcript's own ↑/↓ and Tab are gated through the `suggesting` flag instead.
   useInput((_input, key) => {

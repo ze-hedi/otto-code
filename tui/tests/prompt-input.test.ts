@@ -7,8 +7,8 @@ import { render } from "ink";
 import { PromptInput } from "../src/app.js";
 import { COMMANDS } from "../src/commands.js";
 
-// Keys as a terminal sends them: Enter is CR, the arrows are CSI sequences, Tab is HT.
-const KEY = { up: "\x1b[A", down: "\x1b[B", enter: "\r", tab: "\t", shiftTab: "\x1b[Z", escape: "\x1b" };
+// Keys as a terminal sends them: Enter is CR, the arrows are CSI sequences, Tab is HT, Ctrl+U is NAK.
+const KEY = { up: "\x1b[A", down: "\x1b[B", enter: "\r", tab: "\t", shiftTab: "\x1b[Z", escape: "\x1b", ctrlU: "\x15" };
 // Ink holds a lone Esc back for 20 ms (App.js pendingInputFlushDelayMilliseconds) before emitting it.
 const ESCAPE_FLUSH_MS = 150;
 // Room for ink's render, React's effects and the input parser between keystrokes.
@@ -216,5 +216,25 @@ test("a space ends the command name, so /agent foo keeps the list closed", async
     assert.equal(typed(prompt.screen()), "/agent foo");
     assert.equal(prompt.suggesting.at(-1), false);
     assert.deepEqual(prompt.submitted, []);
+  });
+});
+
+test("Ctrl+U clears the line, with the list open too, and typing starts again from an empty input", async () => {
+  await withPrompt(async prompt => {
+    await prompt.type("hello world");
+    await prompt.press(KEY.ctrlU);
+    assert.equal(typed(prompt.screen()), "Message main…", "the placeholder is back: no text, no typed u");
+    // Tab remounts the input, which changes the order the key listeners run in.
+    await prompt.type("/ag");
+    await prompt.press(KEY.tab);
+    await prompt.press(KEY.ctrlU);
+    assert.equal(typed(prompt.screen()), "Message main…");
+    await prompt.type("/ag");
+    await prompt.press(KEY.ctrlU);
+    assert.deepEqual(listed(prompt.screen()), [], "clearing closes the list");
+    assert.equal(prompt.suggesting.at(-1), false);
+    await prompt.type("hi");
+    await prompt.press(KEY.enter);
+    assert.deepEqual(prompt.submitted, ["hi"]);
   });
 });
