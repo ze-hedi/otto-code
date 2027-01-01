@@ -162,6 +162,19 @@ async def test_open_graph_by_source_root_binds_one_graph_per_repo(tmp_path):
         await store.delete_graph(g["graph"])
 
 
+async def test_find_graph_never_creates_one(tmp_path):
+    repo = tmp_path / f"repo_{uuid.uuid4().hex[:8]}"
+    repo.mkdir()
+    with pytest.raises(store.KGError, match="no knowledge graph"):
+        await store.find_graph(str(repo))
+    created = await store.open_graph(source_root=str(repo))
+    assert created["created"]  # find_graph left nothing behind
+    found = await store.find_graph(str(repo) + "/")
+    assert found["graph"] == created["graph"] and found["source_root"] == str(repo)
+    assert found["stats"]["classes"] == 0
+    await store.delete_graph(created["graph"])
+
+
 async def test_upsert_and_get_class(graph, line):
     out = await store.upsert_class(graph, shape(line))
     assert out["methods"] == 3 and out["attributes"] == 1

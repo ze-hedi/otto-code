@@ -100,15 +100,19 @@ async def graph_stats(graph: str) -> dict:
         return await s.execute_read(work)
 
 
-async def _name_for_root(source_root: str) -> str:
-    """The graph bound to this repository, or a free name made from its folder name."""
-    root = Path(source_root).expanduser().resolve()
+async def _bound_name(root: Path) -> str | None:
     rows = await db.read(
         "MATCH (g:Graph {source_root: $root}) RETURN g.name AS name ORDER BY g.created_at LIMIT 1",
         root=str(root),
     )
-    if rows:
-        return rows[0]["name"]
+    return rows[0]["name"] if rows else None
+
+
+async def _name_for_root(source_root: str) -> str:
+    """The graph bound to this repository, or a free name made from its folder name."""
+    root = Path(source_root).expanduser().resolve()
+    if name := await _bound_name(root):
+        return name
     base = re.sub(r"[^a-z0-9]+", "_", root.name.lower()).strip("_")
     base = (base if base[:1].isalpha() else f"g_{base}")[:60].rstrip("_") or "graph"
     name, n = base, 2
@@ -170,6 +174,21 @@ async def open_graph(name: str | None = None, source_root: str | None = None) ->
     if notes:
         out["notes"] = notes
     return out
+
+
+async def find_graph(source_root: str) -> dict:
+    """The graph bound to this repository, for readers: unlike open_graph it never creates one."""
+    root = Path(source_root).expanduser().resolve()
+    name = await _bound_name(root)
+    if name is None:
+        raise KGError(f"no knowledge graph for {root}; explore the code with read and bash instead")
+    g = await _require_graph(name)
+    return {
+        "graph": name,
+        "source_root": g["source_root"],
+        "commit": g.get("commit"),
+        "stats": await graph_stats(name),
+    }
 
 
 async def list_graphs() -> list[dict]:

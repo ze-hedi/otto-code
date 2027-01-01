@@ -11,6 +11,7 @@ from app.mcp_server import mcp
 
 TOOLS = {
     "open_graph",
+    "find_graph",
     "graph_status",
     "upsert_class",
     "delete_class",
@@ -92,7 +93,14 @@ async def test_reader_server_only_reads():
 
     async with Client(reader_mcp) as c:
         names = {t.name for t in await c.list_tools()}
-    assert names == {"graph_status", "search_graph", "get_class", "list_classes", "query_graph"}
+    assert names == {
+        "find_graph",
+        "graph_status",
+        "search_graph",
+        "get_class",
+        "list_classes",
+        "query_graph",
+    }
 
 
 async def test_status_and_search_routes(graph):

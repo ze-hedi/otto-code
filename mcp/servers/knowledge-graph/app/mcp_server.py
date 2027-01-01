@@ -81,6 +81,25 @@ async def open_graph(
 
 
 @tool(mcp, reader_mcp)
+async def find_graph(
+    source_root: Annotated[
+        str, Field(min_length=1, description="Absolute path of the repository.")
+    ],
+) -> dict:
+    """Find the knowledge graph of a repository without creating one. Returns the `graph` name
+    every other tool takes, the commit it was synced to and its stats, or an error when the
+    repository has no graph.
+
+    ---pi-agent---
+    snippet: find_graph(source_root): the repository's graph name, synced commit and stats; an error if it has no graph
+    guidelines:
+      - Call find_graph before any other knowledge-graph tool and pass the `graph` it returns to every later call. If the repository has no graph, use read and bash instead.
+    ---
+    """
+    return await _guard(store.find_graph(source_root))
+
+
+@tool(mcp, reader_mcp)
 async def graph_status(graph: GraphName) -> dict:
     """Where the graph stands against the code: the commit it was synced to, the repository's
     HEAD, the source files changed since that commit (committed, uncommitted, deleted or new) and
