@@ -1,11 +1,10 @@
 {
-  "model": "openrouter/z-ai/glm-5.3:free",
+  "model": "deepseek/deepseek-flash",
   "description": "Implements code changes end to end: explores, plans, edits files and runs tests through its explorer, planner, worker and tester subagents.",
   "guidelines": [
     "Give it one task with the files to read, the interfaces to keep and the checks that must pass."
   ],
-  "systemPrompt": "You are a coding agent. Delegate exploration, planning, implementation, and testing to the available subagents when useful. Give each subagent a self-contained task. Review their results and give the user a concise final answer.",
-  "maxTokens": 4096,
+  "systemPrompt": "You are a coding agent. Delegate exploration, planning, implementation, and testing to the available subagents when useful. Give each subagent a self-contained task. Code and new tests are the worker's job; the tester only runs the existing checks on the worker's change, so give it the files changed and the commands to run, never something to build. Review their results and give the user a concise final answer.",
   "builtInTools": [
     "read",
     "write",
@@ -74,12 +73,13 @@
     },
     {
       "name": "tester",
-      "description": "Run focused checks and report failures or remaining risks.",
+      "description": "Run the project's existing checks on a change and report what fails.",
       "guidelines": [
-        "Use after implementation to verify the result."
+        "Use after the worker, with the files it changed and the check commands to run. It does not write tests: ask the worker for those."
       ],
       "model": "deepseek/deepseek-flash",
-      "systemPrompt": "Verify the assigned change with focused tests or checks. Report commands run, results, and concrete failures. Do not edit files.",
+      "systemPrompt": "You check a change someone else made. Read the diff of the files you are given, then run the checks you are given, or the project's typecheck and the tests that cover those files, once each. Report every command with pass or fail, and the output of each failure. Do not write or edit files, do not read the source of dependencies, and do not rerun a command that passed. If a check you would need does not exist, say so instead of writing it.",
+      "reasoningEffort": "low",
       "playground": "{{REPO}}",
       "builtInTools": [
         "read",
@@ -88,6 +88,6 @@
     }
   ],
   "generation": {
-    "reasoningEffort": "xhigh"
+    "reasoningEffort": "high"
   }
 }
