@@ -18,7 +18,7 @@ const list = (items: string[] | undefined) => items?.length ? items.join(", ") :
 
 function agentView({ name, settings, systemPrompt, running }: LoadedAgent, chatting: boolean): AgentView {
   return {
-    name, running, description: chatting ? "The agent you are chatting with" : "Tab in the agent list to chat with it",
+    name, running, description: chatting ? "The agent you are chatting with" : "Not in the chat; it keeps running in the background",
     systemPrompt: systemPrompt || "(none)",
     fields: [
       { label: "Model", value: settings.model, editable: true },
@@ -47,7 +47,7 @@ function agentView({ name, settings, systemPrompt, running }: LoadedAgent, chatt
 // The top level lists loaded agents; subagents are nested inside their agent.
 // Enter on a Model row opens a picker; onModelChange saves the choice to that agent's config.
 // Enter on a Max tokens row opens a numeric input; 0 or empty drops the limit.
-// Tab on the top level puts that agent in the chat.
+// Tab on the top level, or Enter on an agent's "Chat with this agent" row, puts that agent in the chat.
 export function AgentsPanel({ agents: loaded, current, models, onModelChange, onEffortChange, onMaxTokensChange, onSwitch, onClose }: {
   agents: LoadedAgent[];
   current: number;
@@ -69,9 +69,11 @@ export function AgentsPanel({ agents: loaded, current, models, onModelChange, on
   const [path, setPath] = useState<number[]>([]);
   const [cursor, setCursor] = useState(0);
   const open = path.reduce<AgentView | null>((view, index) => view ? view.subagents[index] : agents[index], null);
-  // Detail rows: fields, one row per subagent, then the system prompt.
-  const rows = open ? open.fields.length + open.subagents.length + 1 : agents.length;
-  const firstSubagentRow = open ? open.fields.length : 0;
+  // Detail rows: a loaded agent's switch row, fields, one row per subagent, then the system prompt.
+  const switchRows = path.length === 1 ? 1 : 0;
+  const rows = open ? switchRows + open.fields.length + open.subagents.length + 1 : agents.length;
+  const field = cursor - switchRows;
+  const firstSubagentRow = open ? switchRows + open.fields.length : 0;
   const promptRow = open ? firstSubagentRow + open.subagents.length : 0;
 
   useInput((_, key) => {
@@ -100,15 +102,16 @@ export function AgentsPanel({ agents: loaded, current, models, onModelChange, on
     else if (key.tab && !open) onSwitch(cursor);
     else if (key.return) {
       if (!open) { setPath([cursor]); setCursor(0); }
-      else if (cursor === 0 && models.length) {
+      else if (switchRows && cursor === 0) onSwitch(path[0]);
+      else if (field === 0 && models.length) {
         const selected = models.findIndex(option => `${option.provider}/${option.name}` === open.fields[0].value);
         setPicker({ field: "model", index: Math.max(0, selected) });
       }
-      else if (cursor === 1) {
+      else if (field === 1) {
         const selected = efforts.findIndex(effort => effortLabel(effort) === open.fields[1].value);
         setPicker({ field: "effort", index: selected >= 0 ? selected : efforts.indexOf("medium") });
       }
-      else if (cursor === 2) {
+      else if (field === 2) {
         const value = open.fields[2].value;
         setInput({ field: "maxTokens", value: value === "default" ? "" : value });
         setMessage(null);
@@ -117,7 +120,8 @@ export function AgentsPanel({ agents: loaded, current, models, onModelChange, on
     } else if (key.escape || key.leftArrow) {
       if (!path.length) return onClose();
       const parent = path.slice(0, -1);
-      setCursor(parent.length ? agents[parent[0]].fields.length + path[path.length - 1] : path[0]);
+      // Back on an agent, the cursor lands on the subagent row, past the switch row.
+      setCursor(parent.length ? 1 + agents[parent[0]].fields.length + path[path.length - 1] : path[0]);
       setPath(parent);
     }
   });
@@ -176,8 +180,13 @@ export function AgentsPanel({ agents: loaded, current, models, onModelChange, on
     <Text><Text color="gray">Agents › </Text><Text bold>{breadcrumb.join(" › ")}</Text>{open.running && <Text color="magenta"> ● running</Text>}</Text>
     <Text color="gray">{open.description}</Text>
     {message ? <Text color={message.startsWith("Saved") ? "green" : "red"}>{message}</Text> : <Text> </Text>}
+    {switchRows > 0 && <><Text>{pointer(0)}{path[0] === current
+        ? <Text color="green">✓ In chat</Text>
+        : <Text bold color={cursor === 0 ? "cyan" : "green"}>▶ Chat with this agent</Text>}
+      <Text color="gray" dimColor>  {path[0] === current ? "(this agent is in the chat)" : "(Enter to switch · others keep running)"}</Text></Text>
+      <Text> </Text></>}
     {open.fields.map((field, index) => <Text wrap="truncate-end" key={field.label}>
-      {pointer(index)}<Text color={index === cursor ? "cyan" : "gray"}>{field.label.padEnd(width)}  </Text>
+      {pointer(switchRows + index)}<Text color={switchRows + index === cursor ? "cyan" : "gray"}>{field.label.padEnd(width)}  </Text>
       <Text>{field.value}</Text>{field.editable && <Text color="gray" dimColor>  (Enter to change)</Text>}
     </Text>)}
     {open.subagents.length > 0 && <>
