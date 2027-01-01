@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { applyEvent, failRunningTools, loadTranscript, type Exchange } from "../src/session.js";
+import { applyEvent, failRunningTools, listSessions, loadTranscript, sessionsDir, type Exchange } from "../src/session.js";
 
 test("streamed thinking, tool calls, results and response stay in order", () => {
   let exchange: Exchange = { id: 1, prompt: "inspect", blocks: [] };
@@ -125,4 +125,32 @@ test("an aborted turn is visible after its runtime checkpoint rolls back", () =>
     { type: "aborted", node_id: "rollback", parent_id: "root" },
   ].map(row => JSON.stringify(row)).join("\n") + "\n");
   assert.deepEqual(loadTranscript(path), [{ id: 1, prompt: "hello", blocks: [{ kind: "thinking", text: "Working" }] }]);
+});
+
+test("each agent lists its own sessions, last edited first, titled by their first message", () => {
+  const dir = sessionsDir(mkdtempSync(join(tmpdir(), "otto-sessions-")));
+  assert.match(dir, /\.meri-code\/sessions$/);
+  assert.deepEqual(listSessions(dir, "planner"), [], "no folder yet");
+  mkdirSync(join(dir, "sub-agents"), { recursive: true });
+  const id = (n: number) => `0000000${n}-0000-4000-8000-000000000000`;
+  const save = (name: string, edited: number, ...messages: object[]) => {
+    const path = join(dir, name);
+    writeFileSync(path, [{ type: "session", model: "m", system_prompt: "s" }, { type: "root", node_id: "root", parent_id: null }, ...messages]
+      .map(row => JSON.stringify(row)).join("\n") + "\n");
+    utimesSync(path, edited, edited);
+    return path;
+  };
+  const user = (text: string, standalone?: boolean) => ({ node_id: text, parent_id: "root", type: "message", role: "user", text, ...(standalone && { standalone }) });
+  const older = save(`planner-${id(1)}.jsonl`, 1000, { node_id: "a", parent_id: "root", type: "message", role: "assistant", text: "\"role\":\"user\"" },
+    user("Plan the \"sessions\" panel"));
+  const newer = save(`planner-${id(2)}.jsonl`, 2000, user("Summarise the repo", true), user("Plan /sessions"));
+  save(`planner-${id(3)}.jsonl`, 3000);
+  save(`planner-extra-${id(4)}.jsonl`, 3000, user("another agent whose name starts with planner-"));
+  save(`kg-${id(5)}.jsonl`, 3000, user("another agent"));
+  save(`sub-agents/planner-${id(6)}.jsonl`, 3000, user("a sub-agent"));
+  assert.deepEqual(listSessions(dir, "planner"), [
+    { path: newer, modified: new Date(2000 * 1000), prompt: "Plan /sessions" },
+    { path: older, modified: new Date(1000 * 1000), prompt: "Plan the \"sessions\" panel" },
+  ], "a session with no message yet is left out");
+  assert.equal(listSessions(dir, "planner-extra").length, 1);
 });

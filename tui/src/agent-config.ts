@@ -163,27 +163,23 @@ export function defaultAgentPaths(dir = resolve(import.meta.dirname, "../../agen
     .map(entry => entry.name).sort().map(file => resolve(dir, file));
 }
 
-const USAGE = "Usage: meri-code [--agent <file>.json]... [--resume <session>.jsonl] | meri-code --webview";
+// Saved sessions open from /sessions inside meri-code, so there is no --resume.
+const USAGE = "Usage: meri-code [--agent <file>.json]... | meri-code --webview";
 
-export function cliPathsFromArgs(args: string[]): { agents: string[]; resume?: string; webview?: true } {
+export function cliPathsFromArgs(args: string[]): { agents: string[]; webview?: true } {
   if (args.includes("--webview")) {
     if (args.length > 1) throw new Error(USAGE);
     return { agents: [], webview: true };
   }
   const agents: string[] = [];
-  let resume: string | undefined;
   for (let i = 0; i < args.length; i++) {
-    const option = args[i];
-    if ((option !== "--agent" && option !== "--resume") || (option === "--resume" && resume !== undefined)
-      || !args[i + 1] || args[i + 1].startsWith("--")) throw new Error(USAGE);
-    if (option === "--agent") agents.push(args[++i]);
-    else resume = args[++i];
+    if (args[i] !== "--agent" || !args[i + 1] || args[i + 1].startsWith("--")) throw new Error(USAGE);
+    agents.push(args[++i]);
   }
-  if (resume !== undefined && agents.length > 1) throw new Error("--resume works with one agent only");
   const names = agents.map(agentName);
   const twice = names.find((name, index) => names.indexOf(name) !== index);
   if (twice) throw new Error(`Two agent configs are named ${twice}; rename one file`);
-  return { agents, resume };
+  return { agents };
 }
 
 export function loadAgentConfig(path: string): CliAgentConfig {

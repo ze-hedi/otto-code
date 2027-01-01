@@ -2,13 +2,14 @@ import React, { memo, useCallback, useEffect, useReducer, useRef, useState, type
 import { Box, Text, measureElement, useApp, useBoxMetrics, useInput, useWindowSize, type DOMElement } from "ink";
 import TextInput from "ink-text-input";
 import type { ContextWindow } from "../../agent_loop/utils/runtime.js";
-import type { Block, Exchange } from "./session.js";
+import { sessionsDir, type Block, type Exchange } from "./session.js";
 import type { AgentSession } from "./agent-session.js";
 import { Markdown } from "./markdown.js";
 import { Banner } from "./banner.js";
 import { AgentsPanel } from "./agent-info.js";
 import { AgentBar, AgentPicker } from "./agent-bar.js";
 import { StatsPanel } from "./stats-panel.js";
+import { SessionsPanel } from "./sessions-panel.js";
 import { loadModelOptions, modelContextWindow, saveAgentModel, saveAgentEffort, saveAgentMaxTokens } from "./agent-config.js";
 import type { AgentSettings } from "../../agent_loop/utils/configs.js";
 import { EditView, WriteView } from "./code-view.js";
@@ -400,12 +401,21 @@ function PromptInput({ restore, onSubmit, focus, placeholder }: {
   </Box>;
 }
 
-export function App({ sessions, cwd, approvals, questions }: { sessions: AgentSession[]; cwd: string; approvals?: ApprovalBridge; questions?: QuestionBridge }) {
+/** resume: builds the agent at index again from a saved session file, for /sessions. */
+export function App({ sessions: initialSessions, cwd, approvals, questions, resume }: {
+  sessions: AgentSession[];
+  cwd: string;
+  approvals?: ApprovalBridge;
+  questions?: QuestionBridge;
+  resume?: (index: number, path: string) => Promise<AgentSession>;
+}) {
   const { exit } = useApp();
   const { rows } = useWindowSize();
+  const [sessions, setSessions] = useState(initialSessions);
   const [showAgents, setShowAgents] = useState(false);
   const [showStats, setShowStats] = useState(false);
   const [showPicker, setShowPicker] = useState(false);
+  const [showSessions, setShowSessions] = useState(false);
   const [toolFocused, setToolFocused] = useState(false);
   // The agent on screen; the others keep running behind it.
   const [current, setCurrent] = useState(0);
@@ -537,7 +547,7 @@ export function App({ sessions, cwd, approvals, questions }: { sessions: AgentSe
   // One popup at a time: approvals first, then questions.
   const asking = approval ? undefined : questionQueue[0];
   const popup = approval !== undefined || asking !== undefined;
-  const panelOpen = (showAgents || showStats || showPicker) && !popup;
+  const panelOpen = (showAgents || showStats || showPicker || showSessions) && !popup;
   useInput((key, modifiers) => {
     if (modifiers.ctrl && key === "c") {
       if (session.running) cancel();
@@ -547,12 +557,29 @@ export function App({ sessions, cwd, approvals, questions }: { sessions: AgentSe
     if (modifiers.escape && session.running && !panelOpen && !toolFocused && !asking) cancel();
   });
 
+  // Only on unmount: loading a session changes the list, and that must not stop the other agents.
+  const live = useRef(sessions);
+  live.current = sessions;
   useEffect(() => () => {
-    for (const item of sessions) {
+    for (const item of live.current) {
       item.queue = [];
       if (item.running) item.runtime.abort(new Error("TUI closed"));
     }
-  }, [sessions]);
+  }, []);
+
+  // A saved session replaces the agent's chat; the agent must be idle, so no turn is lost.
+  const openSession = async (index: number, path: string) => {
+    const previous = sessions[index];
+    if (path !== previous.storagePath) {
+      if (!resume) throw new Error("This meri-code can't load sessions");
+      if (previous.running) throw new Error(`${previous.name} is running; wait for its turn to end or cancel it first`);
+      const next = await resume(index, path);
+      previous.runtime.closeSession();
+      setSessions(list => list.map((item, i) => i === index ? next : item));
+    }
+    setCurrent(index);
+    setShowSessions(false);
+  };
 
   const submit = (message: string) => {
     if (message === "/exit" || message === "/quit") return leave();
@@ -563,6 +590,10 @@ export function App({ sessions, cwd, approvals, questions }: { sessions: AgentSe
     }
     if (message === "/stats") {
       setShowStats(true);
+      return;
+    }
+    if (message === "/sessions") {
+      setShowSessions(true);
       return;
     }
     // "/agent" opens the picker; "/agent <name>" switches straight to that agent.
@@ -585,12 +616,13 @@ export function App({ sessions, cwd, approvals, questions }: { sessions: AgentSe
         agents={sessions.map(item => ({ name: item.name, settings: item.settings, systemPrompt: item.runtime.getSystemPrompt(), running: item.running }))}
         onSwitch={index => { setCurrent(index); setShowAgents(false); }} onClose={() => setShowAgents(false)} />
       : panelOpen && showPicker ? <AgentPicker agents={tabs} current={current} onSelect={switchTo} onClose={() => setShowPicker(false)} />
+      : panelOpen && showSessions ? <SessionsPanel agents={sessions} dir={sessionsDir(cwd)} current={current} onLoad={openSession} onClose={() => setShowSessions(false)} />
       : panelOpen ? <StatsPanel stats={runtime.getSessionStats()} context={runtime.getContextWindow()} settings={settings} onClose={() => setShowStats(false)} />
-      : <ChatSpace key={session.name} cwd={cwd} exchanges={session.active ? [...session.completed, session.active] : session.completed} waitingId={session.active?.id ?? null} onToolFocus={setToolFocused} paused={popup} />}
+      : <ChatSpace key={session.storagePath} cwd={cwd} exchanges={session.active ? [...session.completed, session.active] : session.completed} waitingId={session.active?.id ?? null} onToolFocus={setToolFocused} paused={popup} />}
     {approval && <ApprovalPrompt key={approval.call.id} approval={approval} />}
     {asking && <QuestionPrompt key={asking.id} questions={asking.questions} agent={asking.agent} onSubmit={asking.resolve} onDismiss={() => asking.resolve(undefined)} />}
     {session.queue.map((message, index) => <Box key={index} paddingX={1} flexShrink={0}><Text color="gray" wrap="truncate-end">Queued ❯ {message}</Text></Box>)}
-    <Box paddingX={1} flexShrink={0}><Text color="gray" wrap="truncate-end">{status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · /agent · /agents · /stats · /compact · /exit</Text></Box>
+    <Box paddingX={1} flexShrink={0}><Text color="gray" wrap="truncate-end">{status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · /agent · /agents · /sessions · /stats · /compact · /exit</Text></Box>
     <AgentBar agents={tabs} current={current} onSelect={switchTo} />
     <PromptInput restore={restore} onSubmit={submit} focus={!toolFocused && !panelOpen && !popup} placeholder={session.running ? "Agent is working… Enter queues a message" : `Message ${session.name}…`} />
     <Box paddingX={1} flexShrink={0} justifyContent="space-between"><Text color="gray">{settings.model} · effort: {settings.generation?.reasoningEffort ?? "default"}</Text><Text color="blue">{contextLabel(session.context)}</Text></Box>

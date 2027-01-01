@@ -1,7 +1,7 @@
 import type { AgentEvent } from "../../agent_loop/utils/runtime.js";
 import type { SubagentUpdate } from "../../agent_loop/patterns/subagents.js";
 import type { CompactionResult } from "../../agent_loop/utils/compaction.js";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 export type Block =
@@ -146,4 +146,40 @@ export function loadTranscript(path: string): Exchange[] {
 export function compactionBlock(index: number, result: CompactionResult): Block {
   return { kind: "tool", id: `compaction-${index}`, name: "compact", status: "done", output: result.summary,
     args: { task: `Context compacted (${result.tokensBefore} → ${result.tokensAfter} tokens)` } };
+}
+
+/** Where meri-code keeps the sessions of a folder: one <agent>-<uuid>.jsonl per agent and run. */
+export function sessionsDir(cwd: string): string {
+  return join(cwd, ".meri-code", "sessions");
+}
+
+/** prompt: the first message of the session, as its title. */
+export interface SavedSession { path: string; modified: Date; prompt: string }
+
+/** The agent's sessions in dir, last edited first; a session with no message yet is left out. */
+export function listSessions(dir: string, agent: string): SavedSession[] {
+  if (!existsSync(dir)) return [];
+  const prefix = `${agent}-`;
+  return readdirSync(dir, { withFileTypes: true })
+    .filter(entry => entry.isFile() && entry.name.startsWith(prefix) && /^[0-9a-f-]{36}\.jsonl$/.test(entry.name.slice(prefix.length)))
+    .flatMap(entry => {
+      const path = join(dir, entry.name);
+      const prompt = firstPrompt(path);
+      return prompt === undefined ? [] : [{ path, modified: statSync(path).mtime, prompt }];
+    })
+    .sort((a, b) => b.modified.getTime() - a.modified.getTime());
+}
+
+// Only the user's message rows are parsed; JSON escapes quotes inside strings, so no other row has this text.
+function firstPrompt(path: string): string | undefined {
+  for (const line of readFileSync(path, "utf8").split("\n")) {
+    if (!line.includes('"role":"user"')) continue;
+    try {
+      const row = JSON.parse(line);
+      if (row.type === "message" && !row.standalone) return String(row.text);
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
 }

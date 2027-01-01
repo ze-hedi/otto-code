@@ -2,7 +2,7 @@ import React from "react";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { render } from "ink";
 import { Agent, Storage } from "../../agent_loop/agent.js";
 import type { AgentSettings } from "../../agent_loop/utils/configs.js";
@@ -14,7 +14,7 @@ import { agentName, cliPathsFromArgs, defaultAgentPaths, loadAgentConfig, withRe
   type AgentTool, type CliAgentConfig, type McpServers, type Permissions, type TeamMember } from "./agent-config.js";
 import { createPlanTool } from "./plan-tool.js";
 import { createQuestionTool } from "./question-tool.js";
-import { loadTranscript } from "./session.js";
+import { loadTranscript, sessionsDir } from "./session.js";
 import { readSession } from "../../agent_loop/utils/load.js";
 import { App, type ApprovalBridge, type QuestionBridge } from "./app.js";
 import { AgentSession } from "./agent-session.js";
@@ -46,11 +46,14 @@ async function webview(repo: string): Promise<void> {
   if (code) process.exitCode = code;
 }
 
-/** Builds one agent from its config (or the default coding agent) and wraps it in a session for the TUI. team: the other loaded agents. */
+/**
+ * Builds one agent from its config (or the default coding agent) and wraps it in a session for the TUI. team: the other loaded agents.
+ * resumePath: a saved session to continue, picked in /sessions; without it the agent starts a new one.
+ */
 async function loadAgent(cwd: string, name: string, agentPath: string | undefined, config: CliAgentConfig | undefined, team: TeamMember[],
   resumePath: string | undefined, locks: FileLocks, approvals: ApprovalBridge, questions: QuestionBridge, labelled: boolean): Promise<AgentSession> {
   const custom = config && withTeam(withRepo(config, cwd), team);
-  const storagePath = resumePath ? resolve(cwd, resumePath) : resolve(cwd, `.otto-sessions/${name}-${randomUUID()}.jsonl`);
+  const storagePath = resumePath ? resolve(cwd, resumePath) : join(sessionsDir(cwd), `${name}-${randomUUID()}.jsonl`);
   const saved = resumePath ? readSession(storagePath, {}).settings : undefined;
   const model = saved ? saved.model : custom?.model ?? process.env.OTTO_MODEL ?? "deepseek/deepseek-flash";
   const listed = (name: string) => { try { return modelContextWindow(loadModelOptions(), name); } catch { return undefined; } };
@@ -102,9 +105,9 @@ async function loadAgent(cwd: string, name: string, agentPath: string | undefine
 }
 
 try {
-  const { agents: givenPaths, resume: resumePath, webview: web } = cliPathsFromArgs(process.argv.slice(2));
-  // Without --agent, every card in agents-cards/ is loaded; --resume alone resumes the built-in agent, as its exit hint says.
-  const agentPaths = givenPaths.length || resumePath ? givenPaths : defaultAgentPaths();
+  const { agents: givenPaths, webview: web } = cliPathsFromArgs(process.argv.slice(2));
+  // Without --agent, every card in agents-cards/ is loaded.
+  const agentPaths = givenPaths.length ? givenPaths : defaultAgentPaths();
   if (web) {
     await webview(process.cwd());
     process.exit();
@@ -119,20 +122,24 @@ try {
   // Every config is read before any agent is built: each agent's {{AGENTS}} lists the others.
   const team: TeamMember[] = agentPaths.map(path => ({ name: agentName(path), config: loadAgentConfig(path) }));
   const configs = agentPaths.length ? agentPaths : [undefined];
-  for (const [index, path] of configs.entries()) {
+  const build = (index: number, resumePath?: string) => {
     const member = team[index];
-    sessions.push(await loadAgent(cwd, member?.name ?? "main", path, member?.config, team.filter(other => other !== member),
-      resumePath, locks, approvals, questions, configs.length > 1));
-  }
+    return loadAgent(cwd, member?.name ?? "main", configs[index], member?.config, team.filter(other => other !== member),
+      resumePath, locks, approvals, questions, configs.length > 1);
+  };
+  for (const index of configs.keys()) sessions.push(await build(index));
+  // /sessions rebuilds an agent on a saved session; every session built is closed on exit (closing twice is fine).
+  const resume = async (index: number, path: string) => {
+    const session = await build(index, path);
+    sessions.push(session);
+    return session;
+  };
   try {
-    const app = render(<App sessions={sessions} cwd={cwd} approvals={approvals} questions={questions} />, { exitOnCtrlC: false, alternateScreen: true });
+    const app = render(<App sessions={sessions.slice()} cwd={cwd} approvals={approvals} questions={questions} resume={resume} />, { exitOnCtrlC: false, alternateScreen: true });
     await app.waitUntilExit();
   } finally {
-    for (const session of sessions) {
-      session.runtime.closeSession();
-      const { configPath, storagePath } = session;
-      if (existsSync(storagePath)) console.log(`Resume ${session.name} with: meri-code${configPath ? ` --agent ${resolve(cwd, configPath)}` : ""} --resume ${storagePath}`);
-    }
+    for (const session of sessions) session.runtime.closeSession();
+    console.log(`Sessions are saved in ${sessionsDir(cwd)}; reopen one with /sessions`);
   }
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);

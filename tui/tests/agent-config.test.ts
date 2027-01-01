@@ -6,21 +6,17 @@ import test from "node:test";
 import { agentName, cliPathsFromArgs, defaultAgentPaths, loadAgentConfig, saveAgentMaxTokens, withRepo, withTeam } from "../src/agent-config.js";
 
 test("--agent can be given several times", () => {
-  assert.deepEqual(cliPathsFromArgs([]), { agents: [], resume: undefined });
-  assert.deepEqual(cliPathsFromArgs(["--agent", "my-agent.json"]), { agents: ["my-agent.json"], resume: undefined });
-  assert.deepEqual(cliPathsFromArgs(["--agent", "a.json", "--agent", "dir/b.json"]), { agents: ["a.json", "dir/b.json"], resume: undefined });
+  assert.deepEqual(cliPathsFromArgs([]), { agents: [] });
+  assert.deepEqual(cliPathsFromArgs(["--agent", "my-agent.json"]), { agents: ["my-agent.json"] });
+  assert.deepEqual(cliPathsFromArgs(["--agent", "a.json", "--agent", "dir/b.json"]), { agents: ["a.json", "dir/b.json"] });
   assert.throws(() => cliPathsFromArgs(["--agent"]), /Usage/);
   assert.throws(() => cliPathsFromArgs(["--agent", "a.json", "--agent", "other/a.json"]), /named a/);
   assert.equal(agentName("/x/kg-creator.json"), "kg-creator");
 });
 
-test("resume accepts a session path alongside one agent config", () => {
-  assert.deepEqual(cliPathsFromArgs(["--resume", "run.jsonl"]), { agents: [], resume: "run.jsonl" });
-  assert.deepEqual(cliPathsFromArgs(["--agent", "agent.json", "--resume", "run.jsonl"]),
-    { agents: ["agent.json"], resume: "run.jsonl" });
-  assert.throws(() => cliPathsFromArgs(["--resume"]), /Usage/);
-  assert.throws(() => cliPathsFromArgs(["--resume", "a", "--resume", "b"]), /Usage/);
-  assert.throws(() => cliPathsFromArgs(["--agent", "a.json", "--agent", "b.json", "--resume", "r"]), /one agent only/);
+test("--resume is gone: saved sessions open from /sessions", () => {
+  assert.throws(() => cliPathsFromArgs(["--resume", "run.jsonl"]), /Usage: meri-code \[--agent <file>\.json\]\.\.\. \| meri-code --webview/);
+  assert.throws(() => cliPathsFromArgs(["--agent", "agent.json", "--resume", "run.jsonl"]), /Usage/);
 });
 
 test("custom agent config loads tool selection and skill paths", () => {

@@ -7,6 +7,7 @@ build/
 *.db
 .env.swp
 .otto-sessions/
+.meri-code/
 database/
 runtime/node_modules/
 .otto-eval/
