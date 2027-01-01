@@ -72,6 +72,7 @@ test("resumed session reattaches subagent tools without duplicating prompt", asy
   const storagePath = join(dir, "session.jsonl");
   const runtime = new AgentRuntime(new Agent({ model: "deepseek/test", maxTokens: 100,
     storage: Storage.Disk, storagePath, systemPrompt: "Parent", subagents: [config] }));
+  await runtime.chat("hello");
   runtime.closeSession();
   const savedPrompt = JSON.parse(readFileSync(storagePath, "utf8").split("\n")[0]).system_prompt as string;
   assert.equal(savedPrompt.match(/# Available subagents #/g)?.length, 1);

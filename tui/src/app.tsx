@@ -10,7 +10,7 @@ import { AgentsPanel } from "./agent-info.js";
 import { AgentBar, AgentPicker } from "./agent-bar.js";
 import { StatsPanel } from "./stats-panel.js";
 import { SessionsPanel } from "./sessions-panel.js";
-import { COMMANDS, commandHint, completeCommand, moveHighlight, startingHighlight, suggestCommands } from "./commands.js";
+import { COMMANDS, completeCommand, moveHighlight, startingHighlight, suggestCommands } from "./commands.js";
 import { CommandSuggest } from "./command-suggest.js";
 import { loadModelOptions, modelContextWindow, saveAgentModel, saveAgentEffort, saveAgentMaxTokens } from "./agent-config.js";
 import type { AgentSettings } from "../../agent_loop/utils/configs.js";
@@ -258,7 +258,17 @@ export function scrollStep(requestedTop: number | null, maxScroll: number, delta
   return next >= maxScroll ? null : next;
 }
 
-function ChatSpace({ cwd, exchanges, waitingId, onToolFocus, paused = false }: { cwd: string; exchanges: Exchange[]; waitingId: number | null; onToolFocus: (focused: boolean) => void; paused?: boolean }) {
+function ChatSpace({ cwd, exchanges, waitingId, onToolFocus, paused = false, onScrolledUp, jumpToEnd }: {
+  cwd: string;
+  exchanges: Exchange[];
+  waitingId: number | null;
+  onToolFocus: (focused: boolean) => void;
+  paused?: boolean;
+  /** Told whether the transcript is away from the newest output, so the input can offer the way back. */
+  onScrolledUp?: (scrolledUp: boolean) => void;
+  /** Filled with the call that goes back to the newest output, for the button beside the input. */
+  jumpToEnd?: { current: () => void };
+}) {
   const viewportRef = useRef(null);
   const contentRef = useRef(null);
   const toolRefs = useRef(new Map<string, DOMElement>());
@@ -298,6 +308,14 @@ function ChatSpace({ cwd, exchanges, waitingId, onToolFocus, paused = false }: {
   };
   const moveRef = useRef(move);
   moveRef.current = move;
+  // Away from the end: Ctrl+End, or the ↓ Latest button beside the input, jumps back to it.
+  const scrolledUp = requestedTop !== null;
+  if (jumpToEnd) jumpToEnd.current = () => setRequestedTop(null);
+  useEffect(() => {
+    onScrolledUp?.(scrolledUp);
+  }, [scrolledUp, onScrolledUp]);
+  // The input outlives the transcript when a panel opens, so the button goes away with it.
+  useEffect(() => () => onScrolledUp?.(false), [onScrolledUp]);
 
   useInput((_, key) => {
     const panel = selected ? panelRefs.current.get(selected) : undefined;
@@ -402,12 +420,14 @@ function ChatSpace({ cwd, exchanges, waitingId, onToolFocus, paused = false }: {
 }
 
 /** Holds the typed text itself, so a keystroke re-renders this line and not the whole transcript. */
-export function PromptInput({ restore, onSubmit, focus, placeholder, onSuggestingChange }: {
+export function PromptInput({ restore, onSubmit, focus, placeholder, onSuggestingChange, onJumpToEnd }: {
   restore: { id: number; text: string };
   onSubmit: (message: string) => void;
   focus: boolean;
   placeholder: string;
   onSuggestingChange?: (open: boolean) => void;
+  /** Set while the transcript is scrolled away from the end: shows the button back to it. */
+  onJumpToEnd?: () => void;
 }) {
   const [input, setInput] = useState("");
   // Remounting the input puts its cursor at the end after queued text is restored.
@@ -456,6 +476,29 @@ export function PromptInput({ restore, onSubmit, focus, placeholder, onSuggestin
     }
     else if (key.escape) setDismissed(true);
   }, { isActive: open });
+  const endRef = useRef<DOMElement | null>(null);
+  const jump = useRef(onJumpToEnd);
+  jump.current = onJumpToEnd;
+  // SGR mouse mode reports clicks without stealing keyboard focus; the button is the only target here.
+  useEffect(() => {
+    let pending = "";
+    const onData = (chunk: Buffer | string) => {
+      const input = (pending + chunk.toString()).slice(-256);
+      const pattern = /\x1b\[<0;(\d+);(\d+)M/g;
+      for (const match of input.matchAll(pattern)) {
+        const node = endRef.current;
+        if (!node || !jump.current) continue;
+        const [column, row] = [Number(match[1]) - 1, Number(match[2]) - 1];
+        const box = measureElement(node);
+        if (row >= box.y && row < box.y + box.height && column >= box.x && column < box.x + box.width) jump.current();
+      }
+      const rest = input.replace(pattern, "");
+      const last = rest.lastIndexOf("\x1b[<");
+      pending = last >= 0 ? rest.slice(last) : "";
+    };
+    process.stdin.on("data", onData);
+    return () => { process.stdin.off("data", onData); };
+  }, []);
   const submit = (value: string) => {
     const trimmed = value.trim();
     if (!trimmed) return;
@@ -473,6 +516,10 @@ export function PromptInput({ restore, onSubmit, focus, placeholder, onSuggestin
     {/* The dropdown's bottom rule is this row's top rule, so the two read as one box. */}
     <Box paddingX={1} flexShrink={0} borderStyle="single" borderColor="gray" borderLeft={false} borderRight={false} borderTop={!open}>
       <Text color="green">❯ </Text><TextInput key={inputKey} value={input} onChange={change} onSubmit={submit} focus={focus} placeholder={placeholder} />
+      {onJumpToEnd && <>
+        <Box flexGrow={1} />
+        <Box ref={endRef} flexShrink={0}><Text backgroundColor="#1f3a5f" color="white" bold> ↓ Latest </Text></Box>
+      </>}
     </Box>
   </Box>;
 }
@@ -496,6 +543,9 @@ export function App({ sessions: initialSessions, cwd, approvals, questions, open
   const [showPicker, setShowPicker] = useState(false);
   const [showSessions, setShowSessions] = useState(false);
   const [toolFocused, setToolFocused] = useState(false);
+  // The transcript is scrolled away from the newest output, so the input shows the way back.
+  const [scrolledUp, setScrolledUp] = useState(false);
+  const jumpToEnd = useRef<() => void>(() => {});
   // The slash-command dropdown is open, so the transcript must not take ↑/↓ and Tab.
   const [suggesting, setSuggesting] = useState(false);
   // The agent on screen; the others keep running behind it.
@@ -725,13 +775,13 @@ export function App({ sessions: initialSessions, cwd, approvals, questions, open
       : panelOpen && showPicker ? <AgentPicker agents={tabs} current={currentTab} onSelect={switchTo} onClose={() => setShowPicker(false)} />
       : panelOpen && showSessions ? <SessionsPanel agents={tabs} dir={sessionsDir(cwd)} current={currentTab} onLoad={(index, path) => openSession(slots[index], path)} onClose={() => setShowSessions(false)} />
       : panelOpen ? <StatsPanel agents={sessions.map(item => ({ name: item.label, stats: item.runtime.getSessionStats(), context: item.runtime.getContextWindow(), settings: item.settings }))} current={current} onClose={() => setShowStats(false)} />
-      : <ChatSpace key={session.storagePath} cwd={cwd} exchanges={session.active ? [...session.completed, session.active] : session.completed} waitingId={session.active?.id ?? null} onToolFocus={setToolFocused} paused={popup || suggesting} />}
+      : <ChatSpace key={session.storagePath} cwd={cwd} exchanges={session.active ? [...session.completed, session.active] : session.completed} waitingId={session.active?.id ?? null} onToolFocus={setToolFocused} paused={popup || suggesting} onScrolledUp={setScrolledUp} jumpToEnd={jumpToEnd} />}
     {approval && <ApprovalPrompt key={approval.call.id} approval={{ ...approval, agent: sessions.length > 1 ? approval.agent : undefined }} />}
     {asking && <QuestionPrompt key={asking.id} questions={asking.questions} agent={sessions.length > 1 ? asking.agent : undefined} onSubmit={asking.resolve} onDismiss={() => asking.resolve(undefined)} />}
     {session.queue.map((message, index) => <Box key={index} paddingX={1} flexShrink={0}><Text color="gray" wrap="truncate-end">Queued ❯ {message}</Text></Box>)}
-    <Box paddingX={1} flexShrink={0}><Text color="gray" wrap="truncate-end">{status} · Click tool / Tab+Enter · ↑↓ scroll · Esc cancel · {commandHint()}</Text></Box>
+    <Box paddingX={1} flexShrink={0}><Text color="gray" wrap="truncate-end">{status}</Text></Box>
     <AgentBar agents={tabs} current={currentTab} onSelect={switchTo} />
-    <PromptInput restore={restore} onSubmit={submit} focus={!toolFocused && !panelOpen && !popup} onSuggestingChange={setSuggesting} placeholder={session.running ? "Agent is working… Enter queues a message" : `Message ${session.label}…`} />
+    <PromptInput restore={restore} onSubmit={submit} focus={!toolFocused && !panelOpen && !popup} onSuggestingChange={setSuggesting} placeholder={session.running ? "Agent is working… Enter queues a message" : `Message ${session.label}…`} onJumpToEnd={scrolledUp ? () => jumpToEnd.current() : undefined} />
     <Box paddingX={1} flexShrink={0} justifyContent="space-between"><Text color="gray">{settings.model} · effort: {settings.generation?.reasoningEffort ?? "default"}</Text><Text color="blue">{contextLabel(session.context)}</Text></Box>
   </Box>;
 }

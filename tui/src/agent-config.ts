@@ -206,6 +206,11 @@ export function loadAgentConfig(path: string): CliAgentConfig {
   } catch (error) {
     throw new Error(`Cannot load agent config ${file}: ${error instanceof Error ? error.message : String(error)}`);
   }
+  return parseAgentConfig(raw, file);
+}
+
+/** Validate a card before loading or saving it. Resolved paths belong only in the runtime config. */
+export function parseAgentConfig(raw: unknown, file: string): CliAgentConfig {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Agent config must be a JSON object");
   const config = raw as Record<string, unknown>;
   const allowed = new Set(["model", "systemPrompt", "description", "guidelines", "maxTokens", "contextWindow", "generation", "skills", "builtInTools", "permissions", "requireApproval", "mcpServers", "subagents"]);

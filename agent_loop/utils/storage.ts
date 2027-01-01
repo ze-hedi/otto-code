@@ -43,7 +43,7 @@ export type NodeData =
 /** `seq` is the next entry number, used by database sessions. */
 export interface ResumePoint { tip: string; needsNewline?: boolean; seq?: number }
 
-type Target = { storage: Storage.Disk; path: string }
+type Target = { storage: Storage.Disk; path: string; awaitingUser: boolean }
   | { storage: Storage.Db; store: SessionStore; session: SessionInfo };
 
 /** One new file or database session per session. The last node is the current branch tip. */
@@ -66,7 +66,7 @@ export class SessionLog {
         parentSessionId: settings.parentSessionId, toolCallNodeId: settings.toolCallNodeId, agentId: settings.agentId, agentVersion: settings.agentVersion } };
     } else {
       if (!settings.storagePath?.trim()) throw new Error("Storage.Disk requires a storagePath");
-      this.target = { storage: Storage.Disk, path: resolve(settings.storagePath) };
+      this.target = { storage: Storage.Disk, path: resolve(settings.storagePath), awaitingUser: !resume };
     }
     if (resume) {
       this.parent = resume.tip;
@@ -82,15 +82,13 @@ export class SessionLog {
       effort: settings.generation?.reasoningEffort ?? null,
     };
     const root = { type: "root", node_id: this.parent, parent_id: null };
+    const entries = [header, root].map(entry => JSON.parse(JSON.stringify(entry)));
     if (this.target.storage === Storage.Disk) {
-      mkdirSync(dirname(this.target.path), { recursive: true });
-      writeFileSync(this.target.path, JSON.stringify(header) + "\n" + JSON.stringify(root) + "\n",
-        { flag: "wx", mode: 0o600 });
+      // Keep the header and any initial settings in memory until the first prompt.
+      this.entries = entries;
       return;
     }
     const { store, session } = this.target;
-    // Round-trip through JSON so the database stores exactly what a disk line would.
-    const entries = [header, root].map(entry => JSON.parse(JSON.stringify(entry)));
     this.seq = entries.length;
     this.enqueue(() => store.createSession(session, entries));
   }
@@ -106,7 +104,17 @@ export class SessionLog {
 
   private append(data: NodeData): string {
     const node_id = randomUUID();
-    this.entries.push(JSON.parse(JSON.stringify({ node_id, parent_id: this.parent, ...data })));
+    const entry = JSON.parse(JSON.stringify({ node_id, parent_id: this.parent, ...data }));
+    if (this.target.storage === Storage.Disk && this.target.awaitingUser && data.type === "message" && data.role === "user") {
+      // Create the file with the prompt already present, before the provider starts.
+      const content = [...this.entries, entry].map(row => JSON.stringify(row)).join("\n") + "\n";
+      mkdirSync(dirname(this.target.path), { recursive: true });
+      writeFileSync(this.target.path, content, { flag: "wx", mode: 0o600 });
+      this.target.awaitingUser = false;
+      this.entries = [];
+    } else {
+      this.entries.push(entry);
+    }
     this.parent = node_id;
     return node_id;
   }
@@ -201,6 +209,7 @@ export class SessionLog {
   flush(): void {
     this.finishText();
     if (this.failure) throw new Error("Session storage write failed", { cause: this.failure });
+    if (this.target.storage === Storage.Disk && this.target.awaitingUser) return;
     if (!this.entries.length) return;
     const entries = this.entries;
     this.entries = [];

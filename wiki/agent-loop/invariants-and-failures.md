@@ -130,15 +130,14 @@ On resume, per setting: `LoadOptions` → the last `settings` row → the sessio
 - `toolReply` treats `skipped` as a failure: skipped calls are sent as blocked with `Tool error: ["Skipped because a previous tool ended the run."]`.
 - `executeBatch` rethrows only the **first** rejection in call order.
 - A guardrail strategy that throws a non-abort error *after* the tool ran loses the result: no `tool_result` node is written.
-- The lock table is per `Agent` unless the caller passes `AgentSettings.fileLocks`: without it, an agent's own `write`/`edit` claim into a private table and only its sub-agents are protected from each other. The TUI does share one table across its agents.
-- `claim()` throws inside the tool and becomes a tool error the model sees; `write` claims the lock before creating the parent directory and keeps the claim even if the write fails.
+- The lock table is per `Agent` unless the caller passes `AgentSettings.fileLocks`: without it, an agent's own `read`/`write`/`edit` claim into a private table and only its sub-agents are protected from each other. The TUI does share one table across its agents.
+- A refused claim becomes a tool error. A successful claim lasts until the file operation finishes, even if cancellation arrives during a write.
 - `setMaxTokens(0)` throws on an `anthropic/*` model, because a change is validated by building the provider API straight away and Anthropic requires a limit; nothing is recorded in that case.
 - A `settings` row written by `setModel` without a context window carries no `contextWindow`, so a later resume takes the header's original value.
 - `subagentAssembledSystemPrompt` in `patterns/subagents.ts` has no caller in the repository.
 - Sub-agent `tool_execution_complete` events are emitted only for parallel batches (`batch.length > 1`); in a parallel batch a `terminate` tool cannot stop its siblings, while a sequential sequence makes each tool its own barrier.
 - `readDbSession` drops `parentSessionId` / `toolCallNodeId`, so a resumed sub-agent DB session would write to the parent tables; nothing in `agent_loop/` reads sub-agent sessions today.
 - Workflow agents inherit `...settings` verbatim, so two parallel agents configured with the same `storagePath` would collide on the `wx` create.
-- In `patterns/subagents.ts` locks are released before the child session is closed and flushed, so a sibling can claim a file while the finished child's log is still being written.
 
 ## Relevant tests
 

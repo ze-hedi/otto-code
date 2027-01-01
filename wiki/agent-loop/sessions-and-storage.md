@@ -30,7 +30,7 @@ A session is persisted as an append-only **node tree written as JSONL**, either 
 - `Storage.Disk` — requires `storagePath`; the path is resolved to an absolute path.
 - `Storage.Db` — requires `store` (a `SessionStore`, e.g. `PostgresStore`) and `sessionId`, and optionally `parentSessionId` + `toolCallNodeId` to mark a sub-agent session.
 
-A new session writes two lines first: a `session` header (`model`, `system_prompt`, `agent_id`, `agent_version`, `max_tokens`, `maxRetries`, `timeoutMs`, `generation`, `contextWindow`, `compaction`, `effort`) and a `root` node. On disk the file is created exclusively (`flag: "wx"`), so creating a second session on an existing path fails; continuing a file requires a resume point.
+A new session writes two lines first: a `session` header (`model`, `system_prompt`, `agent_id`, `agent_version`, `max_tokens`, `maxRetries`, `timeoutMs`, `generation`, `contextWindow`, `compaction`, `effort`) and a `root` node. Fresh disk sessions keep these records and any settings changes in memory until the first user message. That message and the buffered records are written together before inference starts. Exclusive creation (`flag: "wx"`) rejects an existing path at that point. Resumed sessions append to the existing file.
 
 ### Entry kinds
 

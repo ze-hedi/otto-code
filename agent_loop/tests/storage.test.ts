@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { writeFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, writeFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -7,6 +7,43 @@ import { Agent, Storage } from "../agent.js";
 import { DeepSeekModel } from "../models/deepseek.js";
 import type { StreamEvent } from "../models/model.js";
 import { AgentRuntime } from "../utils/runtime.js";
+
+test("fresh disk sessions wait for a user message, even after settings changes or close", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "otto-lazy-"));
+  const key = process.env.DEEPSEEK_API_KEY;
+  process.env.DEEPSEEK_API_KEY = "test";
+  t.after(() => {
+    if (key === undefined) delete process.env.DEEPSEEK_API_KEY;
+    else process.env.DEEPSEEK_API_KEY = key;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const folder = join(dir, "sessions");
+  const storagePath = join(folder, "chat.jsonl");
+  const create = (path: string) => new AgentRuntime(new Agent({
+    model: "deepseek/test", storage: Storage.Disk, storagePath: path,
+  }));
+  const idle = create(join(folder, "idle.jsonl"));
+  idle.setEffort("low");
+  idle.closeSession();
+  const active = create(storagePath);
+  active.setEffort("high");
+  assert.equal(existsSync(folder), false);
+  t.mock.method(DeepSeekModel.prototype, "stream", async function* () {
+    const rows = readFileSync(storagePath, "utf8").trim().split("\n").map(line => JSON.parse(line));
+    assert.deepEqual(rows.map(row => row.type), ["session", "root", "settings", "message"]);
+    assert.equal(rows[3].role, "user");
+    assert.equal(rows[3].text, "hello");
+    assert.equal(rows[3].parent_id, rows[1].node_id);
+    yield { type: "text" as const, text: "hi" };
+    yield { type: "finish" as const, reason: "stop" };
+  });
+  await active.chat("hello");
+  active.closeSession();
+  const resumed = AgentRuntime.loadSession(storagePath);
+  assert.equal(resumed.getModel().generation?.reasoningEffort, "high");
+  resumed.closeSession();
+  assert.equal(existsSync(join(folder, "idle.jsonl")), false);
+});
 
 test("disk sessions link nodes, flush on every turn", async t => {
   const dir = mkdtempSync(join(tmpdir(), "otto-"));
@@ -75,7 +112,10 @@ test("disk sessions link nodes, flush on every turn", async t => {
   agent.flush();
   agent.flush();
   assert.equal(read().length, 22);
-  assert.throws(() => new Agent({ ...base, storage: Storage.Disk, storagePath }), /EEXIST/);
+  const collision = new AgentRuntime(new Agent({ ...base, storage: Storage.Disk, storagePath }));
+  await assert.rejects(collision.chat("do not overwrite"), /EEXIST/);
+  collision.closeSession();
+  assert.equal(read().length, 22);
 });
 
 test("loadSession restores the last branch, original settings and linked append position", async t => {

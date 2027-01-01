@@ -4,9 +4,11 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Agent, Storage } from "../agent.js";
+import { AgentRuntime } from "../utils/runtime.js";
+import { DeepSeekModel } from "../models/deepseek.js";
 import { loadSkills, skillSystemPrompt } from "../utils/skills.js";
 
-test("skill folders add metadata to the prompt without adding the body", t => {
+test("skill folders add metadata to the prompt without adding the body", async t => {
   const dir = mkdtempSync(join(tmpdir(), "otto-skills-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const folders = ["first", "second"].map(name => {
@@ -27,6 +29,11 @@ test("skill folders add metadata to the prompt without adding the body", t => {
   const agent = new Agent({ model: "deepseek/test", maxTokens: 100, systemPrompt: "Base", skills: folders,
     storage: Storage.Disk, storagePath });
   assert.equal(agent.systemPrompt, prompt);
+  t.mock.method(DeepSeekModel.prototype, "stream", async function* () {
+    yield { type: "text" as const, text: "hi" };
+    yield { type: "finish" as const, reason: "stop" };
+  });
+  await new AgentRuntime(agent).chat("hello");
   assert.equal(JSON.parse(readFileSync(storagePath, "utf8").split("\n")[0]).system_prompt, prompt);
 });
 

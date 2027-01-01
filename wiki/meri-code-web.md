@@ -6,6 +6,11 @@ sources:
   - meri-code-web/index.html
   - meri-code-web/src/main.tsx
   - meri-code-web/src/env.d.ts
+  - meri-code-web/src/App.tsx
+  - meri-code-web/src/components/AgentEditor.tsx
+  - meri-code-web/server/agent-api.ts
+  - meri-code-web/tests/agent-api.test.ts
+  - tui/src/agent-config.ts
   - meri-code-web/src/KnowledgeGraphPage.tsx
   - meri-code-web/src/kg/types.ts
   - meri-code-web/src/kg/model.ts
@@ -21,14 +26,20 @@ last_commit: fb79230
 
 # meri-code-web
 
-**Summary:** `meri-code-web/` is a standalone Vite + React 19 single-page app that draws one repository's knowledge graph. It is started only by `meri-code --webview`, talks straight to the knowledge-graph server over REST (not to `otto-backend`), and keeps its view state in the browser.
-**Main code:** `meri-code-web/vite.config.ts`, `meri-code-web/index.html`, `meri-code-web/src/main.tsx`, `meri-code-web/src/KnowledgeGraphPage.tsx`, `meri-code-web/src/kg/types.ts`, `meri-code-web/src/kg/model.ts`, `meri-code-web/src/kg/layout.ts`, `meri-code-web/src/kg/geometry.ts`, `meri-code-web/src/kg/layout-store.ts`, `meri-code-web/src/components/KgSidebar.tsx`, `meri-code-web/src/components/KgDetailsPanel.tsx`, `meri-code-web/src/components/KgClassCard.tsx`
+**Summary:** `meri-code --webview` opens a Vite + React 19 app for browsing a repository’s knowledge graph and editing Meri Code’s default agent cards.
+**Main code:** `meri-code-web/vite.config.ts`, `meri-code-web/index.html`, `meri-code-web/src/main.tsx`, `meri-code-web/src/App.tsx`, `meri-code-web/src/components/AgentEditor.tsx`, `meri-code-web/server/agent-api.ts`, `meri-code-web/src/KnowledgeGraphPage.tsx`, `meri-code-web/src/kg/types.ts`, `meri-code-web/src/kg/model.ts`, `meri-code-web/src/kg/layout.ts`, `meri-code-web/src/kg/geometry.ts`, `meri-code-web/src/kg/layout-store.ts`, `meri-code-web/src/components/KgSidebar.tsx`, `meri-code-web/src/components/KgDetailsPanel.tsx`, `meri-code-web/src/components/KgClassCard.tsx`
 **Parent:** [Otto Code wiki](entry.md)
 **Related:** [Knowledge graph](knowledge-graph.md), [TUI](tui.md), [Configuration](configuration.md), [Frontend](otto-app/frontend.md)
 
 ## Purpose
 
-An agent that builds a [knowledge graph](knowledge-graph.md) needs a way for a human to look at it. `meri-code-web/` is that viewer, and it is deliberately outside the web product: it has its own `package.json`, its own lockfile and no dependency on `otto-frontend` or `otto-backend`. The only thing that launches it is the terminal UI's `--webview` flag, and the only service it calls is the knowledge-graph server.
+The left sidebar switches between the [knowledge graph](knowledge-graph.md) and JSON files in Meri Code’s `agents-cards/` directory. Only the graph depends on the knowledge-graph server. Both views work independently of `otto-frontend` and `otto-backend`.
+
+## Editing agents
+
+Select a file under **Agents**. Use **Settings** for the main agent’s or a subagent’s model, description and system prompt. **JSON** edits the entire card, including tools, permissions and MCP servers. Both tabs share a draft. **Save** (Ctrl/Cmd+S) writes it to disk and **Reload** reads the latest file. Refresh the list beside **Agents** to pick up new files.
+
+The local Vite middleware uses `defaultAgentPaths()` to list regular JSON files and `parseAgentConfig()` to validate saves. The server checks the revision from the editor against the current file before replacing it. It writes the submitted JSON so relative paths and placeholders survive. A running TUI keeps the configuration it already loaded. Switching to an agent pauses live graph polling and preserves the canvas.
 
 ## How it works
 
@@ -41,7 +52,9 @@ meri-code --webview                        tui/src/cli.tsx
             -> vite.config.ts reads OTTO_REPO and KG_URL
             -> defines __OTTO_REPO__, __KG_URL__; proxies /kg -> :8100
   -> browser opens the dev server on port 5180
-       -> main.tsx mounts KnowledgeGraphPage
+       -> main.tsx mounts App with KnowledgeGraphPage and the agent sidebar
+       -> GET /api/agents/            -> default filenames and model suggestions
+       -> GET or PUT /api/agents/<file> -> read or save one agent card
        -> GET /kg/graphs              -> <kg>/graphs
        -> pick the graph whose source_root == __OTTO_REPO__
        -> GET /kg/graphs/<name>/overview
@@ -62,8 +75,10 @@ meri-code --webview                        tui/src/cli.tsx
 | Name | Location | Role |
 |---|---|---|
 | `webview()` | `tui/src/cli.tsx` | Spawns `npx vite --open` in `meri-code-web/` with `OTTO_REPO` |
-| `KnowledgeGraphPage` | `meri-code-web/src/KnowledgeGraphPage.tsx` | The whole page: graph list, graph choice, fetching, canvas, panels |
-| `KgSidebar` | `meri-code-web/src/components/KgSidebar.tsx` | Side panel of the page (role inferred from the file name; not read in detail) |
+| `App` | `meri-code-web/src/App.tsx` | Navigation, file loading, drafts and saving |
+| `AgentEditor` | `meri-code-web/src/components/AgentEditor.tsx` | Agent and subagent fields and raw JSON |
+| `KnowledgeGraphPage` | `meri-code-web/src/KnowledgeGraphPage.tsx` | Graph list, graph choice, fetching, canvas, panels |
+| `KgSidebar` | `meri-code-web/src/components/KgSidebar.tsx` | Graph search, relation filters and folder tree |
 | `KgDetailsPanel` | `meri-code-web/src/components/KgDetailsPanel.tsx` | Details of the selected class; fetches source lines from the server's `/source` route |
 | `KgClassCard` | `meri-code-web/src/components/KgClassCard.tsx` | Card for one class (inferred from the file name) |
 | `src/kg/model.ts` | `meri-code-web/src/kg/model.ts` | Overview → groups, nodes and drawn edges |
@@ -85,11 +100,11 @@ meri-code --webview                        tui/src/cli.tsx
 ## Edge cases and unusual behavior
 
 - `--webview` must be the only argument; `--agent x.json --webview` throws the usage string. It also runs before the TTY check and ends with `process.exit()`, so nothing else in `tui/src/cli.tsx` runs on that path.
-- The viewer fails fast with an install hint when `meri-code-web/node_modules` is missing. It runs the **dev server**, not a build: `npm run build` exists, but nothing launches a built bundle, and the `/kg` proxy is a dev-server feature.
+- The viewer fails fast with an install hint when `meri-code-web/node_modules` is missing. It runs the **dev server**, not a build: `npm run build` exists, but nothing launches a built bundle, and the `/kg` proxy and agent API run in the dev server.
 - Graph selection is a string comparison of `source_root` against the directory the command was started in. A graph built for another path is not found; the page then offers the other graphs as buttons.
-- The graph viewer is duplicated, not shared. `kg/model.ts`, `kg/layout.ts`, `kg/geometry.ts`, `KgClassCard.tsx`, `KgDetailsPanel.tsx` and `KgSidebar.tsx` are byte-identical to the same files under `otto-frontend/src/`; `kg/types.ts` differs only in the `API` constant and comments; `KnowledgeGraphPage.tsx` is a fork that drops the router and the backend layout calls. Any change to the graph view has to be made twice.
+- The graph components are separate copies of the viewer in `otto-frontend`. Changes here only affect the local webview.
 - The two viewers reach the data differently: this one calls the knowledge-graph server directly, while `otto-frontend` calls `otto-backend`, whose `routes/knowledge-graphs.ts` is not mounted ([Web App](otto-app/entry.md)). So this is the only knowledge-graph UI with a live backend (inferred from those two facts).
-- There is no test file and no `test` script; `tsc -b` is the only check.
+- In `meri-code-web/`, `npm test` runs the API tests with the repository’s `tsx` installation. `npm run build` type-checks and bundles the app.
 
 ## Open questions
 

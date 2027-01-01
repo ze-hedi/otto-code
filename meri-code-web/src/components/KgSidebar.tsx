@@ -50,7 +50,7 @@ function KindSample({ kind }: { kind: UseKind }) {
 }
 
 export function KgSidebar(p: Props) {
-  const [collapsedSidebar, setCollapsedSidebar] = useState(false);
+  const [collapsedSidebar, setCollapsedSidebar] = useState(() => window.innerWidth < 760);
   const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
 
   if (collapsedSidebar) {

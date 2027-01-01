@@ -10,6 +10,8 @@ npm link
 
 Run `meri-code` from the directory you want the agent to work in. The session is saved under that directory's `.otto-sessions/`. Set `OTTO_MODEL=provider/model` to choose another supported model.
 
+Run `meri-code --webview` to open the knowledge graph and agent editor. Select a JSON file under **Agents** in the left sidebar. **Settings** lets you change the main agent’s or a subagent’s model, description and system prompt. **JSON** exposes the whole card. **Save** (Ctrl/Cmd+S) updates the file in Meri Code’s `agents-cards/` directory. Start a new Meri Code process to load the changes.
+
 Resume a saved session with `meri-code --resume .otto-sessions/<session-id>.jsonl`. The TUI restores the selected conversation branch, tool results, and available subagent logs, then appends new turns to the same file. Run it from the original working directory so coding tools use the same project. If the session used custom subagents or tool selection, pass its config too: `meri-code --agent ./agent.json --resume .otto-sessions/<session-id>.jsonl`.
 
 To load a custom agent, run `meri-code --agent ./agent.json`. Repeat `--agent` to load several agents at once (`meri-code --agent a.json --agent b.json`): each runs its own session in parallel, `/agents` shows which are running, and Tab there switches the chat to the highlighted agent. They share file locks, so two agents never edit the same file at once. The working directory remains the coding playground. Example `agent.json`:

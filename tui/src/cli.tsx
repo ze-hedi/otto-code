@@ -44,7 +44,7 @@ async function connectMcp(servers: McpServers | undefined, owner: string) {
   }
 }
 
-/** Runs the meri-code-web dev server on this folder's knowledge graph until Ctrl+C. */
+/** Opens this folder's graph and the default agent cards in meri-code-web until Ctrl+C. */
 async function webview(repo: string): Promise<void> {
   const app = resolve(import.meta.dirname, "../../meri-code-web");
   if (!existsSync(resolve(app, "node_modules"))) throw new Error(`Install the web viewer first: cd ${app} && npm install`);

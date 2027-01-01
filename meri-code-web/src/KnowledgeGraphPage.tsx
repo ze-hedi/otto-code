@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { KgClassCard, KgNamespacePill } from './components/KgClassCard';
 import { KgDetailsPanel, KindChips } from './components/KgDetailsPanel';
 import type { Selection } from './components/KgDetailsPanel';
@@ -76,7 +76,8 @@ function SyncChip({ overview, stubs }: { overview: KgOverview; stubs: number }) 
   );
 }
 
-export function KnowledgeGraphPage() {
+// Keep the current canvas and selection while editing an agent, without redrawing on each keystroke.
+export const KnowledgeGraphPage = memo(function KnowledgeGraphPage({ active }: { active: boolean }) {
   // The repository otto was launched in; ?graph= picks another graph.
   const project = { path: __OTTO_REPO__ };
   const [graphParam, setGraphParam] = useState(() => new URLSearchParams(window.location.search).get('graph'));
@@ -224,10 +225,10 @@ export function KnowledgeGraphPage() {
   }, [graphName]);
 
   useEffect(() => {
-    if (!live) return;
+    if (!active || !live) return;
     const timer = window.setInterval(refresh, LIVE_MS);
     return () => window.clearInterval(timer);
-  }, [live, refresh]);
+  }, [active, live, refresh]);
 
   // Place what has no position yet: classes the agent just added, classes shown again.
   useEffect(() => {
@@ -361,6 +362,7 @@ export function KnowledgeGraphPage() {
   }, [animate, view]);
 
   useEffect(() => {
+    if (!active) return;
     if (pendingFit.current && boxes.size > 0 && canvasRef.current) {
       pendingFit.current = false;
       fit();
@@ -373,7 +375,7 @@ export function KnowledgeGraphPage() {
         centerOn(b);
       }
     }
-  }, [boxes, fit, nodeBox, centerOn]);
+  }, [active, boxes, fit, nodeBox, centerOn]);
 
   // Wheel zoom around the cursor. Attached natively: React's wheel listener is passive, so it
   // could not stop a trackpad pinch from zooming the whole page.
@@ -542,6 +544,7 @@ export function KnowledgeGraphPage() {
 
   // Keyboard: Esc clears, F fits, / searches.
   useEffect(() => {
+    if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const typing = target?.closest('input, textarea, select');
@@ -560,7 +563,7 @@ export function KnowledgeGraphPage() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [fit]);
+  }, [active, fit]);
 
   // ── Render ───────────────────────────────────────────────────────────────
 
@@ -763,7 +766,7 @@ export function KnowledgeGraphPage() {
   }
 
   return (
-    <div className="wf-page kg-page">
+    <div className="wf-page kg-page" hidden={!active}>
       <div className="wf-header">
         <span className="wf-header-title">Knowledge Graph{graphName ? ` — ${graphName}` : ''}</span>
         {graphs && graphs.length > 1 && (
@@ -881,4 +884,4 @@ export function KnowledgeGraphPage() {
       )}
     </div>
   );
-}
+});

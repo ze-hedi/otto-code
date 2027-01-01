@@ -69,7 +69,7 @@ export function AgentBar({ agents, current, onSelect }: { agents: AgentTab[]; cu
     process.stdin.on("data", onData);
     return () => { process.stdin.off("data", onData); };
   }, []);
-  return <Box paddingX={1} flexShrink={0} justifyContent="space-between">
+  return <Box paddingX={1} flexShrink={0}>
     <Box flexShrink={1} overflow="hidden">
       <Text color="gray">Agent </Text>
       {agents.map((agent, index) => {
@@ -82,7 +82,6 @@ export function AgentBar({ agents, current, onSelect }: { agents: AgentTab[]; cu
         </Box>;
       })}
     </Box>
-    {agents.length > 1 && <Text color="gray" wrap="truncate">click a tab or /agent to switch</Text>}
   </Box>;
 }
 

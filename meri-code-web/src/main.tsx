@@ -4,10 +4,10 @@ import '@fontsource-variable/geist'
 import '@fontsource-variable/geist-mono'
 import './styles/index.css'
 import './styles/app.css'
-import { KnowledgeGraphPage } from './KnowledgeGraphPage'
+import { App } from './App'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <KnowledgeGraphPage />
+    <App />
   </StrictMode>,
 )
