@@ -10,6 +10,10 @@ export class AgentSession {
   completed: Exchange[];
   active: Exchange | null = null;
   status = "Ready";
+  /** Epoch ms when the running turn started; null between turns. */
+  startedAt: number | null = null;
+  /** How long the last turn took, kept so the tab can still show it. */
+  lastTurnMs: number | null = null;
   context: ContextWindow;
   /** Messages sent during a turn; the next one starts when the turn ends. */
   queue: string[] = [];
@@ -82,6 +86,7 @@ export class AgentSession {
   private start(message: string) {
     const compact = message === "/compact" || message.startsWith("/compact ");
     this.active = { id: ++this.nextId, prompt: message, blocks: [] };
+    this.startedAt = Date.now();
     this.status = compact ? "Compacting…" : "Thinking…";
     this.changed();
     this.idle = this.run(message, compact);
@@ -112,6 +117,9 @@ export class AgentSession {
       this.update({ ...failed, blocks: [...failed.blocks, { kind: "notice", text: reason }] });
     } finally {
       this.onTurnEnd?.();
+      // Read the clock before the next queued turn resets startedAt.
+      this.lastTurnMs = this.startedAt === null ? null : Date.now() - this.startedAt;
+      this.startedAt = null;
       this.context = this.runtime.getContextWindow();
       this.completed = [...this.completed, this.active!];
       this.active = null;

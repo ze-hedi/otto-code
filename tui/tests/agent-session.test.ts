@@ -52,6 +52,27 @@ test("sessions run on their own and queue messages sent during a turn", async ()
   assert.equal(kg.completed[1].blocks.at(-1)?.kind, "notice");
 });
 
+test("a turn records how long it ran, from thinking through to the last tool call", async () => {
+  const { runtime, turns } = fakeRuntime();
+  const session = new AgentSession("main", runtime, { model: "m" }, undefined, "/tmp/t.jsonl");
+  assert.equal(session.startedAt, null);
+  session.send("one");
+  assert.ok(session.startedAt !== null);
+  assert.equal(session.lastTurnMs, null);
+  session.send("two");
+
+  await new Promise(resolve => setTimeout(resolve, 25));
+  turns[0].finish();
+  await settle();
+  assert.ok((session.lastTurnMs ?? 0) >= 20, `expected the first turn's time to be kept, got ${session.lastTurnMs}`);
+
+  // The queued turn starts the clock again while the finished one keeps its time.
+  assert.ok(session.startedAt !== null);
+  assert.equal(session.active?.prompt, "two");
+  await session.stop();
+  assert.equal(session.startedAt, null);
+});
+
 test("cancel hands queued messages back", async () => {
   const { runtime } = fakeRuntime();
   const session = new AgentSession("main", runtime, { model: "m" }, undefined, "/tmp/c.jsonl");

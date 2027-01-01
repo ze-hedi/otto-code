@@ -602,7 +602,7 @@ export function App({ sessions: initialSessions, cwd, approvals, questions, resu
   };
 
   const status = approval ? "Waiting for approval" : asking ? "Waiting for your answers" : session.status;
-  const tabs = sessions.map(item => ({ name: item.name, running: item.running, model: item.settings.model }));
+  const tabs = sessions.map(item => ({ name: item.name, running: item.running, model: item.settings.model, startedAt: item.startedAt, lastTurnMs: item.lastTurnMs }));
   const switchTo = (index: number) => { setCurrent(index); setShowPicker(false); };
   const { settings } = session;
   return <Box flexDirection="column" height={Math.max(8, rows)}>

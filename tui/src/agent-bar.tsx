@@ -1,23 +1,43 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Box, Text, measureElement, useInput, type DOMElement } from "ink";
 
-export type AgentTab = { name: string; running: boolean; model: string };
+export type AgentTab = {
+  name: string;
+  running: boolean;
+  model: string;
+  /** Epoch ms the running turn started, and how long the last one took. */
+  startedAt?: number | null;
+  lastTurnMs?: number | null;
+};
 
 const spinner = ["◐", "◓", "◑", "◒"];
 
-/** Turns while any agent runs, so a busy tab visibly moves. */
-function useSpinner(active: boolean): string {
+/** Seconds under a minute, then minutes and seconds. */
+export function formatElapsed(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  const minutes = Math.floor(seconds / 60);
+  return minutes ? `${minutes}m ${seconds % 60}s` : `${seconds}s`;
+}
+
+/** Ticks while any agent runs, so a busy tab moves and its turn timer counts up. */
+function useTicker(active: boolean): { spin: string; now: number } {
   const [frame, setFrame] = useState(0);
   useEffect(() => {
     if (!active) return;
     const timer = setInterval(() => setFrame(previous => (previous + 1) % spinner.length), 150);
     return () => clearInterval(timer);
   }, [active]);
-  return spinner[frame];
+  return { spin: spinner[frame], now: Date.now() };
 }
 
 function badge(agent: AgentTab, spin: string) {
   return agent.running ? <Text color="magenta">{spin}</Text> : <Text color="gray">○</Text>;
+}
+
+/** How long the turn has been running, or took when it has ended; null for an agent that hasn't run. */
+export function elapsedLabel(agent: AgentTab, now: number): string | null {
+  if (agent.running) return agent.startedAt == null ? null : formatElapsed(now - agent.startedAt);
+  return agent.lastTurnMs == null ? null : formatElapsed(agent.lastTurnMs);
 }
 
 /**
@@ -25,7 +45,7 @@ function badge(agent: AgentTab, spin: string) {
  * Clicking a tab switches to it; the chat's SGR mouse mode delivers the clicks.
  */
 export function AgentBar({ agents, current, onSelect }: { agents: AgentTab[]; current: number; onSelect: (index: number) => void }) {
-  const spin = useSpinner(agents.some(agent => agent.running));
+  const { spin, now } = useTicker(agents.some(agent => agent.running));
   const tabs = useRef<(DOMElement | null)[]>([]);
   const select = useRef(onSelect);
   select.current = onSelect;
@@ -47,11 +67,15 @@ export function AgentBar({ agents, current, onSelect }: { agents: AgentTab[]; cu
   return <Box paddingX={1} flexShrink={0} justifyContent="space-between">
     <Box flexShrink={1} overflow="hidden">
       <Text color="gray">Agent </Text>
-      {agents.map((agent, index) => <Box key={agent.name} ref={node => { tabs.current[index] = node; }} marginRight={1} flexShrink={0}>
-        {index === current
-          ? <Text backgroundColor="#1f3a5f" color="white" bold> {badge(agent, spin)} {agent.name} </Text>
-          : <Text color="gray"> {badge(agent, spin)} {agent.name} </Text>}
-      </Box>)}
+      {agents.map((agent, index) => {
+        const elapsed = elapsedLabel(agent, now);
+        const clock = elapsed && <Text color={agent.running ? "magenta" : "gray"}> {elapsed}</Text>;
+        return <Box key={agent.name} ref={node => { tabs.current[index] = node; }} marginRight={1} flexShrink={0}>
+          {index === current
+            ? <Text backgroundColor="#1f3a5f" color="white" bold> {badge(agent, spin)} {agent.name}{clock} </Text>
+            : <Text color="gray"> {badge(agent, spin)} {agent.name}{clock} </Text>}
+        </Box>;
+      })}
     </Box>
     {agents.length > 1 && <Text color="gray" wrap="truncate">click a tab or /agent to switch</Text>}
   </Box>;
@@ -60,7 +84,7 @@ export function AgentBar({ agents, current, onSelect }: { agents: AgentTab[]; cu
 /** /agent: pick the agent to chat with. Number keys jump straight to one. */
 export function AgentPicker({ agents, current, onSelect, onClose }: { agents: AgentTab[]; current: number; onSelect: (index: number) => void; onClose: () => void }) {
   const [cursor, setCursor] = useState(current);
-  const spin = useSpinner(agents.some(agent => agent.running));
+  const { spin } = useTicker(agents.some(agent => agent.running));
   useInput((input, key) => {
     if (key.upArrow) setCursor(previous => (previous - 1 + agents.length) % agents.length);
     else if (key.downArrow) setCursor(previous => (previous + 1) % agents.length);
