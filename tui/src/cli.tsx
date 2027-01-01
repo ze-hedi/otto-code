@@ -12,7 +12,6 @@ import { createMcpTools } from "../../agent_loop/utils/mcp.js";
 import type { SubagentConfig } from "../../agent_loop/patterns/subagents.js";
 import { agentName, cliPathsFromArgs, defaultAgentPaths, loadAgentConfig, withRepo, withTeam, loadModelOptions, modelContextWindow,
   type AgentTool, type CliAgentConfig, type McpServers, type Permissions, type TeamMember } from "./agent-config.js";
-import { createPlanTool } from "./plan-tool.js";
 import { createQuestionTool } from "./question-tool.js";
 import { createDashboardTools } from "./dashboard-tool.js";
 import { loadTranscript, sessionsDir } from "./session.js";
@@ -69,7 +68,6 @@ async function loadAgent(cwd: string, name: string, agentPath: string | undefine
   const fileLocks = { locks, owner: name };
   const tools = [
     ...createCodingTools(cwd, fileLocks).filter(tool => !custom || custom.builtInTools.includes(tool.name as AgentTool)),
-    ...custom?.builtInTools.includes("submit_plan") ? [createPlanTool(cwd, team.map(member => member.name))] : [],
     ...custom?.builtInTools.includes("ask_user") ? [createQuestionTool((items, signal) => questions.ask(items, signal, labelled ? name : undefined))] : [],
     ...createDashboardTools(cwd, name).filter(tool => custom?.builtInTools.includes(tool.name as AgentTool)),
     ...await connectMcp(custom?.mcpServers, labelled ? name : "agent"),
