@@ -127,10 +127,12 @@ export function AgentsPanel({ agents: loaded, current, models, onModelChange, on
   });
 
   const pointer = (index: number) => index === cursor ? <Text color="cyan">❯ </Text> : <Text>  </Text>;
-  const frame = (children: React.ReactNode, help: string) => <Box flexDirection="column" flexGrow={1} flexShrink={1} minHeight={1} overflow="hidden" borderStyle="single" borderColor="gray" paddingX={1}>
-    {children}
+  // The rows keep their height: a long system prompt only gets the space left and is cut, instead of squeezing the rows to nothing.
+  const frame = (children: React.ReactNode, help: string, prompt?: string) => <Box flexDirection="column" flexGrow={1} flexShrink={1} minHeight={1} overflow="hidden" borderStyle="single" borderColor="gray" paddingX={1}>
+    <Box flexDirection="column" flexShrink={0}>{children}</Box>
+    {prompt !== undefined && <Box paddingLeft={2} flexShrink={1} minHeight={0} overflow="hidden"><Text>{prompt}</Text></Box>}
     <Box flexGrow={1} />
-    <Text color="gray">{help}</Text>
+    <Box flexShrink={0}><Text color="gray">{help}</Text></Box>
   </Box>;
 
   // Enter in the max tokens input saves it; empty or 0 clears the limit so the provider default applies.
@@ -199,6 +201,5 @@ export function AgentsPanel({ agents: loaded, current, models, onModelChange, on
     </>}
     <Text> </Text>
     <Text>{pointer(promptRow)}<Text color={cursor === promptRow ? "cyan" : "gray"}>System prompt</Text></Text>
-    <Box paddingLeft={2}><Text>{open.systemPrompt}</Text></Box>
-  </>, open.subagents.length ? "↑↓ navigate · Enter open subagent · Esc back" : "↑↓ navigate · Esc back");
+  </>, open.subagents.length ? "↑↓ navigate · Enter open subagent · Esc back" : "↑↓ navigate · Esc back", open.systemPrompt);
 }
