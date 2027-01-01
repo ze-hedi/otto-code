@@ -238,6 +238,26 @@ const Transcript = memo(function Transcript({ exchange, waiting, expanded, selec
   </Box>;
 });
 
+/**
+ * The transcript's top row. null is pinned to the newest output and a number is the row the
+ * user scrolled to; a streaming turn is always pinned, so a message sent from a scrolled-up
+ * position shows the reply as it arrives. Exported for tests.
+ */
+export function transcriptTop(requestedTop: number | null, maxScroll: number, streaming: boolean): number {
+  return requestedTop === null || streaming ? maxScroll : Math.min(requestedTop, maxScroll);
+}
+
+/**
+ * Where one scroll leaves the transcript: past the end it follows the output again, and a
+ * streaming turn ignores the scroll instead of fighting the stream. Exported for tests.
+ */
+export function scrollStep(requestedTop: number | null, maxScroll: number, delta: number, streaming: boolean): number | null {
+  if (streaming) return requestedTop;
+  const current = requestedTop === null ? maxScroll : Math.min(requestedTop, maxScroll);
+  const next = Math.max(0, Math.min(maxScroll, current + delta));
+  return next >= maxScroll ? null : next;
+}
+
 function ChatSpace({ cwd, exchanges, waitingId, onToolFocus, paused = false }: { cwd: string; exchanges: Exchange[]; waitingId: number | null; onToolFocus: (focused: boolean) => void; paused?: boolean }) {
   const viewportRef = useRef(null);
   const contentRef = useRef(null);
@@ -264,15 +284,17 @@ function ChatSpace({ cwd, exchanges, waitingId, onToolFocus, paused = false }: {
   };
   // null follows the latest output; a number keeps the user's chosen position.
   const [requestedTop, setRequestedTop] = useState<number | null>(null);
+  // A streaming turn owns the view: sending a message jumps back to the end and the
+  // transcript follows the newest output until the turn ends, then scrolling works again.
+  const streaming = waitingId !== null;
+  useEffect(() => {
+    if (streaming) setRequestedTop(null);
+  }, [streaming]);
   const maxScroll = Math.max(0, content.height - viewport.clientHeight);
-  const scrollTop = requestedTop === null ? maxScroll : Math.min(requestedTop, maxScroll);
+  const scrollTop = transcriptTop(requestedTop, maxScroll, streaming);
 
   const move = (delta: number) => {
-    setRequestedTop(previous => {
-      const current = previous === null ? maxScroll : Math.min(previous, maxScroll);
-      const next = Math.max(0, Math.min(maxScroll, current + delta));
-      return next >= maxScroll ? null : next;
-    });
+    setRequestedTop(previous => scrollStep(previous, maxScroll, delta, streaming));
   };
   const moveRef = useRef(move);
   moveRef.current = move;
@@ -285,8 +307,8 @@ function ChatSpace({ cwd, exchanges, waitingId, onToolFocus, paused = false }: {
     else if (key.pageDown) scroll(pageSize);
     else if (key.upArrow) scroll(-3);
     else if (key.downArrow) scroll(3);
-    else if (key.home && key.ctrl) setRequestedTop(0);
-    else if (key.end && key.ctrl) setRequestedTop(null);
+    else if (key.home && key.ctrl && !streaming) setRequestedTop(0);
+    else if (key.end && key.ctrl && !streaming) setRequestedTop(null);
     else if (key.tab && toolKeys.length) {
       const index = selected === null ? -1 : toolKeys.indexOf(selected);
       const next = key.shift ? (index <= 0 ? null : toolKeys[index - 1]) : (index + 1 >= toolKeys.length ? null : toolKeys[index + 1]);
