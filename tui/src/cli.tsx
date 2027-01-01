@@ -50,7 +50,7 @@ async function webview(repo: string): Promise<void> {
 async function loadAgent(cwd: string, name: string, agentPath: string | undefined, config: CliAgentConfig | undefined, team: TeamMember[],
   resumePath: string | undefined, locks: FileLocks, approvals: ApprovalBridge, questions: QuestionBridge, labelled: boolean): Promise<AgentSession> {
   const custom = config && withTeam(withRepo(config, cwd), team);
-  const storagePath = resumePath ? resolve(cwd, resumePath) : resolve(cwd, `.otto-sessions/${randomUUID()}.jsonl`);
+  const storagePath = resumePath ? resolve(cwd, resumePath) : resolve(cwd, `.otto-sessions/${name}-${randomUUID()}.jsonl`);
   const saved = resumePath ? readSession(storagePath, {}).settings : undefined;
   const model = saved ? saved.model : custom?.model ?? process.env.OTTO_MODEL ?? "deepseek/deepseek-flash";
   const listed = (name: string) => { try { return modelContextWindow(loadModelOptions(), name); } catch { return undefined; } };
