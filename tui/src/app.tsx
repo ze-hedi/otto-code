@@ -415,7 +415,6 @@ export function App({ sessions: initialSessions, cwd, approvals, questions, resu
   // The agent on screen; the others keep running behind it.
   const [current, setCurrent] = useState(0);
   const session = sessions[current];
-  const { runtime } = session;
   // Re-render whenever any session changes, so running badges stay live.
   const [, rerender] = useReducer((count: number) => count + 1, 0);
   useEffect(() => {
@@ -612,7 +611,7 @@ export function App({ sessions: initialSessions, cwd, approvals, questions, resu
         onSwitch={index => { setCurrent(index); setShowAgents(false); }} onClose={() => setShowAgents(false)} />
       : panelOpen && showPicker ? <AgentPicker agents={tabs} current={current} onSelect={switchTo} onClose={() => setShowPicker(false)} />
       : panelOpen && showSessions ? <SessionsPanel agents={sessions} dir={sessionsDir(cwd)} current={current} onLoad={openSession} onClose={() => setShowSessions(false)} />
-      : panelOpen ? <StatsPanel stats={runtime.getSessionStats()} context={runtime.getContextWindow()} settings={settings} onClose={() => setShowStats(false)} />
+      : panelOpen ? <StatsPanel agents={sessions.map(item => ({ name: item.name, stats: item.runtime.getSessionStats(), context: item.runtime.getContextWindow(), settings: item.settings }))} current={current} onClose={() => setShowStats(false)} />
       : <ChatSpace key={session.storagePath} cwd={cwd} exchanges={session.active ? [...session.completed, session.active] : session.completed} waitingId={session.active?.id ?? null} onToolFocus={setToolFocused} paused={popup} />}
     {approval && <ApprovalPrompt key={approval.call.id} approval={approval} />}
     {asking && <QuestionPrompt key={asking.id} questions={asking.questions} agent={asking.agent} onSubmit={asking.resolve} onDismiss={() => asking.resolve(undefined)} />}

@@ -116,17 +116,47 @@ function StatsView({ stats, context, contextNote, cursor }: {
   </>;
 }
 
+/** One agent as the /stats panel shows it. */
+export type StatsAgent = { name: string; stats: SessionStats; context: ContextWindow; settings: AgentSettings };
+
+/** An agent list row after its name: model, activity, total tokens and context. */
+export function agentSummary({ stats, context, settings }: StatsAgent): string {
+  return [settings.model,
+    `${plural(stats.chats, "chat")} · ${plural(stats.requests, "model call")} · ${plural(stats.toolCalls, "tool call")}`,
+    `${compact(stats.tokens.total)} tokens`, contextCell(context)].join(" · ");
+}
+
+/** The agent a digit key opens, or undefined when it opens none. */
+export function agentFromDigit(input: string, count: number): number | undefined {
+  return /^[1-9]$/.test(input) && Number(input) <= count ? Number(input) - 1 : undefined;
+}
+
+/** Where Esc/← leaves from: out of a subagent, back to the agent list, or out of the panel. */
+export function backTarget(path: string[], agents: number): "pop" | "list" | "close" {
+  if (path.length) return "pop";
+  return agents > 1 ? "list" : "close";
+}
+
+/** Header trail: `prefix` in grey, then the open view's name in bold. */
+export function statsTrail(agent: string | undefined, path: string[]): { prefix: string; leaf: string } {
+  const crumbs = agent === undefined ? [] : [agent, ...path];
+  if (!crumbs.length) return { prefix: "", leaf: "Stats" };
+  return { prefix: `Stats › ${crumbs.slice(0, -1).map(name => `${name} › `).join("")}`, leaf: crumbs[crumbs.length - 1] };
+}
+
 // /stats view; it lives only in the TUI and never reaches the model.
-// Subagent rows open that subagent's own stats; nested subagents open the same way.
-export function StatsPanel({ stats, context, settings, onClose }: {
-  stats: SessionStats;
-  context: ContextWindow;
-  settings: AgentSettings;
+// The agent list opens one agent's stats; subagent rows open that subagent's own stats, nested the same way.
+export function StatsPanel({ agents, current, onClose }: {
+  agents: StatsAgent[];
+  current: number;
   onClose: () => void;
 }) {
-  // Subagent names from the main session down to the open view.
+  const single = agents.length === 1;
+  // The open agent; undefined is the list of agents.
+  const [agent, setAgent] = useState<number | undefined>(single ? 0 : undefined);
+  // Subagent names from the open agent's session down to the open view.
   const [path, setPath] = useState<string[]>([]);
-  const [cursor, setCursor] = useState(0);
+  const [cursor, setCursor] = useState(single ? 0 : current);
   const viewportRef = useRef<DOMElement | null>(null);
   const contentRef = useRef<DOMElement | null>(null);
   const viewport = useBoxMetrics(viewportRef);
@@ -136,13 +166,24 @@ export function StatsPanel({ stats, context, settings, onClose }: {
   const top = Math.min(scrollTop, maxScroll);
   const scroll = (delta: number) => setScrollTop(Math.max(0, Math.min(maxScroll, top + delta)));
 
-  const open = path.reduce<{ stats: SessionStats; context: ContextWindow; runs?: number }>(
-    (view, name) => ({ ...view.stats.subagents[name], context: view.stats.subagents[name].lastContext }),
-    { stats, context });
-  const names = Object.keys(open.stats.subagents);
+  const open = agent === undefined ? undefined
+    : path.reduce<{ stats: SessionStats; context: ContextWindow; runs?: number }>(
+      (view, name) => ({ ...view.stats.subagents[name], context: view.stats.subagents[name].lastContext }),
+      { stats: agents[agent].stats, context: agents[agent].context });
+  const names = open ? Object.keys(open.stats.subagents) : [];
   const go = (next: string[], row = 0) => { setPath(next); setCursor(row); setScrollTop(0); };
+  const openAgent = (index: number) => { setAgent(index); setPath([]); setCursor(0); setScrollTop(0); };
 
-  useInput((_, key) => {
+  useInput((input, key) => {
+    if (agent === undefined) {
+      if (key.escape) return onClose();
+      if (key.upArrow) return setCursor(previous => Math.max(0, previous - 1));
+      if (key.downArrow) return setCursor(previous => Math.min(agents.length - 1, previous + 1));
+      if (key.return) return openAgent(cursor);
+      const digit = agentFromDigit(input, agents.length);
+      if (digit !== undefined) openAgent(digit);
+      return;
+    }
     const page = Math.max(1, viewport.clientHeight - 1);
     if (key.pageUp) scroll(-page);
     else if (key.pageDown) scroll(page);
@@ -150,28 +191,47 @@ export function StatsPanel({ stats, context, settings, onClose }: {
     else if (key.downArrow) names.length ? setCursor(current => (current + 1) % names.length) : scroll(1);
     else if (key.return && names[cursor]) go([...path, names[cursor]]);
     else if (key.escape || key.leftArrow) {
-      if (!path.length) return onClose();
+      const back = backTarget(path, agents.length);
+      if (back === "close") return onClose();
+      if (back === "list") { setCursor(agent); setAgent(undefined); return; }
       const parent = path.slice(0, -1);
-      const parentStats = parent.reduce((view, name) => view.subagents[name].stats, stats);
+      const parentStats = parent.reduce((view, name) => view.subagents[name].stats, agents[agent].stats);
       go(parent, Math.max(0, Object.keys(parentStats.subagents).indexOf(path[path.length - 1])));
     }
   });
 
-  const model = path.length === 0 ? settings.model
-    : path.length === 1 ? settings.subagents?.find(subagent => subagent.name === path[0])?.model : undefined;
-  const help = [names.length ? "↑↓ choose subagent · Enter open" : "↑↓ scroll", maxScroll > 0 ? "PgUp/PgDn scroll" : "",
-    path.length ? "Esc back" : "Esc close"].filter(Boolean).join(" · ");
+  const settings = agent === undefined ? undefined : agents[agent].settings;
+  const model = path.length > 1 ? undefined
+    : path.length === 1 ? settings?.subagents?.find(subagent => subagent.name === path[0])?.model : settings?.model;
+  const trail = statsTrail(agent === undefined ? undefined : agents[agent].name, path);
+  const nameWidth = Math.max(0, ...agents.map(item => item.name.length));
+  const help = agent === undefined ? "↑↓ choose · Enter or 1-9 open · Esc close"
+    : [names.length ? "↑↓ choose subagent · Enter open" : "↑↓ scroll", maxScroll > 0 ? "PgUp/PgDn scroll" : "",
+      path.length || !single ? "Esc back" : "Esc close"].filter(Boolean).join(" · ");
 
   return <Box flexDirection="column" flexGrow={1} flexShrink={1} minHeight={1} overflow="hidden" borderStyle="single" borderColor="gray" paddingX={1}>
     <Box flexShrink={0}><Text wrap="truncate-end">
-      {path.length ? <><Text color="gray">Stats › </Text><Text bold>{path.join(" › ")}</Text></> : <Text bold>Session stats</Text>}
-      <Text color="gray">{[model, open.runs !== undefined ? plural(open.runs, "run") + ", summed" : ""].filter(Boolean).map(part => ` · ${part}`).join("")}</Text>
+      {trail.prefix && <Text color="gray">{trail.prefix}</Text>}<Text bold>{trail.leaf}</Text>
+      <Text color="gray">{[model, open?.runs !== undefined ? plural(open.runs, "run") + ", summed" : ""].filter(Boolean).map(part => ` · ${part}`).join("")}</Text>
     </Text></Box>
-    <Box ref={viewportRef} flexDirection="column" flexGrow={1} flexShrink={1} minHeight={1} overflow="hidden" contentOffsetY={top}>
-      <Box ref={contentRef} flexDirection="column" flexShrink={0} paddingTop={1}>
-        <StatsView stats={open.stats} context={open.context} contextNote={path.length ? "when its latest run ended" : undefined} cursor={cursor} />
-      </Box>
-    </Box>
+    {open === undefined
+      ? <>
+          <Box flexDirection="column" flexShrink={0}>
+            {agents.map((item, index) => <Text key={item.name} wrap="truncate-end">
+              {index === cursor ? <Text color="cyan">❯ </Text> : "  "}
+              <Text color="gray">{index + 1} </Text>
+              <Text bold color={index === cursor ? "cyan" : undefined}>{item.name.padEnd(nameWidth)}</Text>
+              <Text color="gray">  {agentSummary(item)}</Text>
+              {index === current && <Text color="green"> ● in chat</Text>}
+            </Text>)}
+          </Box>
+          <Box flexGrow={1} />
+        </>
+      : <Box ref={viewportRef} flexDirection="column" flexGrow={1} flexShrink={1} minHeight={1} overflow="hidden" contentOffsetY={top}>
+          <Box ref={contentRef} flexDirection="column" flexShrink={0} paddingTop={1}>
+            <StatsView stats={open.stats} context={open.context} contextNote={path.length ? "when its latest run ended" : undefined} cursor={cursor} />
+          </Box>
+        </Box>}
     <Box flexShrink={0}><Text color="gray" wrap="truncate-end">{help}</Text></Box>
   </Box>;
 }
